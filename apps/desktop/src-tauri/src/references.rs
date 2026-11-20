@@ -1,5 +1,7 @@
 use serde::Serialize;
-use crate::git::{WORKTREE_REF, git_output_allow_empty, ref_label, resolve_commit, worktree_path};
+use crate::git::{
+    WORKTREE_REF, git_output_allow_empty, git_output_bytes_allow_empty, ref_label, resolve_commit, worktree_path,
+};
 use crate::graph::{graph_revisions, parse_commit};
 
 const REFERENCE_FORMAT: &str = "%(refname)%00%(objectname)%00%(*objectname)%00%(contents:subject)%00%(*contents:subject)%00%(creatordate:iso-strict)";
@@ -27,13 +29,24 @@ fn picker_commits(repo_path: &str) -> Result<Vec<Vec<serde_json::Value>>, String
     let arguments: Vec<&str> = ["log"]
         .into_iter()
         .chain(revisions.iter().map(String::as_str))
-        .chain(["--date-order", "--decorate=full", "--max-count=250", "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s"])
+        .chain([
+            "--date-order",
+            "--decorate=full",
+            "--max-count=250",
+            "--encoding=UTF-8",
+            "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s",
+        ])
         .collect();
-    let output = git_output_allow_empty(repo_path, &arguments)?;
+    let output = git_output_bytes_allow_empty(repo_path, &arguments)?;
     let mut lanes = Vec::new();
     Ok(output
-        .lines()
-        .filter_map(|line| parse_commit(line, &mut lanes, &mut None))
+        .split_inclusive(|&byte| byte == b'\n')
+        .filter_map(|record| {
+            let line = record.strip_suffix(b"\n").map_or(record, |line| {
+                line.strip_suffix(b"\r").unwrap_or(line)
+            });
+            parse_commit(line, &mut lanes, &mut None)
+        })
         .collect())
 }
 
@@ -111,8 +124,46 @@ pub(crate) fn resolve_revision(repo_path: String, revision: String) -> Result<Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::git_result_with_stdin;
     use crate::test_support::{remove_scratch_repository, scratch_repository};
     use std::fs;
+
+    #[test]
+    fn picker_keeps_commits_around_invalid_utf8() {
+        let (path, run) = scratch_repository("picker-invalid-utf8");
+        run(&["config", "i18n.commitEncoding", "UTF-8"]);
+        run(&["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+        run(&["commit", "--quiet", "--allow-empty", "-m", "older café"]);
+        let parent = resolve_commit(&path, "HEAD").unwrap();
+        let tree = git_output_allow_empty(&path, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let mut raw_commit = format!("tree {}\nparent {parent}\n", tree.trim()).into_bytes();
+        raw_commit.extend_from_slice(
+            b"author Invalid \xff <tests@example.com> 1700000000 +0000\n\
+              committer Tests <tests@example.com> 1700000000 +0000\n\n\
+              subject \xfe\n",
+        );
+        let output = git_result_with_stdin(
+            &path,
+            &["hash-object", "-w", "-t", "commit", "--stdin"],
+            &raw_commit,
+        )
+        .unwrap();
+        assert!(output.status.success());
+        let hash = std::str::from_utf8(&output.stdout).unwrap().trim();
+        run(&["update-ref", "HEAD", hash]);
+        run(&["commit", "--quiet", "--allow-empty", "-m", "newer"]);
+
+        let commits = reference_picker_commits(path.clone());
+        remove_scratch_repository(&path);
+        let commits = commits.unwrap();
+
+        assert_eq!(commits.len(), 3);
+        assert_eq!(commits[0][5], "newer");
+        assert_eq!(commits[1][0], hash);
+        assert_eq!(commits[1][2], "Invalid \u{fffd}");
+        assert_eq!(commits[1][5], "subject \u{fffd}");
+        assert_eq!(commits[2][5], "older café");
+    }
 
     #[test]
     fn reads_annotated_tags_through_their_dereference_and_drops_remote_heads() {

@@ -29,20 +29,21 @@ fn lane_for(lanes: &mut Vec<Option<String>>, hash: &str, reserve_first: bool) ->
 }
 
 pub(crate) fn parse_commit(
-    line: &str,
+    line: &[u8],
     lanes: &mut Vec<Option<String>>,
     reserved_tip: &mut Option<String>,
 ) -> Option<Vec<serde_json::Value>> {
-    let fields: Vec<_> = line.split('\0').collect();
+    let fields: Vec<_> = line.split(|&byte| byte == 0).collect();
     if fields.len() != 6 || fields[0].is_empty() {
         return None;
     }
 
-    let hash = fields[0];
-    let parents: Vec<_> = fields[1]
+    let hash = std::str::from_utf8(fields[0]).ok()?;
+    let parents: Vec<_> = std::str::from_utf8(fields[1]).ok()?
         .split_whitespace()
         .filter(|parent| !parent.is_empty())
         .collect();
+    let date = std::str::from_utf8(fields[3]).ok()?;
     // Lane 0 stays empty until the default branch tip arrives so it reports inactive on the rows above it.
     if reserved_tip.is_some() && lanes.is_empty() {
         lanes.push(None);
@@ -83,25 +84,35 @@ pub(crate) fn parse_commit(
     }
     let active_lanes: Vec<_> = lanes.iter().map(Option::is_some).collect();
 
-    let refs = if fields[4].is_empty() {
-        Vec::new()
-    } else {
-        fields[4].split(", ").collect()
-    };
-
     Some(vec![
         serde_json::Value::String(hash.to_string()),
         serde_json::json!(parents),
-        serde_json::Value::String(fields[2].to_string()),
-        serde_json::Value::String(fields[3].to_string()),
-        serde_json::json!(refs),
-        serde_json::Value::String(fields[5].to_string()),
+        serde_json::Value::String(String::from_utf8_lossy(fields[2]).into_owned()),
+        serde_json::Value::String(date.to_string()),
+        serde_json::json!(commit_decorations(fields[4])),
+        serde_json::Value::String(String::from_utf8_lossy(fields[5]).into_owned()),
         serde_json::json!(lane),
         serde_json::json!(parent_lanes),
         serde_json::json!(lanes.len()),
         serde_json::json!(incoming_lanes),
         serde_json::json!(active_lanes),
     ])
+}
+
+fn commit_decorations(mut bytes: &[u8]) -> Vec<&str> {
+    let mut decorations = Vec::new();
+    while !bytes.is_empty() {
+        let end = bytes
+            .windows(2)
+            .position(|pair| pair == b", ")
+            .unwrap_or(bytes.len());
+        // Replacing bytes in a ref name could make an action target a different ref.
+        if let Ok(decoration) = std::str::from_utf8(&bytes[..end]) {
+            decorations.push(decoration);
+        }
+        bytes = bytes.get(end + 2..).unwrap_or_default();
+    }
+    decorations
 }
 
 /// The revisions a graph is walked from. `--all` also reaches refs/stash, refs/notes and refs/prefetch, whose
@@ -170,7 +181,12 @@ pub(crate) fn walk_commit_graph_page(
         external_command("git")
             .args(["--no-optional-locks", "-C", repo_path, "log"])
             .args(&revisions)
-            .args(["--date-order", "--decorate=full", "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s"])
+            .args([
+                "--date-order",
+                "--decorate=full",
+                "--encoding=UTF-8",
+                "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s",
+            ])
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|error| error.to_string())?,
@@ -194,12 +210,23 @@ pub(crate) fn walk_commit_graph_page(
         }
     };
 
-    for line in BufReader::new(stdout).lines() {
-        let line = line.map_err(|error| error.to_string())?;
+    let mut stdout = BufReader::new(stdout);
+    let mut record = Vec::new();
+    loop {
+        record.clear();
+        if stdout
+            .read_until(b'\n', &mut record)
+            .map_err(|error| error.to_string())? == 0
+        {
+            break;
+        }
         if sent == limit {
             return Ok(true);
         }
-        if let Some(commit) = parse_commit(&line, &mut lanes, &mut reserved_tip) {
+        let line = record.strip_suffix(b"\n").map_or(record.as_slice(), |line| {
+            line.strip_suffix(b"\r").unwrap_or(line)
+        });
+        if let Some(commit) = parse_commit(line, &mut lanes, &mut reserved_tip) {
             if skipped < offset {
                 skipped += 1;
                 continue;
@@ -445,9 +472,58 @@ fn reserved_lane_tip(repo_path: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::{env, fs, path::Path, process::Command};
-    use crate::git::git_result;
+    use crate::git::{git_result, git_result_with_stdin};
     use crate::stash::stash_list;
     use crate::test_support::{remove_scratch_repository, scratch_repository};
+
+    #[test]
+    fn streams_past_a_commit_with_invalid_utf8() {
+        let (path, run) = scratch_repository("graph-invalid-utf8");
+        run(&["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+        run(&["commit", "--quiet", "--allow-empty", "-m", "older café"]);
+        let parent = resolve_commit(&path, "HEAD").unwrap();
+        let tree = git_output_allow_empty(&path, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let mut raw_commit = format!("tree {}\nparent {parent}\n", tree.trim()).into_bytes();
+        raw_commit.extend_from_slice(
+            b"author Invalid \xff <tests@example.com> 1700000000 +0000\n\
+              committer Tests <tests@example.com> 1700000000 +0000\n\n\
+              subject \xfe\n",
+        );
+        let output = git_result_with_stdin(
+            &path,
+            &["hash-object", "-w", "-t", "commit", "--stdin"],
+            &raw_commit,
+        )
+        .unwrap();
+        assert!(output.status.success());
+        let hash = std::str::from_utf8(&output.stdout).unwrap().trim();
+        run(&["update-ref", "HEAD", hash]);
+        run(&["commit", "--quiet", "--allow-empty", "-m", "newer"]);
+
+        let mut commits = Vec::new();
+        let has_more = walk_commit_graph_page(&path, 0, 3, |batch| {
+            commits.extend(batch);
+            Ok(())
+        }).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(!has_more);
+        assert_eq!(commits.len(), 3);
+        assert_eq!(commits[0][5], "newer");
+        assert_eq!(commits[1][0], hash);
+        assert_eq!(commits[1][1], serde_json::json!([parent]));
+        assert_eq!(commits[1][2], "Invalid \u{fffd}");
+        assert_eq!(commits[1][5], "subject \u{fffd}");
+        assert_eq!(commits[2][5], "older café");
+    }
+
+    #[test]
+    fn keeps_valid_decorations_beside_invalid_ref_names() {
+        assert_eq!(
+            commit_decorations(b"HEAD -> refs/heads/main, tag: refs/tags/bad\xff, refs/heads/has,comma"),
+            ["HEAD -> refs/heads/main", "refs/heads/has,comma"]
+        );
+    }
 
     #[test]
     fn reads_the_people_and_body_of_a_commit() {
@@ -530,7 +606,7 @@ mod tests {
     fn assigns_a_lane_and_reuses_it_for_the_first_parent() {
         let mut lanes = Vec::new();
         let commit =
-            parse_commit("a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0first", &mut lanes, &mut None).unwrap();
+            parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0first", &mut lanes, &mut None).unwrap();
 
         assert_eq!(commit[6], 0);
         assert_eq!(commit[7], serde_json::json!([0]));
@@ -541,7 +617,7 @@ mod tests {
     fn assigns_additional_parents_to_separate_lanes() {
         let mut lanes = Vec::new();
         let commit = parse_commit(
-            "a\0b c\0Ada\02026-01-01T00:00:00+00:00\0\0merge",
+            b"a\0b c\0Ada\02026-01-01T00:00:00+00:00\0\0merge",
             &mut lanes,
             &mut None,
         )
@@ -558,7 +634,7 @@ mod tests {
     fn frees_root_lanes() {
         let mut lanes = vec![Some("a".to_string())];
         let commit =
-            parse_commit("a\0\0Ada\02026-01-01T00:00:00+00:00\0\0root", &mut lanes, &mut None).unwrap();
+            parse_commit(b"a\0\0Ada\02026-01-01T00:00:00+00:00\0\0root", &mut lanes, &mut None).unwrap();
 
         assert_eq!(commit[8], 0);
         assert_eq!(commit[9], serde_json::json!([0]));
@@ -569,7 +645,7 @@ mod tests {
     #[test]
     fn frees_duplicate_lanes_after_a_commit_is_seen() {
         let mut lanes = vec![Some("a".to_string()), Some("a".to_string())];
-        parse_commit("a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0commit", &mut lanes, &mut None).unwrap();
+        parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0commit", &mut lanes, &mut None).unwrap();
 
         assert_eq!(lanes, vec![Some("b".to_string())]);
     }
@@ -580,7 +656,7 @@ mod tests {
         let mut reserved_tip = Some("main".to_string());
 
         let feature = parse_commit(
-            "feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
+            b"feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -592,7 +668,7 @@ mod tests {
         assert_eq!(feature[10], serde_json::json!([false, true]));
 
         let tip = parse_commit(
-            "main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
+            b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -613,14 +689,14 @@ mod tests {
         let mut lanes = Vec::new();
         let mut reserved_tip = Some("main".to_string());
         parse_commit(
-            "feature\0main\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
+            b"feature\0main\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
             &mut lanes,
             &mut reserved_tip,
         )
         .unwrap();
 
         let tip = parse_commit(
-            "main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
+            b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -637,7 +713,7 @@ mod tests {
         let mut reserved_tip = Some("main".to_string());
 
         let root = parse_commit(
-            "feature\0\0Ada\02026-01-01T00:00:00+00:00\0\0root",
+            b"feature\0\0Ada\02026-01-01T00:00:00+00:00\0\0root",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -655,7 +731,7 @@ mod tests {
         let mut reserved_tip = None;
 
         let commit = parse_commit(
-            "feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
+            b"feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
             &mut lanes,
             &mut reserved_tip,
         )
