@@ -1,155 +1,179 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 
-import { DiffModeEnum } from "@git-diff-view/react"
-import { Window } from "happy-dom"
 import {
-  IMAGE_BODY_HEIGHT,
-  estimatedBodyHeight,
-  mirrorSplitScroll,
-  preparedDiffFile,
+  DiffRowCursor,
+  FileDiff,
+  type DiffHunksRenderer,
+  type FileDiffMetadata,
+} from "@pierre/diffs"
+import {
+  diffMetadata,
+  hasUnfoldedGap,
   withListedEntries,
   withLoadedEntry,
   type DiffEntry,
 } from "./diff-files"
-import type { ChangedFile } from "./diff-panel-state"
 
-const file = (overrides: Partial<ChangedFile> = {}): ChangedFile => ({
-  status: "modified",
-  oldPath: "src/index.ts",
-  newPath: "src/index.ts",
-  oldOid: "a".repeat(40),
-  newOid: "b".repeat(40),
-  additions: 1,
-  deletions: 1,
-  isBinary: false,
-  splitRows: 2,
-  unifiedRows: 2,
-  hunkRows: 1,
-  ...overrides,
+const loaded = (
+  oldContent: string | null,
+  newContent: string | null,
+  ignoreWhitespace = false,
+) => ({
+  oldFile: {
+    fileName: oldContent === null ? null : "src/index.ts",
+    content: oldContent,
+  },
+  newFile: {
+    fileName: newContent === null ? null : "src/index.ts",
+    content: newContent,
+  },
+  ignoreWhitespace,
+  stripTrailingCr: false,
 })
 
-describe("estimatedBodyHeight", () => {
-  test("includes the SVG preview height when either side of a rename is SVG", () => {
-    for (const mode of [DiffModeEnum.Split, DiffModeEnum.Unified]) {
-      const textHeight = estimatedBodyHeight(file(), mode)
-      for (const [oldPath, newPath] of [
-        ["before.svg", "after.txt"],
-        ["before.txt", "after.svg"],
-      ]) {
-        expect(
-          estimatedBodyHeight(
-            file({ status: "renamed", oldPath, newPath }),
-            mode,
-          ),
-        ).toBe(textHeight + IMAGE_BODY_HEIGHT)
-      }
+// The rows the view lays out, with every unchanged line unfolded or none of them.
+function shownRows(metadata: FileDiffMetadata | undefined, unfolded: boolean) {
+  if (!metadata) {
+    return []
+  }
+  const cursor = new DiffRowCursor({
+    diff: metadata,
+    diffStyle: "unified",
+    expandedHunks: unfolded ? true : new Map(),
+  })
+  const rows: number[] = []
+  while (cursor.next()) {
+    rows.push(cursor.unifiedLineIndex)
+  }
+  return rows
+}
+
+describe("diffMetadata", () => {
+  test("reads an added file against an empty old side", () => {
+    const metadata = diffMetadata(loaded(null, "added\n"))
+
+    expect(metadata?.type).toBe("new")
+    expect(metadata?.additionLines).toEqual(["added\n"])
+    expect(metadata?.deletionLines).toEqual([])
+  })
+
+  test("includes three context lines on either side of a change", () => {
+    const lines = Array.from(
+      { length: 11 },
+      (_, index) => `line ${index + 1}\n`,
+    )
+    const metadata = diffMetadata(
+      loaded(
+        lines.join(""),
+        lines.map((line, index) => (index === 5 ? "changed\n" : line)).join(""),
+      ),
+    )
+
+    expect(metadata?.hunks).toMatchObject([
+      {
+        additionStart: 3,
+        deletionStart: 3,
+        additionCount: 7,
+        deletionCount: 7,
+      },
+    ])
+  })
+
+  test("leaves out indentation changes when whitespace is ignored", () => {
+    const indented = "one\n  two\nTHREE\n"
+
+    expect(
+      diffMetadata(loaded("one\ntwo\nthree\n", indented, true))?.hunks[0],
+    ).toMatchObject({
+      additionLines: 1,
+      deletionLines: 1,
+    })
+    expect(
+      diffMetadata(loaded("one\ntwo\nthree\n", indented))?.hunks[0],
+    ).toMatchObject({
+      additionLines: 2,
+      deletionLines: 2,
+    })
+  })
+
+  test("reads a working-tree file with CRLF line endings against its normalized index side", () => {
+    const metadata = diffMetadata({
+      ...loaded("one\ntwo\nthree\n", "one\r\nTWO\r\nthree\r\n"),
+      stripTrailingCr: true,
+    })
+
+    expect(metadata?.hunks[0]).toMatchObject({
+      additionLines: 1,
+      deletionLines: 1,
+    })
+    expect(metadata?.additionLines).toEqual(["one\r\n", "TWO\r\n", "three\r\n"])
+  })
+
+  test("shows a line-ending-only change between Git revisions", () => {
+    const metadata = diffMetadata(loaded("one\ntwo\n", "one\r\ntwo\r\n"))
+
+    expect(metadata?.hunks[0]).toMatchObject({
+      additionLines: 2,
+      deletionLines: 2,
+    })
+  })
+
+  test("unfolds every line of a diff without changes, and folds them all away by default", () => {
+    for (const data of [
+      loaded("one\ntwo\nthree\n", "one\ntwo\nthree\n"),
+      loaded("one\ntwo\nthree\n", "one  \ntwo\n three\n", true),
+    ]) {
+      const metadata = diffMetadata(data)
+
+      expect(shownRows(metadata, true)).toEqual([0, 1, 2])
+      expect(shownRows(metadata, false)).toEqual([])
+    }
+  })
+})
+
+describe("hasUnfoldedGap", () => {
+  const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}\n`)
+  const metadata = diffMetadata(
+    loaded(
+      lines.join(""),
+      lines.map((line, index) => (index === 14 ? "changed\n" : line)).join(""),
+    ),
+  )
+
+  type Unfolding = [hunk: number, direction: "up" | "down", lines: number]
+
+  function viewWith(
+    diff: FileDiffMetadata | undefined,
+    unfoldings: Unfolding[],
+  ) {
+    const view = new FileDiff<unknown>()
+    view.fileDiff = diff
+    const { hunksRenderer } = view as unknown as {
+      hunksRenderer: DiffHunksRenderer<unknown>
+    }
+    for (const [hunk, direction, lines] of unfoldings) {
+      hunksRenderer.expandHunk(hunk, direction, lines)
+    }
+    return view
+  }
+
+  test("reads a diff with every gap folded as folded", () => {
+    expect(hasUnfoldedGap(viewWith(metadata, []))).toBe(false)
+  })
+
+  test("notices lines unfolded at either end of a gap, or the whole gap", () => {
+    for (const unfolding of [
+      [0, "up", 1],
+      [0, "down", 1],
+      [0, "up", 11],
+      [1, "up", 1],
+    ] satisfies Unfolding[]) {
+      expect(hasUnfoldedGap(viewWith(metadata, [unfolding]))).toBe(true)
     }
   })
 
-  test("uses the fixed preview height for every binary image state", () => {
-    expect(IMAGE_BODY_HEIGHT).toBe(386)
-    expect(
-      estimatedBodyHeight(
-        file({ isBinary: true, newPath: "images/icon.png" }),
-        DiffModeEnum.Split,
-      ),
-    ).toBe(IMAGE_BODY_HEIGHT)
-    expect(
-      estimatedBodyHeight(
-        file({ isBinary: true, newPath: "images/photo.png" }),
-        DiffModeEnum.Unified,
-      ),
-    ).toBe(IMAGE_BODY_HEIGHT)
-    expect(
-      estimatedBodyHeight(
-        file({
-          isBinary: true,
-          oldPath: "images/before.png",
-          newPath: "images/after.bin",
-        }),
-        DiffModeEnum.Split,
-      ),
-    ).toBe(IMAGE_BODY_HEIGHT)
-  })
-})
-
-describe("mirrorSplitScroll", () => {
-  const window = new Window()
-  const globals = globalThis as { Element?: unknown }
-  const previousElement = globals.Element
-  beforeAll(() => {
-    globals.Element = window.Element
-  })
-  afterAll(() => {
-    globals.Element = previousElement
-  })
-
-  function splitView() {
-    const view = window.document.createElement("div")
-    const [left, right] = [0, 1].map(() => {
-      const side = window.document.createElement("div")
-      side.className = "diff-table-scroll-container"
-      view.append(side)
-      return side
-    })
-    let stopped = 0
-    const scroll = (target: unknown) =>
-      mirrorSplitScroll({
-        target,
-        stopPropagation: () => {
-          stopped += 1
-        },
-      } as unknown as Event)
-    return { left, right, scroll, stopped: () => stopped }
-  }
-
-  test("drops the echo of its own mirroring while the scrolled side moves on", () => {
-    const { left, right, scroll } = splitView()
-    left.scrollLeft = 100
-    scroll(left)
-    expect(right.scrollLeft).toBe(100)
-
-    left.scrollLeft = 120
-    scroll(right)
-    expect(left.scrollLeft).toBe(120)
-
-    scroll(left)
-    expect(right.scrollLeft).toBe(120)
-  })
-
-  test("mirrors a scroll that starts on the other side once its echo has passed", () => {
-    const { left, right, scroll } = splitView()
-    left.scrollLeft = 40
-    scroll(left)
-    scroll(right)
-
-    right.scrollLeft = 10
-    scroll(right)
-    expect(left.scrollLeft).toBe(10)
-  })
-
-  test("keeps the event from the diff view's own mirroring", () => {
-    const { left, scroll, stopped } = splitView()
-    scroll(left)
-    scroll(window.document.createElement("div"))
-    expect(stopped()).toBe(1)
-  })
-})
-
-describe("preparedDiffFile", () => {
-  test("has its rows built before the view first renders it", () => {
-    const diffFile = preparedDiffFile(
-      {
-        oldFile: { fileName: "a.ts", content: "one\ntwo\n" },
-        newFile: { fileName: "a.ts", content: "one\nthree\n" },
-        hunks: [
-          "--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n",
-        ],
-      },
-      "dark",
-    )
-    expect(diffFile.splitLineLength).toBeGreaterThan(0)
-    expect(diffFile.unifiedLineLength).toBeGreaterThan(0)
+  test("ignores an unfolding left over for a gap a reread took away", () => {
+    expect(hasUnfoldedGap(viewWith(metadata, [[2, "up", 1]]))).toBe(false)
   })
 })
 
@@ -158,7 +182,8 @@ const diff = (content: string): DiffEntry => ({
   data: {
     oldFile: { fileName: "a.ts", content: "" },
     newFile: { fileName: "a.ts", content },
-    hunks: [content],
+    ignoreWhitespace: false,
+    stripTrailingCr: false,
   },
 })
 

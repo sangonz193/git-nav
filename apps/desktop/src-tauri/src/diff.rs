@@ -39,7 +39,6 @@ pub(crate) struct FileDiff {
     pub(crate) new_file_name: Option<String>,
     pub(crate) old_content: Option<String>,
     pub(crate) new_content: Option<String>,
-    pub(crate) hunks: Vec<String>,
     pub(crate) is_binary: bool,
     pub(crate) old_binary: Option<BinaryContent>,
     pub(crate) new_binary: Option<BinaryContent>,
@@ -90,9 +89,6 @@ fn finish_hunk_rows(files: &mut [FileStat], tail: &HunkTail) {
     }
 }
 
-/// Counts the rows `@git-diff-view` renders for one file: every patch body line becomes a unified
-/// row, while split mode pairs a run of deletions with the additions that follow it.
-/// Hunk rows are counted only where the view folds unchanged lines away.
 fn parse_patch_stats(patch: &str) -> Vec<FileStat> {
     let mut files: Vec<FileStat> = Vec::new();
     let (mut deletions, mut additions) = (0u32, 0u32);
@@ -428,19 +424,6 @@ pub(crate) fn unstaged_changed_files(path: &str, conflicted: &[String]) -> Resul
     Ok(files)
 }
 
-// git diff cannot see an untracked file, so an empty patch means falling back to an empty left side.
-fn worktree_patch(repo_path: &str, base_sha: &str, path: &str, paths: &[&str], ignore_whitespace: bool) -> Result<String, String> {
-    let whitespace = whitespace_arguments(ignore_whitespace);
-    let base: &[&str] = if base_sha == INDEX_REF { &[] } else { std::slice::from_ref(&base_sha) };
-    let patch = git_output_allow_empty(repo_path, &[&["--no-optional-locks"][..], &PATCH_ARGUMENTS[..], whitespace, base, &["--"], paths].concat())?;
-    if !patch.is_empty() {
-        return Ok(patch);
-    }
-    // --no-index reports a difference by exiting non-zero, so its status carries no error to report.
-    let output = git_result(repo_path, &[&["--no-optional-locks"][..], &PATCH_ARGUMENTS[..], whitespace, &["--no-index", "--", "/dev/null", path]].concat())?;
-    String::from_utf8(output.stdout).map_err(|error| error.to_string())
-}
-
 // The index is addressed as `:path` and a commit as `sha:path`; the working tree is read from disk.
 pub(crate) fn object_name(revision: &str, path: &str) -> String {
     if revision == INDEX_REF { format!(":{path}") } else { format!("{revision}:{path}") }
@@ -462,72 +445,26 @@ fn side_binary_content(repo_path: &str, revision: &str, path: &str) -> Result<Bi
     git_binary_content(repo_path, revision, path)
 }
 
-fn patch_for_path(patch: String, new_path: Option<&str>) -> String {
-    let sections: Vec<_> = patch.split("\ndiff --git ").collect();
-    if sections.len() <= 1 {
-        return patch;
-    }
-    let Some(new_path) = new_path else {
-        return patch;
-    };
-    sections
-        .into_iter()
-        .enumerate()
-        .find(|(_, section)| {
-            section.lines().any(|line| {
-                line.strip_prefix("+++ b/") == Some(new_path)
-                    || line.strip_prefix("rename to ") == Some(new_path)
-                    || line.strip_prefix("copy to ") == Some(new_path)
-            })
-        })
-        .map(|(index, section)| if index == 0 { section.to_string() } else { format!("diff --git {section}") })
-        .unwrap_or(patch)
-}
-
 fn file_diff(
     repo_path: &str,
     base_sha: &str,
     head_sha: &str,
     old_path: Option<String>,
     new_path: Option<String>,
-    ignore_whitespace: bool,
+    is_binary: bool,
 ) -> Result<FileDiff, String> {
-    let path = new_path.as_ref().or(old_path.as_ref()).ok_or_else(|| "No file path was provided.".to_string())?;
-    let paths = match (old_path.as_deref(), new_path.as_deref()) {
-        (Some(old_path), Some(new_path)) if old_path != new_path => vec![old_path, new_path],
-        _ => vec![path.as_str()],
-    };
-    if head_sha == WORKTREE_REF {
-        if let Some(new_worktree_path) = new_path.as_ref() {
-            let root = worktree_path(repo_path)?;
-            let metadata = fs::symlink_metadata(Path::new(&root).join(new_worktree_path)).map_err(|error| error.to_string())?;
-            if !metadata.file_type().is_file() || metadata.len() > UNTRACKED_FILE_READ_LIMIT {
-                let old_binary = old_path.as_ref().map(|path| side_binary_content(repo_path, base_sha, path)).transpose()?;
-                return Ok(FileDiff {
-                    old_binary,
-                    new_binary: Some(worktree_binary_content(repo_path, &root, new_worktree_path)?),
-                    old_file_name: old_path,
-                    new_file_name: new_path,
-                    old_content: None,
-                    new_content: None,
-                    hunks: Vec::new(),
-                    is_binary: true,
-                });
-            }
-        }
+    if old_path.is_none() && new_path.is_none() {
+        return Err("No file path was provided.".to_string());
     }
-    let whitespace = whitespace_arguments(ignore_whitespace);
-    let patch = if head_sha == WORKTREE_REF {
-        worktree_patch(repo_path, base_sha, path, &paths, ignore_whitespace)?
-    } else if head_sha == INDEX_REF {
-        let base = (base_sha != "HEAD").then_some(base_sha);
-        git_output_allow_empty(repo_path, &[&["--no-optional-locks"][..], &PATCH_ARGUMENTS[..], whitespace, &["--cached"], base.as_slice(), &["--"], &paths].concat())?
-    } else {
-        git_output_allow_empty(repo_path, &[&PATCH_ARGUMENTS[..], whitespace, &[base_sha, head_sha, "--"], &paths].concat())?
+    let is_binary = match (head_sha, new_path.as_deref()) {
+        (WORKTREE_REF, Some(path)) if !is_binary => {
+            let root = worktree_path(repo_path)?;
+            let metadata = fs::symlink_metadata(Path::new(&root).join(path)).map_err(|error| error.to_string())?;
+            !metadata.file_type().is_file() || metadata.len() > UNTRACKED_FILE_READ_LIMIT
+        }
+        _ => is_binary,
     };
-    let patch = patch_for_path(patch, new_path.as_deref());
-    // Content lines in a patch always carry a leading marker, so an unprefixed header is git's own.
-    if patch.lines().any(|line| line.starts_with("Binary files ") || line == "GIT binary patch") {
+    if is_binary {
         let old_binary = old_path.as_ref().map(|path| side_binary_content(repo_path, base_sha, path)).transpose()?;
         let new_binary = new_path.as_ref().map(|path| side_binary_content(repo_path, head_sha, path)).transpose()?;
         return Ok(FileDiff {
@@ -537,7 +474,6 @@ fn file_diff(
             new_file_name: new_path,
             old_content: None,
             new_content: None,
-            hunks: Vec::new(),
             is_binary: true,
         });
     }
@@ -550,7 +486,6 @@ fn file_diff(
         new_file_name: new_path,
         old_content,
         new_content,
-        hunks: (!patch.is_empty()).then_some(vec![patch]).unwrap_or_default(),
         is_binary: false,
         old_binary: None,
         new_binary: None,
@@ -616,9 +551,9 @@ pub(crate) fn diff_file(
     head_sha: String,
     old_path: Option<String>,
     new_path: Option<String>,
-    ignore_whitespace: bool,
+    is_binary: bool,
 ) -> Result<FileDiff, String> {
-    file_diff(&repo_path, &base_sha, &head_sha, old_path, new_path, ignore_whitespace)
+    file_diff(&repo_path, &base_sha, &head_sha, old_path, new_path, is_binary)
 }
 
 #[git_nav_macros::http_command]
@@ -720,7 +655,6 @@ mod tests {
         let diff = file_diff(&path, INDEX_REF, WORKTREE_REF, None, Some("large.bin".to_string()), false).unwrap();
         assert!(diff.is_binary);
         assert_eq!(diff.new_binary.map(|content| content.size), Some(UNTRACKED_FILE_READ_LIMIT + 1));
-        assert!(diff.hunks.is_empty());
         assert!(diff.old_content.is_none());
         assert!(diff.new_content.is_none());
         remove_scratch_repository(&path);
@@ -741,39 +675,54 @@ mod tests {
         let staged = file_diff(&path, "HEAD", INDEX_REF, file().0, file().1, false).unwrap();
         assert_eq!(staged.old_content.as_deref(), Some("one\n"));
         assert_eq!(staged.new_content.as_deref(), Some("one\ntwo\n"));
-        assert!(staged.hunks[0].contains("+two"));
-        assert!(!staged.hunks[0].contains("three"));
 
         let unstaged = file_diff(&path, INDEX_REF, WORKTREE_REF, file().0, file().1, false).unwrap();
         assert_eq!(unstaged.old_content.as_deref(), Some("one\ntwo\n"));
         assert_eq!(unstaged.new_content.as_deref(), Some("one\ntwo\nthree\n"));
-        assert!(unstaged.hunks[0].contains("+three"));
-        assert!(!unstaged.hunks[0].contains("+two"));
 
         let untracked = file_diff(&path, INDEX_REF, WORKTREE_REF, None, Some("new.txt".to_string()), false).unwrap();
         assert_eq!(untracked.old_content, None);
         assert_eq!(untracked.new_content.as_deref(), Some("new\n"));
-        assert!(untracked.hunks[0].contains("+new"));
-
-        fs::write(Path::new(&path).join("blob.bin"), [0u8, 1, 2, 3]).unwrap();
-        run(&["add", "blob.bin"]);
-        let staged_binary = file_diff(&path, "HEAD", INDEX_REF, None, Some("blob.bin".to_string()), false).unwrap();
-        assert!(staged_binary.is_binary);
-        assert_eq!(staged_binary.new_binary.map(|content| content.size), Some(4));
         remove_scratch_repository(&path);
     }
 
     #[test]
-    fn diffs_staged_files_before_the_first_commit() {
+    fn uses_the_file_lists_binary_classification_for_staged_files() {
+        let (path, run) = scratch_repository("diff-index-binary");
+        fs::write(Path::new(&path).join(".gitattributes"), "blob.txt -diff\n").unwrap();
+        fs::write(Path::new(&path).join("blob.txt"), "text").unwrap();
+        run(&["add", "."]);
+        let file = staged_changed_files(&path, &[]).unwrap().into_iter()
+            .find(|file| file.new_path.as_deref() == Some("blob.txt")).unwrap();
+
+        let staged_binary = file_diff(&path, "HEAD", INDEX_REF, file.old_path, file.new_path, file.is_binary).unwrap();
+        assert!(staged_binary.is_binary);
+        assert!(staged_binary.new_content.is_none());
+        assert_eq!(staged_binary.new_binary.map(|content| content.size), Some(4));
+        remove_scratch_repository(&path);
+    }
+
+    #[tokio::test]
+    async fn loads_staged_file_contents_over_http_before_the_first_commit() {
         let (path, run) = scratch_repository("diff-unborn-index");
         fs::write(Path::new(&path).join("first.txt"), "one\n").unwrap();
         run(&["add", "first.txt"]);
 
-        let staged = file_diff(&path, "HEAD", INDEX_REF, None, Some("first.txt".to_string()), false).unwrap();
+        let args = serde_json::from_value(serde_json::json!({
+            "repoPath": path,
+            "baseSha": "HEAD",
+            "headSha": INDEX_REF,
+            "oldPath": null,
+            "newPath": "first.txt",
+            "isBinary": false,
+        })).unwrap();
+        let Ok(axum::Json(staged)) = __http_diff_file(axum::Json(args)).await else {
+            panic!("Could not load the staged file");
+        };
 
-        assert_eq!(staged.old_content, None);
-        assert_eq!(staged.new_content.as_deref(), Some("one\n"));
-        assert!(staged.hunks[0].contains("+one"));
+        assert!(staged["oldContent"].is_null());
+        assert_eq!(staged["newContent"], "one\n");
+        assert!(staged.get("hunks").is_none());
         remove_scratch_repository(&path);
     }
 
@@ -796,39 +745,9 @@ mod tests {
             false,
         )
         .unwrap();
-        let patch = &diff.hunks[0];
-        let additions = patch.lines().filter(|line| line.starts_with('+') && !line.starts_with("+++")).count();
-        let deletions = patch.lines().filter(|line| line.starts_with('-') && !line.starts_with("---")).count();
 
-        assert!(patch.contains("+changed"));
-        assert_eq!(additions, 1);
-        assert_eq!(deletions, 1);
-        remove_scratch_repository(&path);
-    }
-
-    #[test]
-    fn keeps_only_the_copy_destination_patch() {
-        let (path, run) = scratch_repository("diff-staged-copy");
-        fs::write(Path::new(&path).join("a.txt"), "one\ntwo\nthree\nfour\nfive\n").unwrap();
-        run(&["add", "a.txt"]);
-        run(&["commit", "--quiet", "--message", "first"]);
-        fs::copy(Path::new(&path).join("a.txt"), Path::new(&path).join("b.txt")).unwrap();
-        fs::write(Path::new(&path).join("a.txt"), "one\ntwo\nchanged\nfour\nfive\n").unwrap();
-        run(&["add", "-A"]);
-
-        let diff = file_diff(
-            &path,
-            "HEAD",
-            INDEX_REF,
-            Some("a.txt".to_string()),
-            Some("b.txt".to_string()),
-            false,
-        )
-        .unwrap();
-        let patch = &diff.hunks[0];
-
-        let headers: Vec<_> = patch.lines().filter(|line| line.starts_with("diff --git ")).collect();
-        assert_eq!(headers, ["diff --git a/a.txt b/b.txt"]);
+        assert_eq!(diff.old_content.as_deref(), Some("one\ntwo\nthree\nfour\nfive\n"));
+        assert_eq!(diff.new_content.as_deref(), Some("one\ntwo\nchanged\nfour\nfive\n"));
         remove_scratch_repository(&path);
     }
 

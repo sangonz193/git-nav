@@ -1241,37 +1241,47 @@ button.commit-ref-selected:hover {
   width: 12px;
 }
 
+/* The diff view holds the line being read in place itself, so the browser's own anchoring would correct twice. */
 .diff-view-container {
   height: 100%;
   min-width: 0;
+  overflow-anchor: none;
   overflow-x: hidden;
   overflow-y: auto;
-}
-
-/* The diff view sets Menlo inline on its table wrapper, which reads a size larger than the rest of the app
-   at the same pixel size. */
-.diff-view-container table {
-  font-family: var(--font-mono);
-}
-
-.diff-file-space {
-  position: relative;
-  width: 100%;
-}
-
-.diff-file-row {
-  left: 0;
-  padding: 12px 12px 0;
-  position: absolute;
-  width: 100%;
 }
 
 .diff-scroll-tail {
   height: 50%;
 }
 
+/* Card offsets are read against this box, which starts where the scroll content does. */
+.diff-file-stack {
+  position: relative;
+}
+
+.diff-file-slot {
+  padding: 12px 12px 0;
+}
+
+.diff-file-view {
+  --diffs-font-family: var(--font-mono);
+  --diffs-font-size: 12px;
+  --diffs-light-bg: var(--sidebar);
+  --diffs-dark-bg: var(--sidebar);
+  --diffs-bg-separator-override: color-mix(
+    in oklab,
+    var(--sidebar),
+    var(--muted)
+  );
+  --diffs-light-addition-color: var(--color-emerald-700);
+  --diffs-light-deletion-color: var(--color-rose-700);
+  --diffs-dark-addition-color: var(--color-emerald-400);
+  --diffs-dark-deletion-color: var(--color-rose-400);
+}
+
 /* overflow: hidden would turn the card into the scroller its header sticks to; clip does not. */
 .diff-file-card {
+  background: var(--sidebar);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: clip;
@@ -1285,7 +1295,7 @@ button.commit-ref-selected:hover {
 /* The edge below the header travels with it, so lines scrolling under a stuck header still meet a line. */
 .diff-file-card-header {
   align-items: center;
-  background: var(--card);
+  background: var(--muted);
   box-shadow: 0 1px 0 var(--border);
   display: flex;
   gap: 8px;
@@ -1300,7 +1310,11 @@ button.commit-ref-selected:hover {
   box-shadow: none;
 }
 
-.diff-file-card-viewed {
+.diff-file-card-header [data-variant="ghost"]:hover {
+  background: color-mix(in oklab, var(--muted), var(--foreground) 8%);
+}
+
+.diff-file-card-mark {
   align-items: center;
   cursor: pointer;
   display: flex;

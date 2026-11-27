@@ -629,12 +629,10 @@ mod tests {
         assert_eq!((untracked_stat.additions, untracked_stat.deletions), (3, 0));
 
         let untracked = untracked.unwrap();
-        assert!(untracked.hunks[0].contains("+fresh"), "{:?}", untracked.hunks);
         assert_eq!(untracked.new_content.as_deref(), Some("fresh\n\nlines\n"));
         assert_eq!(untracked.old_content, None);
 
         let modified = modified.unwrap();
-        assert!(modified.hunks[0].contains("+one\nchanged") || modified.hunks[0].contains("+changed"), "{:?}", modified.hunks);
         assert_eq!(modified.new_content.as_deref(), Some("one\nchanged\nthree\n"));
         assert_eq!(modified.old_content.as_deref(), Some("one\ntwo\nthree\n"));
     }
@@ -652,11 +650,21 @@ mod tests {
         write("blob.bin", b"\0new!");
         write("fresh.png", b"\x89PNG\0fresh");
 
+        let load_diff = |comparison: &Comparison, name: &str| {
+            let file = comparison.files.iter().find(|file| file.new_path.as_deref() == Some(name)).unwrap();
+            diff_file(
+                path.clone(),
+                comparison.base_sha.clone(),
+                comparison.head_sha.clone(),
+                file.old_path.clone(),
+                file.new_path.clone(),
+                file.is_binary,
+            ).unwrap()
+        };
         let comparison = compare_refs(path.clone(), "HEAD".to_string(), WORKTREE_REF.to_string(), false, false).unwrap();
-        let (base, head) = (comparison.base_sha.clone(), comparison.head_sha.clone());
-        let image = diff_file(path.clone(), base.clone(), head.clone(), Some("shot.png".to_string()), Some("shot.png".to_string()), false).unwrap();
-        let other = diff_file(path.clone(), base.clone(), head.clone(), Some("blob.bin".to_string()), Some("blob.bin".to_string()), false).unwrap();
-        let untracked = diff_file(path.clone(), base, head, None, Some("fresh.png".to_string()), false).unwrap();
+        let image = load_diff(&comparison, "shot.png");
+        let other = load_diff(&comparison, "blob.bin");
+        let untracked = load_diff(&comparison, "fresh.png");
         let served = |content: &Option<crate::diff::BinaryContent>| {
             content.as_ref().and_then(|content| content.image_token.as_deref()).map(|token| response(token).into_body())
         };
@@ -671,9 +679,9 @@ mod tests {
         run(&["add", "large.png"]);
         run(&["commit", "--quiet", "--message", "large image"]);
         let committed = compare_refs(path.clone(), "HEAD~2".to_string(), "HEAD~1".to_string(), false, false).unwrap();
-        let committed_image = diff_file(path.clone(), committed.base_sha, committed.head_sha, Some("shot.png".to_string()), Some("shot.png".to_string()), false).unwrap();
+        let committed_image = load_diff(&committed, "shot.png");
         let large_comparison = compare_refs(path.clone(), "HEAD~1".to_string(), "HEAD".to_string(), false, false).unwrap();
-        let large_image = diff_file(path.clone(), large_comparison.base_sha, large_comparison.head_sha, Some("large.png".to_string()), Some("large.png".to_string()), false).unwrap();
+        let large_image = load_diff(&large_comparison, "large.png");
         #[cfg(unix)]
         let outside = format!("{path}-outside.png");
         #[cfg(unix)]
@@ -685,7 +693,7 @@ mod tests {
         #[cfg(unix)]
         let symlinked_comparison = compare_refs(path.clone(), "HEAD".to_string(), WORKTREE_REF.to_string(), false, false).unwrap();
         #[cfg(unix)]
-        let symlinked_image = diff_file(path.clone(), symlinked_comparison.base_sha, symlinked_comparison.head_sha, Some("shot.png".to_string()), Some("shot.png".to_string()), false).unwrap();
+        let symlinked_image = load_diff(&symlinked_comparison, "shot.png");
         remove_scratch_repository(&path);
         #[cfg(unix)]
         fs::remove_file(&outside).unwrap();

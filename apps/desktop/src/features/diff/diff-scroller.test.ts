@@ -1,0 +1,106 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { Window } from "happy-dom"
+
+import { loadOrder, TabVirtualizer } from "./diff-scroller"
+
+describe("loadOrder", () => {
+  test("takes the card being read and those below it before the ones above", () => {
+    expect(loadOrder(["a", "b", "c", "d", "e"], 2)).toEqual([
+      "c",
+      "d",
+      "e",
+      "b",
+      "a",
+    ])
+  })
+})
+
+describe("TabVirtualizer", () => {
+  const window = new Window({ url: "http://localhost" })
+  const replaced = {
+    window,
+    document: window.document,
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+    Document: window.Document,
+    HTMLElement: window.HTMLElement,
+    IntersectionObserver: window.IntersectionObserver,
+    ResizeObserver: window.ResizeObserver,
+  }
+  const previous = Object.keys(replaced).map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  beforeAll(() => {
+    for (const [name, value] of Object.entries(replaced)) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        writable: true,
+        value,
+      })
+    }
+  })
+  afterAll(() => {
+    for (const [name, descriptor] of previous) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor)
+      } else {
+        Reflect.deleteProperty(globalThis, name)
+      }
+    }
+  })
+
+  const nextFrame = () =>
+    new Promise((resolve) => window.requestAnimationFrame(resolve))
+
+  // happy-dom lays nothing out, so each box reports the place it would have.
+  function placed(top: number, height: number) {
+    const element = window.document.createElement("div")
+    Object.defineProperties(element, {
+      getBoundingClientRect: { value: () => ({ top, height }) },
+      offsetHeight: { value: height },
+    })
+    return element
+  }
+
+  test("redraws the diffs near the restored offset on the frame after the tab comes back", async () => {
+    const root = placed(0, 600)
+    Object.defineProperties(root, {
+      scrollTop: { value: 5000, writable: true },
+      scrollHeight: { value: 200_000 },
+    })
+    const content = window.document.createElement("div")
+    const near = placed(100, 300)
+    const far = placed(100_000, 300)
+    content.append(near, far)
+    root.append(content)
+    window.document.body.append(root)
+
+    const calls: string[] = []
+    const instance = (name: string) => ({
+      onRender: () => {
+        calls.push(`render ${name}`)
+        return false
+      },
+      reconcileHeights: () => false,
+      setVisibility: (visible: boolean) =>
+        calls.push(`${name} ${visible ? "shown" : "hidden"}`),
+    })
+    const virtualizer = new TabVirtualizer()
+    virtualizer.setup(root as unknown as HTMLElement)
+    virtualizer.connect(near as unknown as HTMLElement, instance("near"))
+    virtualizer.connect(far as unknown as HTMLElement, instance("far"))
+    await nextFrame()
+    await nextFrame()
+    calls.length = 0
+
+    virtualizer.renderInView()
+    await nextFrame()
+
+    expect(calls).toContain("near shown")
+    expect(calls).not.toContain("far shown")
+    expect(calls).toContain("render near")
+    virtualizer.cleanUp()
+    root.remove()
+  })
+})
