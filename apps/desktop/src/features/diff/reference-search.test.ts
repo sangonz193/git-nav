@@ -368,6 +368,30 @@ describe("searchReferences", () => {
     },
   )
 
+  test("keeps branch-matched worktree entries past the result limit", () => {
+    const references = Array.from({ length: 60 }, (_, index) =>
+      reference(
+        `feat/${index}`,
+        "branch",
+        `sha-${index}`,
+        `refs/heads/feat/${index}`,
+      ),
+    )
+    const hits = searchReferences(
+      "feat",
+      sources({
+        currentWorktree: { branch: "feat/x", path: "/projects/fix" },
+        references,
+      }),
+    )
+
+    expect(hits).toHaveLength(52)
+    expect(hits.slice(-2).map((hit) => [hit.label, hit.worktreePath])).toEqual([
+      ["Working tree (feat/x)", "/projects/fix"],
+      ["HEAD (feat/x)", "/projects/fix"],
+    ])
+  })
+
   test.each([
     ["git-nav", [WORKTREE_REF, "HEAD", "refs/heads/git-nav"]],
     ["head", ["HEAD", "refs/heads/head"]],

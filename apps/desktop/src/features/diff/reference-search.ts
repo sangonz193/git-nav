@@ -240,5 +240,6 @@ export function searchReferences(
   }
 
   hits.splice(afterRefs, 0, ...branchMatches)
-  return hits.slice(0, HIT_LIMIT)
+  let remaining = HIT_LIMIT
+  return hits.filter((hit) => hit.worktreePath !== undefined || remaining-- > 0)
 }
