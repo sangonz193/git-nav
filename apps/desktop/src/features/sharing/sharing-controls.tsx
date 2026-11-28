@@ -29,6 +29,7 @@ import {
 } from "@workspace/shadcn/components/tooltip"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { loadSettings, saveSetting } from "@/lib/settings"
+import { copyToClipboard } from "@/lib/clipboard"
 import {
   defaultSharingSettings,
   displayedSharingSettings,
@@ -462,7 +463,7 @@ export function NetworkSharingRow() {
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(url)
+      await copyToClipboard(url)
       toast.success("Link copied")
     } catch (message) {
       setError(String(message))

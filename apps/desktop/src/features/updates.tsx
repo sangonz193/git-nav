@@ -5,6 +5,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { toast } from "@workspace/shadcn/components/sonner"
 import { compareVersions } from "./version-comparison"
+import { copyToClipboard } from "@/lib/clipboard"
 
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 const LAST_CHECK_KEY = "git-nav-update-check"
@@ -125,7 +126,7 @@ async function updateCommandToast(command: string) {
   toast("Update available", {
     action: {
       label: "Copy command",
-      onClick: () => void navigator.clipboard.writeText(command),
+      onClick: () => void copyToClipboard(command),
     },
     description: (
       <span>

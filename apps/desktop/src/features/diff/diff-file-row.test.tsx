@@ -136,6 +136,7 @@ describe("DiffFileRow", () => {
     expect(far).toContain("+12")
     expect(far).toContain("−3")
     expect(far).toContain("Staged")
+    expect(far).toContain("lucide-copy")
     expect(far).not.toContain("<button")
     expect(far).not.toContain("<label")
     expect(far).toContain('style="height:')
