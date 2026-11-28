@@ -14,6 +14,7 @@ import { Button } from "@workspace/shadcn/components/button"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
 import { showErrorToast } from "@/lib/error-toast"
+import { copyToClipboard } from "@/lib/clipboard"
 import {
   fileName,
   formatBytes,
@@ -294,7 +295,7 @@ function CopyPathButton({ path }: { path: string }) {
 
   async function copyPath() {
     try {
-      await navigator.clipboard.writeText(path)
+      await copyToClipboard(path)
       setCopied(true)
       window.clearTimeout(reset.current)
       reset.current = window.setTimeout(() => setCopied(false), 1500)

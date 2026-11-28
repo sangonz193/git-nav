@@ -84,9 +84,6 @@ Repositories, worktrees and recently opened projects are read from the machine r
 and the recent list is shared with the desktop app. Branch deletion and rebasing are exposed over
 the network, so leave authentication on unless the port is already protected.
 
-Copying a commit hash needs a secure context, so it works over HTTPS or `localhost` but not over
-plain HTTP to another device.
-
 ## Development
 
 ```sh

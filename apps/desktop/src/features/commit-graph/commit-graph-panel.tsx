@@ -108,6 +108,7 @@ import {
 } from "./commit-operations"
 import type { GraphPanelParams } from "@/lib/panel-params"
 import { observeAttachedElementRect, useTabScrollTop } from "@/lib/tab-scroll"
+import { copyToClipboard } from "@/lib/clipboard"
 import { diffTabs } from "./diff-tabs"
 import { GraphFilterStrip, GraphToolbar } from "./graph-toolbar"
 import { RowContextMenuBody } from "./row-context-menu"
@@ -862,7 +863,7 @@ function CommitGraphPanelContent({
 
   const copyText = useCallback(async (value: string) => {
     try {
-      await navigator.clipboard.writeText(value)
+      await copyToClipboard(value)
     } catch (message) {
       showErrorToast("Could not copy to the clipboard.", message)
     }
