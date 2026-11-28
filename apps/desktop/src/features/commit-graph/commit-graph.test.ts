@@ -4,6 +4,7 @@ import {
   ancestryPath,
   branchesContaining,
   chipKey,
+  chipLabel,
   chipWidth,
   commitSelection,
   detachedWorktrees,
@@ -719,6 +720,32 @@ describe("visibleChipCount", () => {
     expect(chipWidth(long, 460)).toBe(460)
     expect(chipWidth(fitting, 460)).toBeLessThan(460)
     expect(chipWidth(long, 200)).toBe(200)
+  })
+
+  test("measures a worktree chip by the branch it shows", () => {
+    const branch = `feature/${"a".repeat(30)}`
+    const named = worktree({ branch, name: "fix", path: "/projects/fix" })
+    const chips = rowChips(
+      displayRefs(["refs/heads/main", "refs/remotes/origin/main"], {
+        remotes: ["origin"],
+      }),
+      [],
+      [named],
+    )
+    const [chip] = chips
+    expect(chip.kind).toBe("worktree")
+    expect(chipWidth(chip, 460)).toBe(
+      chipWidth(
+        {
+          kind: "worktree",
+          worktree: worktree({
+            path: `/projects/${"b".repeat(branch.length)}`,
+          }),
+        },
+        460,
+      ),
+    )
+    expect(visibleChipCount(chips, 300)).toBeLessThan(chips.length)
   })
 
   test("keeps every chip a wide column has room for", () => {
@@ -1558,6 +1585,23 @@ describe("overflowHasSelectedRef", () => {
         sha: "a",
       }),
     ).toBe(false)
+  })
+})
+
+describe("chipLabel", () => {
+  test("names a worktree chip by its branch, or its folder when detached", () => {
+    expect(
+      chipLabel({
+        kind: "worktree",
+        worktree: worktree({ branch: "feat/x", path: "/projects/fix" }),
+      }),
+    ).toBe("feat/x")
+    expect(
+      chipLabel({
+        kind: "worktree",
+        worktree: worktree({ path: "/projects/fix" }),
+      }),
+    ).toBe("fix")
   })
 })
 

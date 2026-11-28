@@ -1,3 +1,5 @@
+import { worktreeDisplayName } from "../working-tree/working-tree-state"
+
 export type Commit = {
   hash: string
   parents: string[]
@@ -672,7 +674,7 @@ export function chipWidth(chip: RowChip, maxWidth: number) {
       maxWidth,
       CHIP_FIXED_WIDTH +
         worktreeMarkerWidth([chip.worktree]) +
-        chip.worktree.name.length * CHIP_CHARACTER_WIDTH,
+        chipLabel(chip).length * CHIP_CHARACTER_WIDTH,
     )
   }
   const marker = chip.ref.checkedOut ? CHIP_HEAD_WIDTH : 0
@@ -775,7 +777,9 @@ export function chipLabel(chip: RowChip) {
   if (chip.kind === "stash") {
     return chip.entry.message || chip.entry.name
   }
-  return chip.kind === "worktree" ? chip.worktree.name : chip.ref.label
+  return chip.kind === "worktree" ?
+      worktreeDisplayName(chip.worktree)
+    : chip.ref.label
 }
 
 export function worktreeDescription(worktree: RowWorktree) {

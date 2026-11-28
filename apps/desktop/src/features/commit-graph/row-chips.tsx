@@ -47,6 +47,10 @@ import {
 
 import { refLabel } from "../diff/diff-title"
 import {
+  worktreeDisplayName,
+  worktreeTooltip,
+} from "../working-tree/working-tree-state"
+import {
   chipKey,
   chipLabel,
   PULL_REQUEST_STATE_LABELS,
@@ -481,7 +485,7 @@ function worktreeMenuItems(
     <>
       {menuHeader(
         components,
-        { kind: "worktree", name: worktree.name },
+        { kind: "worktree", name: worktreeDisplayName(worktree) },
         worktreeDescription(worktree),
       )}
       {changes > 0 && (
@@ -512,7 +516,9 @@ function worktreeMenuEntry(
   return (
     <Sub key={worktree.path}>
       <SubTrigger>
-        <LabelText label={{ kind: "worktree", name: worktree.name }} />
+        <LabelText
+          label={{ kind: "worktree", name: worktreeDisplayName(worktree) }}
+        />
       </SubTrigger>
       <SubContent>{worktreeMenuItems(menus, worktree, components)}</SubContent>
     </Sub>
@@ -526,8 +532,8 @@ function chipAriaLabel(chip: RowChip) {
   if (chip.kind === "worktree") {
     const changes = worktreeChanges(chip.worktree)
     return changes > 0 ?
-        `Show ${changes} uncommitted change${changes === 1 ? "" : "s"} in ${chip.worktree.name}`
-      : `The ${chip.worktree.name} worktree`
+        `Show ${changes} uncommitted change${changes === 1 ? "" : "s"} in ${chipLabel(chip)}`
+      : `The ${chipLabel(chip)} worktree`
   }
   return (
     chip.ref.checkedOut ? "Currently checked out"
@@ -582,7 +588,9 @@ function chipTooltip(chip: RowChip) {
     const facts = worktreeTooltipFacts(worktree)
     return (
       <div className="flex flex-col gap-1">
-        <div className="font-medium break-words">{worktree.name}</div>
+        <div className="font-medium break-words">
+          {worktreeTooltip(worktree)}
+        </div>
         {facts.length > 0 &&
           tooltipFact(<AppWindow />, <span>{facts.join(" · ")}</span>)}
       </div>
