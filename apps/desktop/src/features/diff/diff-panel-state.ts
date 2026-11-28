@@ -5,6 +5,7 @@ import type {
 } from "@/lib/panel-params"
 import { WORKTREE_REF } from "@/lib/repository-constants"
 import type { SelectedRefs } from "./diff-title"
+import { worktreeRefLabels } from "./reference-search"
 
 export const NARROW_DIFF_PANEL_WIDTH = 620
 export const WIDE_DIFF_PANEL_WIDTH = 900
@@ -216,13 +217,18 @@ export function persistedDiffPanelParams(
   selectedFilePath: string | null,
   userPreferences: DiffPanelUserPreferences,
 ): DiffPanelParams {
+  // A worktree's branch can change while the tab is closed, but its folder cannot.
+  const { baseLabel, headLabel } = worktreeRefLabels(refs, {
+    branch: undefined,
+    path,
+  })
   return {
     name,
     path,
     baseRef: refs.base,
-    baseLabel: refs.baseLabel,
+    baseLabel,
     headRef: refs.head,
-    headLabel: refs.headLabel,
+    headLabel,
     mergeBase: refs.mergeBase,
     selectedFilePath,
     userPreferences:

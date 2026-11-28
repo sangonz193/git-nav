@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Commit, StashEntry } from "../commit-graph/commit-graph"
-import { isDefaultBranch } from "./diff-title"
+import { persistedDiffPanelParams } from "./diff-panel-state"
+import { isDefaultBranch, selectedRefs } from "./diff-title"
 import {
   isRevisionExpression,
   searchReferences,
-  worktreeRefLabel,
+  worktreeRefLabels,
   type Reference,
   type ReferenceSources,
 } from "./reference-search"
@@ -48,30 +49,79 @@ const WORKTREE = {
   path: "/projects/git-nav",
 }
 
-describe("worktreeRefLabel", () => {
-  test("uses the current branch or folder for HEAD and the working tree", () => {
-    const checkedOut = { ...WORKTREE, branch: "topic" }
-    const detached = { ...WORKTREE, branch: null }
-    const unread = { ...WORKTREE, branch: undefined }
+function worktreeRefs(baseLabel: string, headLabel: string) {
+  return {
+    base: "HEAD",
+    baseLabel,
+    head: WORKTREE_REF,
+    headLabel,
+    mergeBase: false,
+  }
+}
 
-    expect(worktreeRefLabel("HEAD", "HEAD (main)", checkedOut)).toBe(
-      "HEAD (topic)",
+describe("worktreeRefLabels", () => {
+  test("uses the current branch or folder for HEAD and the working tree", () => {
+    const refs = worktreeRefs("HEAD (main)", "Working tree (main)")
+    const folderLabels = {
+      baseLabel: "HEAD (git-nav)",
+      headLabel: "Working tree (git-nav)",
+    }
+
+    expect(worktreeRefLabels(refs, { ...WORKTREE, branch: "topic" })).toEqual({
+      baseLabel: "HEAD (topic)",
+      headLabel: "Working tree (topic)",
+    })
+    expect(worktreeRefLabels(refs, { ...WORKTREE, branch: null })).toEqual(
+      folderLabels,
     )
+    expect(worktreeRefLabels(refs, { ...WORKTREE, branch: undefined })).toEqual(
+      folderLabels,
+    )
+  })
+
+  test("names a restored tab's worktree by its folder until its branch is read", () => {
+    const saved = persistedDiffPanelParams(
+      { name: "git-nav", path: WORKTREE.path },
+      worktreeRefs("HEAD (old)", "Working tree (old)"),
+      null,
+      {},
+    )
+    const restored = selectedRefs(
+      saved.baseRef,
+      saved.headRef,
+      false,
+      saved.baseLabel,
+      saved.headLabel,
+    )
+
+    expect(saved).toMatchObject({
+      baseLabel: "HEAD (git-nav)",
+      headLabel: "Working tree (git-nav)",
+    })
     expect(
-      worktreeRefLabel(WORKTREE_REF, "Working tree (main)", checkedOut),
-    ).toBe("Working tree (topic)")
-    expect(worktreeRefLabel("HEAD", "HEAD (main)", detached)).toBe(
-      "HEAD (git-nav)",
-    )
-    expect(worktreeRefLabel(WORKTREE_REF, "Working tree (main)", unread)).toBe(
-      "Working tree (git-nav)",
+      worktreeRefLabels(restored, { ...WORKTREE, branch: undefined }),
+    ).toEqual({
+      baseLabel: "HEAD (git-nav)",
+      headLabel: "Working tree (git-nav)",
+    })
+    expect(worktreeRefLabels(restored, { ...WORKTREE, branch: "new" })).toEqual(
+      { baseLabel: "HEAD (new)", headLabel: "Working tree (new)" },
     )
   })
 
   test("keeps the stored label for other refs", () => {
-    expect(worktreeRefLabel("HEAD~1", "Parent commit", WORKTREE)).toBe(
-      "Parent commit",
-    )
+    const refs = {
+      base: "refs/heads/main",
+      baseLabel: "main",
+      head: "HEAD~1",
+      headLabel: "Parent commit",
+      mergeBase: false,
+    }
+
+    expect(worktreeRefLabels(refs, WORKTREE)).toEqual({
+      baseLabel: "main",
+      headLabel: "Parent commit",
+    })
   })
 })
 

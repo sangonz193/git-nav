@@ -67,7 +67,7 @@ import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import {
   isRevisionExpression,
   searchReferences,
-  worktreeRefLabel,
+  worktreeRefLabels,
   type HitKind,
   type Reference,
   type ReferenceHit,
@@ -331,8 +331,7 @@ export function DiffPanel({
       worktreeStatusCache.getDiffSnapshot,
     )
   const currentWorktree = { branch: currentBranch, path: worktreePath }
-  const baseLabel = worktreeRefLabel(refs.base, refs.baseLabel, currentWorktree)
-  const headLabel = worktreeRefLabel(refs.head, refs.headLabel, currentWorktree)
+  const { baseLabel, headLabel } = worktreeRefLabels(refs, currentWorktree)
   const pickerOpen = picker !== null
   const sources = useReferenceSources(worktreePath, pickerOpen, version)
 
