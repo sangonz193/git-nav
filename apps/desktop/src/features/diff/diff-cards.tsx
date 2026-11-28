@@ -2,16 +2,18 @@ import {
   CheckIcon,
   ChevronDown,
   ChevronRight,
+  Copy,
   Folder,
   FolderOpen,
   FoldVertical,
   UnfoldVertical,
 } from "lucide-react"
-import { type ReactNode, useMemo, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
+import { showErrorToast } from "@/lib/error-toast"
 import {
   fileName,
   formatBytes,
@@ -285,6 +287,39 @@ function ImageErrorSide({
   )
 }
 
+function CopyPathButton({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false)
+  const reset = useRef(0)
+  useEffect(() => () => window.clearTimeout(reset.current), [])
+
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(path)
+      setCopied(true)
+      window.clearTimeout(reset.current)
+      reset.current = window.setTimeout(() => setCopied(false), 1500)
+    } catch (message) {
+      showErrorToast("Could not copy to the clipboard.", message)
+    }
+  }
+
+  return (
+    <Hinted hint="Copy path">
+      <Button
+        aria-label="Copy path"
+        onClick={() => void copyPath()}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        {copied ?
+          <CheckIcon className="text-muted-foreground" />
+        : <Copy className="text-muted-foreground" />}
+      </Button>
+    </Hinted>
+  )
+}
+
 export function FileCardHeader({
   action,
   allExpanded,
@@ -302,40 +337,44 @@ export function FileCardHeader({
   onToggleAllExpanded: () => void
   onToggleCollapsed: () => void
 }) {
+  const path = fileName(file)
   return (
     <header className="diff-file-card-header">
-      <button
-        aria-expanded={!collapsed}
-        className="diff-file-card-toggle"
-        onClick={onToggleCollapsed}
-        type="button"
-      >
-        {collapsed ?
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-        : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
-        <FileStatusLetter letter={statusLetter(file)} />
-        <span className="diff-file-card-path truncate">{fileName(file)}</span>
-      </button>
-      {canExpandAll && (
-        <Hinted
-          hint={allExpanded ? "Collapse unchanged lines" : "Expand all lines"}
+      <div className="diff-file-card-controls">
+        <button
+          aria-expanded={!collapsed}
+          className="diff-file-card-toggle"
+          onClick={onToggleCollapsed}
+          type="button"
         >
-          <Button
-            aria-label={
-              allExpanded ? "Collapse unchanged lines" : "Expand all lines"
-            }
-            aria-pressed={allExpanded}
-            onClick={onToggleAllExpanded}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
+          {collapsed ?
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
+          <FileStatusLetter letter={statusLetter(file)} />
+          <span className="diff-file-card-path truncate">{path}</span>
+        </button>
+        <CopyPathButton path={path} />
+        {canExpandAll && (
+          <Hinted
+            hint={allExpanded ? "Collapse unchanged lines" : "Expand all lines"}
           >
-            {allExpanded ?
-              <FoldVertical className="text-muted-foreground" />
-            : <UnfoldVertical className="text-muted-foreground" />}
-          </Button>
-        </Hinted>
-      )}
+            <Button
+              aria-label={
+                allExpanded ? "Collapse unchanged lines" : "Expand all lines"
+              }
+              aria-pressed={allExpanded}
+              onClick={onToggleAllExpanded}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              {allExpanded ?
+                <FoldVertical className="text-muted-foreground" />
+              : <UnfoldVertical className="text-muted-foreground" />}
+            </Button>
+          </Hinted>
+        )}
+      </div>
       {!file.isBinary && (
         <FileStat additions={file.additions} deletions={file.deletions} />
       )}
@@ -365,20 +404,31 @@ export function StaticFileCardHeader({
 }) {
   return (
     <header className="diff-file-card-header">
-      <span className="diff-file-card-toggle">
-        {collapsed ?
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-        : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
-        <FileStatusLetter letter={statusLetter(file)} />
-        <span className="diff-file-card-path truncate">{fileName(file)}</span>
-      </span>
-      {canExpandAll && (
-        <span className="inline-flex size-6 shrink-0 items-center justify-center">
-          {allExpanded ?
-            <FoldVertical className="size-3 text-muted-foreground" />
-          : <UnfoldVertical className="size-3 text-muted-foreground" />}
+      <div className="diff-file-card-controls">
+        <span className="diff-file-card-toggle">
+          {collapsed ?
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
+          <FileStatusLetter letter={statusLetter(file)} />
+          <span className="diff-file-card-path truncate">{fileName(file)}</span>
         </span>
-      )}
+        <span
+          aria-hidden="true"
+          className="inline-flex size-6 shrink-0 items-center justify-center"
+        >
+          <Copy className="size-3 text-muted-foreground" />
+        </span>
+        {canExpandAll && (
+          <span
+            aria-hidden="true"
+            className="inline-flex size-6 shrink-0 items-center justify-center"
+          >
+            {allExpanded ?
+              <FoldVertical className="size-3 text-muted-foreground" />
+            : <UnfoldVertical className="size-3 text-muted-foreground" />}
+          </span>
+        )}
+      </div>
       {!file.isBinary && (
         <FileStat additions={file.additions} deletions={file.deletions} />
       )}
