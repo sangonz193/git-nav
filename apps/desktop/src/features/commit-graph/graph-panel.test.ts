@@ -12,6 +12,8 @@ const modes = [
   "linked",
   "stash",
   "worktree",
+  "undo",
+  "undo-late",
 ]
 
 test.each([...modes, ...renameModes])(

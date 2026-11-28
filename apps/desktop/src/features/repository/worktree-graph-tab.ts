@@ -8,3 +8,10 @@ export function worktreeGraphPanelId(
     onWorktree.find((graph) => graph.id === activePanelId) ?? onWorktree[0]
   )?.id
 }
+
+export function fallbackGraphParams<Params extends { path: string }>(
+  repositoryParams: Params,
+  openedWorktree: string | null,
+) {
+  return { ...repositoryParams, path: openedWorktree ?? repositoryParams.path }
+}

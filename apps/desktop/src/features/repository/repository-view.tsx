@@ -73,7 +73,7 @@ import {
   worktreeTooltip,
 } from "../working-tree/working-tree-state"
 import type { Project } from "./project"
-import { worktreeGraphPanelId } from "./worktree-graph-tab"
+import { fallbackGraphParams, worktreeGraphPanelId } from "./worktree-graph-tab"
 import type { OpenedRepository } from "../workspace/workspace"
 
 // The icon names the panel, not what it is pointed at, which the selectors and the title already say.
@@ -557,6 +557,10 @@ export const RepositoryView = memo(function RepositoryView({
 
   const openedWorktree =
     openedRepository?.project === project ? openedRepository.worktree : null
+  const fallbackWorktree = useRef(openedWorktree)
+  useLayoutEffect(() => {
+    fallbackWorktree.current = openedWorktree
+  }, [openedWorktree])
   // Waits for the saved layout to settle, so the restore cannot replace the tab this adds.
   useEffect(() => {
     const api = activeDockview.current
@@ -697,7 +701,10 @@ export const RepositoryView = memo(function RepositoryView({
                     event.api.addPanel({
                       component: "graph",
                       id: "repository-graph",
-                      params: repositoryParams,
+                      params: fallbackGraphParams(
+                        repositoryParams,
+                        fallbackWorktree.current,
+                      ),
                       tabComponent: "graph",
                       title: "Graph",
                     })

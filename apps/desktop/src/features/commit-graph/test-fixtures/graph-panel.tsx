@@ -20,7 +20,9 @@ const testingStash = mode === "stash"
 const filtered = mode === "filtered" || linked || rename
 const testingRefresh = mode === "refresh" || filtered
 const browser = mode === "browser"
-const choosingWorktree = mode === "worktree"
+const undoingLate = mode === "undo-late"
+const undoing = mode === "undo" || undoingLate
+const choosingWorktree = mode === "worktree" || undoing
 const window = new Window({ url: "http://localhost" })
 Object.assign(globalThis, {
   window,
@@ -103,7 +105,17 @@ const stash = {
 let stashes = testingStash ? [stash, { ...stash, name: "stash@{1}" }] : []
 
 const streams: { id: number; reject: (error: string) => void }[] = []
+const graphReads: string[] = []
+const statusReads: string[] = []
+const undos: { finish: () => void; repoPath: string; updates: unknown }[] = []
 const done = { done: { hasMore: false } }
+const fastForwardUpdates = (operation: number) => [
+  {
+    after: "def456",
+    before: `abc12${operation}`,
+    reference: "refs/heads/feature",
+  },
+]
 const mockCommands = {
   invoke(command: string, args?: unknown) {
     switch (command) {
@@ -115,6 +127,8 @@ const mockCommands = {
             : [worktree],
         }
       case "worktree_status":
+        statusReads.push((args as { repoPath: string }).repoPath)
+        if (undoing) return []
         return testingRefresh || testingStash || browser ? [] : status.promise
       case "preview_cleanup_candidates":
         cleanupReads++
@@ -122,12 +136,31 @@ const mockCommands = {
       case "preview_fast_forward_candidates":
         fastForwardReads++
         return [{ ...worktree, blocker: changedFiles ? "dirty" : null }]
+      case "undo_ref_updates": {
+        actions.push(command)
+        const undo = Promise.withResolvers<null>()
+        const { repoPath, updates } = args as {
+          repoPath: string
+          updates: unknown
+        }
+        undos.push({ repoPath, updates, finish: () => undo.resolve(null) })
+        return undo.promise
+      }
       case "delete_squashed_branches":
         actions.push(command)
         return { candidates: [], deleted: [], failed: [] }
-      case "fast_forward_merged_branches":
+      case "fast_forward_merged_branches": {
         actions.push(command)
-        return { target: "main", moved: [], failed: [], updates: [] }
+        const operation = actions.filter((action) => action === command).length
+        return undoing ?
+            {
+              target: "main",
+              moved: operation === 1 ? ["feature"] : ["feature", "old"],
+              failed: [],
+              updates: fastForwardUpdates(operation),
+            }
+          : { target: "main", moved: [], failed: [], updates: [] }
+      }
       case "branch_sync":
         return branchStatus
       case "branch_pull_requests":
@@ -148,7 +181,11 @@ const mockCommands = {
           pullRequests: idle,
         }
       case "stream_commit_graph": {
-        const { onBatch } = args as { onBatch: { id: number } }
+        const { onBatch, repoPath } = args as {
+          onBatch: { id: number }
+          repoPath: string
+        }
+        graphReads.push(repoPath)
         if (testingRefresh) {
           const invoke = Promise.withResolvers<void>()
           streams.push({ id: onBatch.id, reject: invoke.reject })
@@ -196,8 +233,13 @@ class GraphEventSource extends EventTarget {
 if (browser) {
   Object.assign(globalThis, {
     EventSource: GraphEventSource,
-    fetch: async (url: string) =>
-      Response.json(await mockCommands.invoke(url.slice("/api/".length))),
+    fetch: async (url: string, init: RequestInit) =>
+      Response.json(
+        await mockCommands.invoke(
+          url.slice("/api/".length),
+          JSON.parse(String(init.body)),
+        ),
+      ),
   })
 } else {
   mockIPC(mockCommands.invoke, { shouldMockEvents: true })
@@ -627,8 +669,177 @@ async function testWorktreeSelector() {
   ])
 }
 
+async function renderUndoPanel() {
+  const { CommitGraphPanel } = await import("../commit-graph-panel")
+  const { TooltipProvider } =
+    await import("@workspace/shadcn/components/tooltip")
+  const { Toaster } = await import("@workspace/shadcn/components/sonner")
+  let setParams!: (params: GraphPanelParams) => void
+  const api = {
+    id: "app",
+    onDidVisibilityChange: () => ({ dispose() {} }),
+    updateParameters: (params: GraphPanelParams) => setParams(params),
+  } as unknown as IDockviewPanelProps<GraphPanelParams>["api"]
+  function Panel() {
+    const [params, update] = useState<GraphPanelParams>({
+      name: "app",
+      path: repoPath,
+    })
+    useEffect(() => {
+      setParams = update
+    }, [update])
+    return (
+      <CommitGraphPanel
+        api={api}
+        containerApi={
+          {} as IDockviewPanelProps<GraphPanelParams>["containerApi"]
+        }
+        params={params}
+      />
+    )
+  }
+  const key = (value: string) =>
+    new KeyboardEvent("keydown", { bubbles: true, key: value })
+  const button = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) =>
+        element.getAttribute("aria-label") === label ||
+        element.textContent === label,
+    )
+  const trigger = () =>
+    [...container.querySelectorAll('[aria-haspopup="menu"]')].find((element) =>
+      element.textContent.startsWith(mainWorktree.branch),
+    )
+  const item = (name: string) =>
+    [...document.querySelectorAll('[role="menuitem"]')].find((element) =>
+      element.textContent.startsWith(name),
+    )!
+  const reads = (path: string) =>
+    graphReads.filter((read) => read === path).length
+  const statusRefreshes = (path: string) =>
+    statusReads.filter((read) => read === path).length
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <Toaster />
+          <Panel />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    )
+  })
+  const fastForward = "Fast-forward branches to the default branch"
+  const toastText = () =>
+    document.querySelector("[data-sonner-toast]")?.textContent ?? ""
+  const completeFastForward = async () => {
+    await waitUntil(() => button(fastForward)?.textContent === "1")
+    await act(async () => button(fastForward)!.click())
+    await waitUntil(() => !button("Fast-forward")?.disabled)
+    await act(async () => button("Fast-forward")!.click())
+  }
+  const switchWorktree = async () => {
+    await waitUntil(() => Boolean(trigger()))
+    await act(async () => trigger()!.dispatchEvent(key("Enter")))
+    await act(async () => item(worktree.branch).dispatchEvent(key("Enter")))
+    await waitUntil(() => reads(worktree.path) === 1)
+    assert.ok(button("Undo"), "switching worktrees keeps the undo toast")
+  }
+  return {
+    button,
+    completeFastForward,
+    reads,
+    statusRefreshes,
+    switchWorktree,
+    toastText,
+  }
+}
+
+async function testUndoAfterWorktreeSwitch() {
+  const {
+    button,
+    completeFastForward,
+    reads,
+    statusRefreshes,
+    switchWorktree,
+    toastText,
+  } = await renderUndoPanel()
+  await completeFastForward()
+  await waitUntil(() => toastText().startsWith("Fast-forwarded 1 branch"))
+  await act(async () => button("Undo")!.click())
+  await waitUntil(() => undos.length === 1)
+
+  await switchWorktree()
+
+  await completeFastForward()
+  await waitUntil(() => toastText().startsWith("Fast-forwarded 2 branches"))
+  await act(async () => button("Undo")!.click())
+  await waitUntil(() => undos.length === 2)
+  assert.deepEqual(
+    undos.map((undo) => undo.repoPath),
+    [repoPath, worktree.path],
+  )
+
+  const readsBeforeUndo = reads(worktree.path)
+  const statusBeforeUndo = statusRefreshes(worktree.path)
+  await act(async () => undos[0]!.finish())
+  await waitUntil(() => reads(worktree.path) === readsBeforeUndo + 1)
+  await waitUntil(() => statusRefreshes(worktree.path) === statusBeforeUndo + 1)
+  assert.ok(
+    toastText().startsWith("Fast-forwarded 2 branches"),
+    "an earlier undo leaves a later operation's toast",
+  )
+
+  await act(async () => undos[1]!.finish())
+  await waitUntil(() => reads(worktree.path) === readsBeforeUndo + 2)
+  await waitUntil(() => statusRefreshes(worktree.path) === statusBeforeUndo + 2)
+  await waitUntil(() => !button("Undo"))
+  assert.deepEqual(actions, [
+    "fast_forward_merged_branches",
+    "undo_ref_updates",
+    "fast_forward_merged_branches",
+    "undo_ref_updates",
+  ])
+}
+
+async function testFirstUndoAfterWorktreeSwitch() {
+  const {
+    button,
+    completeFastForward,
+    reads,
+    statusRefreshes,
+    switchWorktree,
+    toastText,
+  } = await renderUndoPanel()
+  await completeFastForward()
+  await waitUntil(() => toastText().startsWith("Fast-forwarded 1 branch"))
+  await switchWorktree()
+
+  const originalReads = reads(repoPath)
+  const readsBeforeUndo = reads(worktree.path)
+  const statusBeforeUndo = statusRefreshes(worktree.path)
+  await act(async () => button("Undo")!.click())
+  await waitUntil(() => undos.length === 1)
+  assert.deepEqual(
+    undos.map(({ repoPath, updates }) => ({ repoPath, updates })),
+    [{ repoPath, updates: fastForwardUpdates(1) }],
+  )
+
+  await act(async () => undos[0]!.finish())
+  await waitUntil(() => reads(worktree.path) === readsBeforeUndo + 1)
+  await waitUntil(() => statusRefreshes(worktree.path) === statusBeforeUndo + 1)
+  await waitUntil(() => !button("Undo"))
+  assert.equal(reads(repoPath), originalReads)
+  assert.deepEqual(actions, [
+    "fast_forward_merged_branches",
+    "undo_ref_updates",
+  ])
+}
+
 try {
-  if (testingRefresh || testingStash) await testRefresh()
+  if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
+  else if (undoing) await testUndoAfterWorktreeSwitch()
+  else if (testingRefresh || testingStash) await testRefresh()
   else if (browser) await testBrowserWindows()
   else if (choosingWorktree) await testWorktreeSelector()
   else await testBadges()

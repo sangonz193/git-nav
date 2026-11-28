@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Commit, StashEntry } from "../commit-graph/commit-graph"
-import { isDefaultBranch } from "./diff-title"
+import { persistedDiffPanelParams } from "./diff-panel-state"
+import { isDefaultBranch, selectedRefs } from "./diff-title"
 import {
   isRevisionExpression,
   searchReferences,
-  worktreeRefLabel,
+  worktreeRefLabels,
   type Reference,
   type ReferenceSources,
 } from "./reference-search"
@@ -48,30 +49,79 @@ const WORKTREE = {
   path: "/projects/git-nav",
 }
 
-describe("worktreeRefLabel", () => {
-  test("uses the current branch or folder for HEAD and the working tree", () => {
-    const checkedOut = { ...WORKTREE, branch: "topic" }
-    const detached = { ...WORKTREE, branch: null }
-    const unread = { ...WORKTREE, branch: undefined }
+function worktreeRefs(baseLabel: string, headLabel: string) {
+  return {
+    base: "HEAD",
+    baseLabel,
+    head: WORKTREE_REF,
+    headLabel,
+    mergeBase: false,
+  }
+}
 
-    expect(worktreeRefLabel("HEAD", "HEAD (main)", checkedOut)).toBe(
-      "HEAD (topic)",
+describe("worktreeRefLabels", () => {
+  test("uses the current branch or folder for HEAD and the working tree", () => {
+    const refs = worktreeRefs("HEAD (main)", "Working tree (main)")
+    const folderLabels = {
+      baseLabel: "HEAD (git-nav)",
+      headLabel: "Working tree (git-nav)",
+    }
+
+    expect(worktreeRefLabels(refs, { ...WORKTREE, branch: "topic" })).toEqual({
+      baseLabel: "HEAD (topic)",
+      headLabel: "Working tree (topic)",
+    })
+    expect(worktreeRefLabels(refs, { ...WORKTREE, branch: null })).toEqual(
+      folderLabels,
     )
+    expect(worktreeRefLabels(refs, { ...WORKTREE, branch: undefined })).toEqual(
+      folderLabels,
+    )
+  })
+
+  test("names a restored tab's worktree by its folder until its branch is read", () => {
+    const saved = persistedDiffPanelParams(
+      { name: "git-nav", path: WORKTREE.path },
+      worktreeRefs("HEAD (old)", "Working tree (old)"),
+      null,
+      {},
+    )
+    const restored = selectedRefs(
+      saved.baseRef,
+      saved.headRef,
+      false,
+      saved.baseLabel,
+      saved.headLabel,
+    )
+
+    expect(saved).toMatchObject({
+      baseLabel: "HEAD (git-nav)",
+      headLabel: "Working tree (git-nav)",
+    })
     expect(
-      worktreeRefLabel(WORKTREE_REF, "Working tree (main)", checkedOut),
-    ).toBe("Working tree (topic)")
-    expect(worktreeRefLabel("HEAD", "HEAD (main)", detached)).toBe(
-      "HEAD (git-nav)",
-    )
-    expect(worktreeRefLabel(WORKTREE_REF, "Working tree (main)", unread)).toBe(
-      "Working tree (git-nav)",
+      worktreeRefLabels(restored, { ...WORKTREE, branch: undefined }),
+    ).toEqual({
+      baseLabel: "HEAD (git-nav)",
+      headLabel: "Working tree (git-nav)",
+    })
+    expect(worktreeRefLabels(restored, { ...WORKTREE, branch: "new" })).toEqual(
+      { baseLabel: "HEAD (new)", headLabel: "Working tree (new)" },
     )
   })
 
   test("keeps the stored label for other refs", () => {
-    expect(worktreeRefLabel("HEAD~1", "Parent commit", WORKTREE)).toBe(
-      "Parent commit",
-    )
+    const refs = {
+      base: "refs/heads/main",
+      baseLabel: "main",
+      head: "HEAD~1",
+      headLabel: "Parent commit",
+      mergeBase: false,
+    }
+
+    expect(worktreeRefLabels(refs, WORKTREE)).toEqual({
+      baseLabel: "main",
+      headLabel: "Parent commit",
+    })
   })
 })
 
@@ -226,9 +276,9 @@ describe("searchReferences", () => {
     ).toEqual(["HEAD"])
   })
 
-  test("offers the working tree and HEAD of each worktree, pointing at that worktree", () => {
+  test("offers the working tree and HEAD of each matching worktree, pointing at that worktree", () => {
     const hits = searchReferences(
-      "",
+      "git-nav",
       sources({
         worktrees: [
           WORKTREE,
@@ -263,6 +313,25 @@ describe("searchReferences", () => {
       ],
       ["HEAD", "HEAD (main)", "git-nav", "/projects/git-nav"],
       ["HEAD", "HEAD (git-nav-fix)", "Detached head", "/projects/git-nav-fix"],
+    ])
+  })
+
+  test("offers only the current worktree's entries before anything is typed", () => {
+    const other = { branch: "topic", path: "/projects/fix" }
+
+    expect(
+      searchReferences(
+        "",
+        sources({
+          currentWorktree: other,
+          references: [reference("main", "branch", "aaa", "refs/heads/main")],
+          worktrees: [WORKTREE, other],
+        }),
+      ).map((hit) => [hit.label, hit.worktreePath]),
+    ).toEqual([
+      ["Working tree (topic)", "/projects/fix"],
+      ["HEAD (topic)", "/projects/fix"],
+      ["main", undefined],
     ])
   })
 
@@ -349,6 +418,30 @@ describe("searchReferences", () => {
     },
   )
 
+  test("keeps branch-matched worktree entries past the result limit", () => {
+    const references = Array.from({ length: 60 }, (_, index) =>
+      reference(
+        `feat/${index}`,
+        "branch",
+        `sha-${index}`,
+        `refs/heads/feat/${index}`,
+      ),
+    )
+    const hits = searchReferences(
+      "feat",
+      sources({
+        currentWorktree: { branch: "feat/x", path: "/projects/fix" },
+        references,
+      }),
+    )
+
+    expect(hits).toHaveLength(52)
+    expect(hits.slice(-2).map((hit) => [hit.label, hit.worktreePath])).toEqual([
+      ["Working tree (feat/x)", "/projects/fix"],
+      ["HEAD (feat/x)", "/projects/fix"],
+    ])
+  })
+
   test.each([
     ["git-nav", [WORKTREE_REF, "HEAD", "refs/heads/git-nav"]],
     ["head", ["HEAD", "refs/heads/head"]],
@@ -397,18 +490,18 @@ describe("searchReferences", () => {
   })
 
   test("puts the current worktree first once the others are read and holds back its HEAD until read", () => {
-    const other = { branch: "topic", path: "/projects/fix" }
+    const other = { branch: "topic", path: "/projects/git-nav-fix" }
 
     expect(
       searchReferences(
-        "",
+        "git-nav",
         sources({
-          currentWorktree: { branch: undefined, path: "/projects/fix" },
+          currentWorktree: { branch: undefined, path: "/projects/git-nav-fix" },
           worktrees: [WORKTREE, other],
         }),
       ).map((hit) => [hit.label, hit.worktreePath]),
     ).toEqual([
-      ["Working tree (fix)", "/projects/fix"],
+      ["Working tree (git-nav-fix)", "/projects/git-nav-fix"],
       ["Working tree (main)", "/projects/git-nav"],
       ["HEAD (main)", "/projects/git-nav"],
     ])
@@ -416,7 +509,7 @@ describe("searchReferences", () => {
 
   test("offers only worktree HEADs on the base side", () => {
     const hits = searchReferences(
-      "",
+      "head",
       sources({
         allowWorktree: false,
         worktrees: [WORKTREE, { branch: "topic", path: "/fix" }],

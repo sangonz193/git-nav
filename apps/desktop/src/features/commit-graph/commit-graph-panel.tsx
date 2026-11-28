@@ -186,6 +186,56 @@ const commitColumns = commitColumnHelper.columns([
 
 export function CommitGraphPanel(props: IDockviewPanelProps<GraphPanelParams>) {
   const [config, updateConfig] = useViewConfig()
+  const operationToastId = `commit-graph-operation-${props.api.id}`
+  // Switching worktrees remounts the content, so the undo its toast holds lives here to refresh the graph shown by then.
+  const lastOperation = useRef(0)
+  const pendingUndos = useRef(new Set<number>())
+  const refreshShownGraph = useRef(() => {})
+  const { mutate: mutateUndo } = useMutation({
+    mutationFn: ({
+      repoPath,
+      updates,
+    }: {
+      operation: number
+      repoPath: string
+      updates: RefUpdate[]
+    }) => invoke("undo_ref_updates", { repoPath, updates }),
+    onSuccess: (_, { operation }) => {
+      pendingUndos.current.delete(operation)
+      // A later operation's toast reuses the id.
+      if (operation === lastOperation.current) toast.dismiss(operationToastId)
+      refreshShownGraph.current()
+    },
+    onError: (message, { operation }) => {
+      pendingUndos.current.delete(operation)
+      showErrorToast("Could not undo.", message)
+    },
+  })
+  const showOperationToast = useCallback(
+    (summary: string, repoPath: string, updates: RefUpdate[]) => {
+      const operation = ++lastOperation.current
+      toast(summary, {
+        action:
+          updates.length > 0 ?
+            {
+              label: "Undo",
+              onClick: (event) => {
+                event.preventDefault()
+                if (pendingUndos.current.has(operation)) return
+                pendingUndos.current.add(operation)
+                mutateUndo({ operation, repoPath, updates })
+              },
+            }
+          : undefined,
+        duration: UNDO_TOAST_DURATION,
+        id: operationToastId,
+      })
+    },
+    [mutateUndo, operationToastId],
+  )
+  const registerGraphRefresh = useCallback((refresh: () => void) => {
+    refreshShownGraph.current = refresh
+  }, [])
   if (!config) {
     return (
       <main className="relative flex h-full flex-col overflow-hidden bg-background" />
@@ -196,6 +246,8 @@ export function CommitGraphPanel(props: IDockviewPanelProps<GraphPanelParams>) {
       key={props.params.path}
       {...props}
       config={config}
+      registerGraphRefresh={registerGraphRefresh}
+      showOperationToast={showOperationToast}
       updateConfig={updateConfig}
     />
   )
@@ -206,13 +258,19 @@ function CommitGraphPanelContent({
   containerApi,
   params,
   config,
+  registerGraphRefresh,
+  showOperationToast,
   updateConfig,
 }: IDockviewPanelProps<GraphPanelParams> & {
   config: ViewConfig
+  registerGraphRefresh: (refresh: () => void) => void
+  showOperationToast: (
+    summary: string,
+    repoPath: string,
+    updates: RefUpdate[],
+  ) => void
   updateConfig: (change: ViewConfigChange) => void
 }) {
-  const operationToastId = `commit-graph-operation-${api.id}`
-  const undoInFlight = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const cleanOptions = config.cleanOptions
   const [request, setRequest] = useState<OperationRequest | null>(null)
@@ -582,19 +640,12 @@ function CommitGraphPanelContent({
     onError: (message) =>
       showErrorToast("Could not open the pull request.", message),
   })
-  const undoMutation = useMutation({
-    mutationFn: (updates: RefUpdate[]) =>
-      invoke("undo_ref_updates", { repoPath: params.path, updates }),
-    onSuccess: () => {
-      undoInFlight.current = false
-      toast.dismiss(operationToastId)
+  useLayoutEffect(() => {
+    registerGraphRefresh(() => {
+      refreshWorktreeStatus("all", undefined, true)
       refreshGraph()
-    },
-    onError: (message) => {
-      undoInFlight.current = false
-      showErrorToast("Could not undo.", message)
-    },
-  })
+    })
+  }, [refreshGraph, refreshWorktreeStatus, registerGraphRefresh])
   const {
     openCommitDiff,
     openRangeDiff,
@@ -871,24 +922,7 @@ function CommitGraphPanelContent({
 
   function onOperationCompleted(result: CompletedOperation) {
     setRequest(null)
-    toast(result.summary, {
-      action:
-        result.updates.length > 0 ?
-          {
-            label: "Undo",
-            onClick: (event) => {
-              event.preventDefault()
-              if (undoInFlight.current) {
-                return
-              }
-              undoInFlight.current = true
-              undoMutation.mutate(result.updates)
-            },
-          }
-        : undefined,
-      duration: UNDO_TOAST_DURATION,
-      id: operationToastId,
-    })
+    showOperationToast(result.summary, params.path, result.updates)
     clearConflictPredictions()
     refreshWorktreeStatus("all", undefined, true)
     refreshGraph()
@@ -1105,7 +1139,6 @@ function CommitGraphPanelContent({
         onCollapseUnmarked={collapseUnmarkedCommits}
         onSelectWorktree={(path) => {
           if (path === params.path) return
-          toast.dismiss(operationToastId)
           api.updateParameters({ ...params, path, selectedCommitHashes: [] })
         }}
         pullRequestCount={pullRequests.size}

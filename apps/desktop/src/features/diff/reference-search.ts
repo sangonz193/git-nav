@@ -10,6 +10,7 @@ import {
   worktreeDisplayName,
   worktreeName,
 } from "../working-tree/working-tree-state"
+import type { SelectedRefs } from "./diff-title"
 import { WORKTREE_REF } from "@/lib/repository-constants"
 
 const HIT_LIMIT = 50
@@ -64,17 +65,35 @@ export function isRevisionExpression(query: string) {
   return revision !== WORKTREE_REF && REVISION_EXPRESSION.test(revision)
 }
 
-export function worktreeRefLabel(
+function worktreeLabel(name: string, worktree: WorktreeSource) {
+  return `${name} (${worktreeDisplayName(worktree)})`
+}
+
+function worktreeRefName(reference: string) {
+  return (
+    reference === WORKTREE_REF ? "Working tree"
+    : reference === "HEAD" ? "HEAD"
+    : null
+  )
+}
+
+function labelForWorktree(
   reference: string,
   label: string,
   worktree: WorktreeSource,
 ) {
-  return (
-    reference === WORKTREE_REF ?
-      `Working tree (${worktreeDisplayName(worktree)})`
-    : reference === "HEAD" ? `HEAD (${worktreeDisplayName(worktree)})`
-    : label
-  )
+  const name = worktreeRefName(reference)
+  return name ? worktreeLabel(name, worktree) : label
+}
+
+export function worktreeRefLabels(
+  refs: SelectedRefs,
+  worktree: WorktreeSource,
+) {
+  return {
+    baseLabel: labelForWorktree(refs.base, refs.baseLabel, worktree),
+    headLabel: labelForWorktree(refs.head, refs.headLabel, worktree),
+  }
 }
 
 function worktreeHit(worktree: WorktreeSource): ReferenceHit {
@@ -85,7 +104,7 @@ function worktreeHit(worktree: WorktreeSource): ReferenceHit {
         `Uncommitted changes · ${worktreeName(worktree.path)}`
       : "Uncommitted changes",
     kind: "worktree",
-    label: worktreeRefLabel(WORKTREE_REF, "", worktree),
+    label: worktreeLabel("Working tree", worktree),
     reference: WORKTREE_REF,
     worktreePath: worktree.path,
   }
@@ -97,7 +116,7 @@ function headHit(worktree: WorktreeSource): ReferenceHit {
     detail:
       worktreeBranch(worktree) ? worktreeName(worktree.path) : "Detached head",
     kind: "branch",
-    label: worktreeRefLabel("HEAD", "", worktree),
+    label: worktreeLabel("HEAD", worktree),
     reference: "HEAD",
     worktreePath: worktree.path,
   }
@@ -151,10 +170,16 @@ export function searchReferences(
       reference: query.trim(),
     })
   }
-  const worktreesCurrentFirst = [
-    currentWorktree,
-    ...worktrees.filter((worktree) => worktree.path !== currentWorktree.path),
-  ]
+  // Every worktree's entries would bury the branches, so others only appear once the query names them.
+  const offeredWorktrees =
+    needle ?
+      [
+        currentWorktree,
+        ...worktrees.filter(
+          (worktree) => worktree.path !== currentWorktree.path,
+        ),
+      ]
+    : [currentWorktree]
   const branchMatches: ReferenceHit[] = []
   function offerWorktree(
     keyword: string,
@@ -171,11 +196,11 @@ export function searchReferences(
     }
   }
   if (allowWorktree) {
-    for (const worktree of worktreesCurrentFirst) {
+    for (const worktree of offeredWorktrees) {
       offerWorktree("working tree", worktree, worktreeHit(worktree))
     }
   }
-  for (const worktree of worktreesCurrentFirst) {
+  for (const worktree of offeredWorktrees) {
     if (worktreeBranch(worktree) !== undefined) {
       offerWorktree("head", worktree, headHit(worktree))
     }
@@ -234,5 +259,6 @@ export function searchReferences(
   }
 
   hits.splice(afterRefs, 0, ...branchMatches)
-  return hits.slice(0, HIT_LIMIT)
+  let remaining = HIT_LIMIT
+  return hits.filter((hit) => hit.worktreePath !== undefined || remaining-- > 0)
 }
