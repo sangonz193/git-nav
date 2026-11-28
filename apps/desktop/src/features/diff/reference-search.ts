@@ -151,10 +151,16 @@ export function searchReferences(
       reference: query.trim(),
     })
   }
-  const worktreesCurrentFirst = [
-    currentWorktree,
-    ...worktrees.filter((worktree) => worktree.path !== currentWorktree.path),
-  ]
+  // Every worktree's entries would bury the branches, so others only appear once the query names them.
+  const offeredWorktrees =
+    needle ?
+      [
+        currentWorktree,
+        ...worktrees.filter(
+          (worktree) => worktree.path !== currentWorktree.path,
+        ),
+      ]
+    : [currentWorktree]
   const branchMatches: ReferenceHit[] = []
   function offerWorktree(
     keyword: string,
@@ -171,11 +177,11 @@ export function searchReferences(
     }
   }
   if (allowWorktree) {
-    for (const worktree of worktreesCurrentFirst) {
+    for (const worktree of offeredWorktrees) {
       offerWorktree("working tree", worktree, worktreeHit(worktree))
     }
   }
-  for (const worktree of worktreesCurrentFirst) {
+  for (const worktree of offeredWorktrees) {
     if (worktreeBranch(worktree) !== undefined) {
       offerWorktree("head", worktree, headHit(worktree))
     }

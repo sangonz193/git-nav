@@ -226,9 +226,9 @@ describe("searchReferences", () => {
     ).toEqual(["HEAD"])
   })
 
-  test("offers the working tree and HEAD of each worktree, pointing at that worktree", () => {
+  test("offers the working tree and HEAD of each matching worktree, pointing at that worktree", () => {
     const hits = searchReferences(
-      "",
+      "git-nav",
       sources({
         worktrees: [
           WORKTREE,
@@ -263,6 +263,25 @@ describe("searchReferences", () => {
       ],
       ["HEAD", "HEAD (main)", "git-nav", "/projects/git-nav"],
       ["HEAD", "HEAD (git-nav-fix)", "Detached head", "/projects/git-nav-fix"],
+    ])
+  })
+
+  test("offers only the current worktree's entries before anything is typed", () => {
+    const other = { branch: "topic", path: "/projects/fix" }
+
+    expect(
+      searchReferences(
+        "",
+        sources({
+          currentWorktree: other,
+          references: [reference("main", "branch", "aaa", "refs/heads/main")],
+          worktrees: [WORKTREE, other],
+        }),
+      ).map((hit) => [hit.label, hit.worktreePath]),
+    ).toEqual([
+      ["Working tree (topic)", "/projects/fix"],
+      ["HEAD (topic)", "/projects/fix"],
+      ["main", undefined],
     ])
   })
 
@@ -397,18 +416,18 @@ describe("searchReferences", () => {
   })
 
   test("puts the current worktree first once the others are read and holds back its HEAD until read", () => {
-    const other = { branch: "topic", path: "/projects/fix" }
+    const other = { branch: "topic", path: "/projects/git-nav-fix" }
 
     expect(
       searchReferences(
-        "",
+        "git-nav",
         sources({
-          currentWorktree: { branch: undefined, path: "/projects/fix" },
+          currentWorktree: { branch: undefined, path: "/projects/git-nav-fix" },
           worktrees: [WORKTREE, other],
         }),
       ).map((hit) => [hit.label, hit.worktreePath]),
     ).toEqual([
-      ["Working tree (fix)", "/projects/fix"],
+      ["Working tree (git-nav-fix)", "/projects/git-nav-fix"],
       ["Working tree (main)", "/projects/git-nav"],
       ["HEAD (main)", "/projects/git-nav"],
     ])
@@ -416,7 +435,7 @@ describe("searchReferences", () => {
 
   test("offers only worktree HEADs on the base side", () => {
     const hits = searchReferences(
-      "",
+      "head",
       sources({
         allowWorktree: false,
         worktrees: [WORKTREE, { branch: "topic", path: "/fix" }],
