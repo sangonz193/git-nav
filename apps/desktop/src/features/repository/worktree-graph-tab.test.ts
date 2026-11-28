@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { worktreeGraphPanelId } from "./worktree-graph-tab"
+import { fallbackGraphParams, worktreeGraphPanelId } from "./worktree-graph-tab"
 
 describe("worktreeGraphPanelId", () => {
   test("returns the graph already on the worktree", () => {
@@ -43,5 +43,25 @@ describe("worktreeGraphPanelId", () => {
     expect(
       worktreeGraphPanelId([], "/code/app-feature", undefined),
     ).toBeUndefined()
+  })
+})
+
+describe("fallbackGraphParams", () => {
+  const repository = { name: "app", path: "/code/app" }
+
+  test("opens one graph, on the linked worktree, when there is no saved layout", () => {
+    const params = fallbackGraphParams(repository, "/code/app-feature")
+    expect(params).toEqual({ name: "app", path: "/code/app-feature" })
+    expect(
+      worktreeGraphPanelId(
+        [{ id: "repository-graph", path: params.path }],
+        "/code/app-feature",
+        "repository-graph",
+      ),
+    ).toBe("repository-graph")
+  })
+
+  test("opens the repository path when no worktree was requested", () => {
+    expect(fallbackGraphParams(repository, null)).toEqual(repository)
   })
 })
