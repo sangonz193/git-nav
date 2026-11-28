@@ -142,6 +142,20 @@ describe("DiffFileRow", () => {
     expect(far).toContain('style="height:')
   })
 
+  test("labels a renamed file with both paths in its near and far headers", () => {
+    const renamed = file({
+      status: "renamed",
+      oldPath: "supabase/tests/old.sql",
+      newPath: "supabase/tests/new.sql",
+    })
+
+    for (const isNear of [true, false]) {
+      const text = render({ changed: renamed, isNear }).replace(/<[^>]+>/g, "")
+
+      expect(text).toContain("supabase/tests/{old.sql → new.sql}")
+    }
+  })
+
   test.each([
     { path: "image.png", isBinary: false, additions: 1, preview: false },
     { path: "image.png", isBinary: true, additions: 0, preview: true },

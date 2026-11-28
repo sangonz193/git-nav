@@ -41,6 +41,40 @@ export function fileName(file: ChangedFile) {
   return file.newPath ?? file.oldPath ?? "Unknown file"
 }
 
+export function movedPath(file: ChangedFile) {
+  const { oldPath, newPath } = file
+  if (!oldPath || !newPath || oldPath === newPath) {
+    return null
+  }
+  const shortest = Math.min(oldPath.length, newPath.length)
+  let prefix = 0
+  for (let i = 0; i < shortest && oldPath[i] === newPath[i]; i++) {
+    if (oldPath[i] === "/") {
+      prefix = i + 1
+    }
+  }
+  let suffix = 0
+  for (
+    let i = 1;
+    i <= shortest - prefix && oldPath.at(-i) === newPath.at(-i);
+    i++
+  ) {
+    if (oldPath.at(-i) === "/") {
+      suffix = i
+    }
+  }
+  return {
+    prefix: newPath.slice(0, prefix),
+    from: oldPath.slice(prefix, oldPath.length - suffix),
+    to: newPath.slice(prefix, newPath.length - suffix),
+    suffix: newPath.slice(newPath.length - suffix),
+  }
+}
+
+export function markLineBreaks(path: string) {
+  return path.replace(/\r\n?|\n/g, "↵")
+}
+
 export function isImagePath(path: string | null) {
   const fileName = path?.split("/").pop()
   const extension = fileName?.slice(fileName.lastIndexOf(".") + 1)
