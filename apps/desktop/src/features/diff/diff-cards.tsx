@@ -1,5 +1,5 @@
-import { DiffModeEnum, DiffView } from "@git-diff-view/react"
 import {
+  CheckIcon,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -7,14 +7,7 @@ import {
   FoldVertical,
   UnfoldVertical,
 } from "lucide-react"
-import {
-  type ComponentRef,
-  type ReactNode,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { type ReactNode, useMemo, useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
 import { cn } from "@workspace/shadcn/lib/utils"
@@ -30,12 +23,8 @@ import {
 } from "./diff-panel-state"
 import { FileStat, FileStatusLetter } from "./file-stat"
 import {
-  DIFF_FONT_SIZE,
-  estimatedBodyHeight,
   isLargeDiff,
   isSvgFile,
-  mirrorSplitScroll,
-  preparedDiffFile,
   statusLetter,
   type BinaryContent,
   type DiffEntry,
@@ -296,52 +285,135 @@ function ImageErrorSide({
   )
 }
 
-export function FileDiffCard({
+export function FileCardHeader({
   action,
   allExpanded,
+  canExpandAll,
   collapsed,
-  dimmed,
-  entry,
-  expanded,
   file,
-  mode,
-  onExpand,
   onToggleAllExpanded,
   onToggleCollapsed,
-  theme,
-  wrap,
 }: {
   action?: ReactNode
   allExpanded: boolean
+  canExpandAll: boolean
   collapsed: boolean
-  dimmed?: boolean
+  file: ChangedFile
+  onToggleAllExpanded: () => void
+  onToggleCollapsed: () => void
+}) {
+  return (
+    <header className="diff-file-card-header">
+      <button
+        aria-expanded={!collapsed}
+        className="diff-file-card-toggle"
+        onClick={onToggleCollapsed}
+        type="button"
+      >
+        {collapsed ?
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+        : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
+        <FileStatusLetter letter={statusLetter(file)} />
+        <span className="diff-file-card-path truncate">{fileName(file)}</span>
+      </button>
+      {canExpandAll && (
+        <Hinted
+          hint={allExpanded ? "Collapse unchanged lines" : "Expand all lines"}
+        >
+          <Button
+            aria-label={
+              allExpanded ? "Collapse unchanged lines" : "Expand all lines"
+            }
+            aria-pressed={allExpanded}
+            onClick={onToggleAllExpanded}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            {allExpanded ?
+              <FoldVertical className="text-muted-foreground" />
+            : <UnfoldVertical className="text-muted-foreground" />}
+          </Button>
+        </Hinted>
+      )}
+      {!file.isBinary && (
+        <FileStat additions={file.additions} deletions={file.deletions} />
+      )}
+      {action}
+    </header>
+  )
+}
+
+// Stands in for the header of a card far from the screen, laid out the same but without the controls, whose
+// tooltips and checkbox cost far more to mount across thousands of cards.
+export function StaticFileCardHeader({
+  allExpanded,
+  canExpandAll,
+  collapsed,
+  file,
+  markDisabled,
+  markLabel,
+  marked,
+}: {
+  allExpanded: boolean
+  canExpandAll: boolean
+  collapsed: boolean
+  file: ChangedFile
+  markDisabled: boolean
+  markLabel: string
+  marked: boolean
+}) {
+  return (
+    <header className="diff-file-card-header">
+      <span className="diff-file-card-toggle">
+        {collapsed ?
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+        : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
+        <FileStatusLetter letter={statusLetter(file)} />
+        <span className="diff-file-card-path truncate">{fileName(file)}</span>
+      </span>
+      {canExpandAll && (
+        <span className="inline-flex size-6 shrink-0 items-center justify-center">
+          {allExpanded ?
+            <FoldVertical className="size-3 text-muted-foreground" />
+          : <UnfoldVertical className="size-3 text-muted-foreground" />}
+        </span>
+      )}
+      {!file.isBinary && (
+        <FileStat additions={file.additions} deletions={file.deletions} />
+      )}
+      <span className="diff-file-card-mark">
+        {markLabel}
+        <span
+          className={cn(
+            "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input dark:bg-input/30",
+            marked &&
+              "border-primary bg-primary text-primary-foreground dark:bg-primary",
+            markDisabled && "opacity-50",
+          )}
+        >
+          {marked && <CheckIcon className="size-3.5" />}
+        </span>
+      </span>
+    </header>
+  )
+}
+
+export function FileCardBody({
+  children,
+  entry,
+  expanded,
+  file,
+  onExpand,
+  placeholderHeight,
+}: {
+  children: ReactNode
   entry: DiffEntry | undefined
   expanded: boolean
   file: ChangedFile
-  mode: DiffModeEnum
   onExpand: () => void
-  onToggleAllExpanded: () => void
-  onToggleCollapsed: () => void
-  theme: "light" | "dark"
-  wrap: boolean
+  placeholderHeight: number
 }) {
-  const card = useRef<HTMLElement>(null)
-  const diffView = useRef<ComponentRef<typeof DiffView>>(null)
-  const isUnexpandedLarge = isLargeDiff(file) && !expanded
-  const diffFile = useMemo(
-    () =>
-      entry?.state === "loaded" && !collapsed && !isUnexpandedLarge ?
-        preparedDiffFile(entry.data, theme)
-      : null,
-    [collapsed, entry, isUnexpandedLarge, theme],
-  )
-  useEffect(() => () => diffFile?.clearId(), [diffFile])
-
-  useEffect(() => {
-    const element = card.current
-    element?.addEventListener("scroll", mirrorSplitScroll, true)
-    return () => element?.removeEventListener("scroll", mirrorSplitScroll, true)
-  }, [])
   const svg = useMemo(
     () =>
       entry?.state === "loaded" ?
@@ -358,150 +430,69 @@ export function FileDiffCard({
       : { newBinary: null, oldBinary: null },
     [entry, file],
   )
+  const oldImage = isImagePath(file.oldPath)
+  const newImage = isImagePath(file.newPath)
 
-  // The diff view holds its unfolded context, and a card scrolled out of the virtual window loses that view,
-  // so the choice is kept up here and replayed onto whichever view is mounted.
-  useEffect(() => {
-    const instance = diffView.current?.getDiffFileInstance()
-    if (!instance) {
-      return
-    }
-    const modeName = mode & DiffModeEnum.Split ? "split" : "unified"
-    const isExpanded =
-      modeName === "split" ?
-        instance.hasExpandSplitAll
-      : instance.hasExpandUnifiedAll
-    if (allExpanded && !isExpanded) {
-      instance.onAllExpand(modeName)
-    } else if (!allExpanded && isExpanded) {
-      instance.onAllCollapse(modeName)
-    }
-  }, [allExpanded, diffFile, mode])
-
-  const body = () => {
-    if (isUnexpandedLarge) {
+  if (isLargeDiff(file) && !expanded) {
+    return (
+      <p className="diff-file-card-notice">
+        Large diff with {(file.additions + file.deletions).toLocaleString()}{" "}
+        changed lines
+        <Button onClick={onExpand} size="xs" type="button" variant="outline">
+          Show diff
+        </Button>
+      </p>
+    )
+  }
+  if (entry?.state === "binary") {
+    return (
+      <BinaryDiff
+        newBinary={entry.newBinary}
+        newImage={newImage}
+        newPath={file.newPath}
+        oldBinary={entry.oldBinary}
+        oldImage={oldImage}
+        oldPath={file.oldPath}
+      />
+    )
+  }
+  if (entry?.state === "error") {
+    if (
+      file.isBinary ?
+        oldImage || newImage
+      : isSvgFile(file) && !isLargeDiff(file)
+    ) {
       return (
-        <p className="diff-file-card-notice">
-          Large diff with {(file.additions + file.deletions).toLocaleString()}{" "}
-          changed lines
-          <Button onClick={onExpand} size="xs" type="button" variant="outline">
-            Show diff
-          </Button>
-        </p>
-      )
-    }
-    if (entry?.state === "binary") {
-      return (
-        <BinaryDiff
-          newBinary={entry.newBinary}
-          newImage={isImagePath(file.newPath)}
-          newPath={file.newPath}
-          oldBinary={entry.oldBinary}
-          oldImage={isImagePath(file.oldPath)}
-          oldPath={file.oldPath}
+        <ImageErrorPreview
+          message={entry.message}
+          newImage={newImage}
+          oldImage={oldImage}
         />
       )
     }
-    if (entry?.state === "error") {
-      const oldImage = isImagePath(file.oldPath)
-      const newImage = isImagePath(file.newPath)
-      if (
-        file.isBinary ?
-          oldImage || newImage
-        : isSvgFile(file) && !isLargeDiff(file)
-      ) {
-        return (
-          <ImageErrorPreview
-            message={entry.message}
-            newImage={newImage}
-            oldImage={oldImage}
-          />
-        )
-      }
-      return (
-        <p className="diff-file-card-notice text-destructive">
-          {entry.message}
-        </p>
-      )
-    }
-    if (diffFile) {
-      return (
-        <>
-          {(svg.oldBinary || svg.newBinary) && (
-            <BinaryDiff
-              newBinary={svg.newBinary}
-              newImage
-              newPath={file.newPath}
-              oldBinary={svg.oldBinary}
-              oldImage
-              oldPath={file.oldPath}
-            />
-          )}
-          <DiffView
-            diffFile={diffFile}
-            diffViewFontSize={DIFF_FONT_SIZE}
-            diffViewHighlight
-            diffViewMode={mode}
-            diffViewTheme={theme}
-            diffViewWrap={wrap}
-            ref={diffView}
-          />
-        </>
-      )
-    }
-    if (file.isBinary) {
-      const oldImage = isImagePath(file.oldPath)
-      const newImage = isImagePath(file.newPath)
-      if (oldImage || newImage) {
-        return (
-          <ImagePlaceholderPreview newImage={newImage} oldImage={oldImage} />
-        )
-      }
-    }
-    return <div style={{ height: estimatedBodyHeight(file, mode) }} />
+    return (
+      <p className="diff-file-card-notice text-destructive">{entry.message}</p>
+    )
   }
-
-  return (
-    <article className={cn("diff-file-card", dimmed && "is-viewed")} ref={card}>
-      <header className="diff-file-card-header">
-        <button
-          aria-expanded={!collapsed}
-          className="diff-file-card-toggle"
-          onClick={onToggleCollapsed}
-          type="button"
-        >
-          {collapsed ?
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
-          <FileStatusLetter letter={statusLetter(file)} />
-          <span className="diff-file-card-path truncate">{fileName(file)}</span>
-        </button>
-        {diffFile && (
-          <Hinted
-            hint={allExpanded ? "Collapse unchanged lines" : "Expand all lines"}
-          >
-            <Button
-              aria-label={
-                allExpanded ? "Collapse unchanged lines" : "Expand all lines"
-              }
-              aria-pressed={allExpanded}
-              onClick={onToggleAllExpanded}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              {allExpanded ?
-                <FoldVertical className="text-muted-foreground" />
-              : <UnfoldVertical className="text-muted-foreground" />}
-            </Button>
-          </Hinted>
+  if (entry?.state === "loaded") {
+    return (
+      <>
+        {(svg.oldBinary || svg.newBinary) && (
+          <BinaryDiff
+            newBinary={svg.newBinary}
+            newImage
+            newPath={file.newPath}
+            oldBinary={svg.oldBinary}
+            oldImage
+            oldPath={file.oldPath}
+          />
         )}
-        {!file.isBinary && (
-          <FileStat additions={file.additions} deletions={file.deletions} />
-        )}
-        {action}
-      </header>
-      {!collapsed && body()}
-    </article>
-  )
+        {children}
+      </>
+    )
+  }
+  if (file.isBinary && (oldImage || newImage)) {
+    return <ImagePlaceholderPreview newImage={newImage} oldImage={oldImage} />
+  }
+  return <div style={{ height: placeholderHeight }} />
 }

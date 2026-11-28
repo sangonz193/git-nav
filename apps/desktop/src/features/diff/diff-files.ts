@@ -1,10 +1,15 @@
-import { highlighter } from "@git-diff-view/lowlight"
-import { DiffFile, DiffModeEnum } from "@git-diff-view/react"
-import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual"
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
+import {
+  DEFAULT_COLLAPSED_CONTEXT_THRESHOLD,
+  DEFAULT_VIRTUAL_FILE_METRICS,
+  parseDiffFromFile,
+  processFile,
+  type DiffHunksRenderer,
+  type FileDiff as PierreFileDiff,
+  type FileDiffMetadata,
+} from "@pierre/diffs"
+import { useCallback, useRef, useState } from "react"
 
 import { imageUrl } from "@/lib/ipc"
-import { observeAttachedElementRect } from "@/lib/tab-scroll"
 import {
   fileName,
   isImagePath,
@@ -14,19 +19,11 @@ import {
 
 const MAX_CONCURRENT_DIFF_LOADS = 4
 const LARGE_DIFF_LINES = 1200
-// The library skips highlighting above 2000 lines, which hand-written sources routinely exceed.
-const MAX_HIGHLIGHT_LINES = 10_000
-// Monospace runs wider than the interface face, so it is set a step below the interface size to read as the
-// same size beside it.
-export const DIFF_FONT_SIZE = 12
-const DIFF_ROW_HEIGHT = DIFF_FONT_SIZE * 1.6
-const HUNK_ROW_HEIGHT = 30
-const FILE_HEADER_HEIGHT = 34
-const FILE_ROW_GAP = 12
 const COLLAPSED_BODY_HEIGHT = 40
-export const IMAGE_BODY_HEIGHT = 386
-
-highlighter.setMaxLineToIgnoreSyntax(MAX_HIGHLIGHT_LINES)
+const IMAGE_BODY_HEIGHT = 386
+const { lineHeight: VIEW_LINE_HEIGHT, spacing: VIEW_SPACING } =
+  DEFAULT_VIRTUAL_FILE_METRICS
+const VIEW_SEPARATOR_HEIGHT = 32
 
 export type BinaryContent = {
   size: number
@@ -46,7 +43,6 @@ export type FileDiff = {
   newFileName: string | null
   oldContent: string | null
   newContent: string | null
-  hunks: string[]
   isBinary: boolean
   oldBinary: ServedBinary | null
   newBinary: ServedBinary | null
@@ -68,23 +64,8 @@ function binaryContent(served: ServedBinary | null): BinaryContent | null {
 type DiffData = {
   oldFile: { fileName: string | null; content: string | null }
   newFile: { fileName: string | null; content: string | null }
-  hunks: string[]
-}
-
-// Handed raw data, the diff view builds its rows in an effect and paints a frame with none, collapsing the card.
-export function preparedDiffFile(data: DiffData, theme: "light" | "dark") {
-  const file = new DiffFile(
-    data.oldFile.fileName ?? "",
-    data.oldFile.content ?? "",
-    data.newFile.fileName ?? "",
-    data.newFile.content ?? "",
-    data.hunks,
-  )
-  file.initTheme(theme)
-  file.init()
-  file.buildSplitDiffLines()
-  file.buildUnifiedDiffLines()
-  return file
+  ignoreWhitespace: boolean
+  stripTrailingCr: boolean
 }
 
 function sameDiff(left: DiffEntry, right: DiffEntry) {
@@ -95,40 +76,9 @@ function sameDiff(left: DiffEntry, right: DiffEntry) {
     left.data.oldFile.content === right.data.oldFile.content &&
     left.data.newFile.fileName === right.data.newFile.fileName &&
     left.data.newFile.content === right.data.newFile.content &&
-    left.data.hunks.length === right.data.hunks.length &&
-    left.data.hunks.every((hunk, index) => hunk === right.data.hunks[index])
+    left.data.ignoreWhitespace === right.data.ignoreWhitespace &&
+    left.data.stripTrailingCr === right.data.stripTrailingCr
   )
-}
-
-const mirroredScrollLeft = new WeakMap<Element, number>()
-
-// The diff view's own split-side mirroring reacts to the echo of its mirroring, dragging the scrolled side back.
-export function mirrorSplitScroll(event: Event) {
-  const source = event.target
-  if (
-    !(source instanceof Element) ||
-    !source.classList.contains("diff-table-scroll-container")
-  ) {
-    return
-  }
-  event.stopPropagation()
-  if (mirroredScrollLeft.get(source) === source.scrollLeft) {
-    mirroredScrollLeft.delete(source)
-    return
-  }
-  for (const side of source.parentElement?.children ?? []) {
-    if (
-      side === source ||
-      !side.classList.contains("diff-table-scroll-container")
-    ) {
-      continue
-    }
-    const before = side.scrollLeft
-    side.scrollLeft = source.scrollLeft
-    if (side.scrollLeft !== before) {
-      mirroredScrollLeft.set(side, side.scrollLeft)
-    }
-  }
 }
 
 export type DiffEntry =
@@ -159,25 +109,99 @@ export function isSvgFile(file: ChangedFile) {
   return isSvgPath(file.oldPath) || isSvgPath(file.newPath)
 }
 
-export function estimatedBodyHeight(
-  file: ChangedFile,
-  mode: DiffModeEnum,
-  collapsed = false,
-) {
-  if (collapsed) {
-    return 0
+let diffCacheKeys = 0
+
+function buildDiffMetadata({
+  oldFile,
+  newFile,
+  ignoreWhitespace,
+  stripTrailingCr,
+}: DiffData) {
+  const name = newFile.fileName ?? oldFile.fileName ?? ""
+  const cacheKey = `diff-${++diffCacheKeys}`
+  const files = {
+    oldFile: {
+      name,
+      contents: oldFile.content ?? "",
+      cacheKey: `${cacheKey}-old`,
+    },
+    newFile: {
+      name,
+      contents: newFile.content ?? "",
+      cacheKey: `${cacheKey}-new`,
+    },
   }
+  const metadata = parseDiffFromFile(
+    oldFile.content === null ? null : files.oldFile,
+    newFile.content === null ? null : files.newFile,
+    {
+      context: 3,
+      ignoreWhitespace,
+      preferredDiffLib: "@pierre/patches",
+      stripTrailingCr,
+    },
+  )
+  // Lines only unfold next to a hunk, so a diff without one (a rename, a whitespace-only change) gets an
+  // empty hunk past the last line, leaving the whole file folded before it.
+  const lineCount = metadata.additionLines.length
+  return metadata.hunks.length === 0 && lineCount > 0 ?
+      processFile(
+        `--- ${name}\n+++ ${name}\n@@ -${lineCount},0 +${lineCount},0 @@\n`,
+        { cacheKey, ...files },
+      )
+    : metadata
+}
+
+// The view keeps how far each gap is unfolded to itself, and asking it line by line walks every hunk before the line.
+export function hasUnfoldedGap(view: PierreFileDiff<unknown>) {
+  const diff = view.fileDiff
+  if (!diff || diff.isPartial) {
+    return false
+  }
+  const { hunksRenderer } = view as unknown as {
+    hunksRenderer: DiffHunksRenderer<unknown>
+  }
+  const last = diff.hunks.at(-1)
+  const trailing =
+    last ?
+      diff.additionLines.length - last.additionLineIndex - last.additionCount
+    : 0
+  for (const [index, region] of hunksRenderer.getExpandedHunksMap()) {
+    const gap =
+      index < diff.hunks.length ? diff.hunks[index].collapsedBefore
+      : index === diff.hunks.length ? trailing
+      : 0
+    if (
+      gap > DEFAULT_COLLAPSED_CONTEXT_THRESHOLD &&
+      region.fromStart + region.fromEnd > 0
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+// A card folded and unfolded again would otherwise diff both files again.
+const diffMetadataCache = new WeakMap<DiffData, FileDiffMetadata | undefined>()
+
+export function diffMetadata(data: DiffData) {
+  if (!diffMetadataCache.has(data)) {
+    diffMetadataCache.set(data, buildDiffMetadata(data))
+  }
+  return diffMetadataCache.get(data)
+}
+
+export function viewPlaceholderHeight(file: ChangedFile, split: boolean) {
   if (file.isBinary) {
     return isImagePath(file.oldPath) || isImagePath(file.newPath) ?
         IMAGE_BODY_HEIGHT
       : COLLAPSED_BODY_HEIGHT
   }
-  if (isLargeDiff(file)) {
-    return COLLAPSED_BODY_HEIGHT
-  }
-  const rows = mode & DiffModeEnum.Split ? file.splitRows : file.unifiedRows
+  const rows = split ? file.splitRows : file.unifiedRows
   return (
-    Math.round(rows * DIFF_ROW_HEIGHT + file.hunkRows * HUNK_ROW_HEIGHT) +
+    2 * VIEW_SPACING +
+    rows * VIEW_LINE_HEIGHT +
+    file.hunkRows * (VIEW_SEPARATOR_HEIGHT + 2 * VIEW_SPACING) +
     (isSvgFile(file) ? IMAGE_BODY_HEIGHT : 0)
   )
 }
@@ -305,6 +329,8 @@ export function useDiffLoader(
   load: Loader | null,
   scope: unknown,
   listed: ChangedFile[] | undefined,
+  ignoreWhitespace: boolean,
+  isWorktreeHead: (file: ChangedFile) => boolean,
 ) {
   const [loaded, setLoaded] = useState<LoadedEntries>({
     scope,
@@ -356,7 +382,9 @@ export function useDiffLoader(
                       fileName: diff.newFileName,
                       content: diff.newContent,
                     },
-                    hunks: diff.hunks,
+                    ignoreWhitespace,
+                    // Git applies line-ending conversion when reading working-tree files.
+                    stripTrailingCr: isWorktreeHead(file),
                   },
                 },
             )
@@ -382,7 +410,7 @@ export function useDiffLoader(
         })
       }
     },
-    [keyOf, listed, load, scope],
+    [ignoreWhitespace, isWorktreeHead, keyOf, listed, load, scope],
   )
 
   const retryFailed = () => {
@@ -401,191 +429,4 @@ export function useDiffLoader(
   }
 
   return { entries, isOutdated, request, retryFailed }
-}
-
-/**
- * Lays the cards out in a virtual list and keeps the scroller steady while their heights move under it.
- * `resetKey` names the list being shown: a new one starts from the top with fresh measurements.
- */
-export function useDiffCards({
-  allExpanded,
-  entries,
-  expanded,
-  files,
-  isFolded,
-  keyOf,
-  mode,
-  request,
-  resetKey,
-  scrollElement,
-  wrap,
-}: {
-  allExpanded: ReadonlySet<string>
-  entries: Record<string, DiffEntry>
-  expanded: ReadonlySet<string>
-  files: ChangedFile[]
-  isFolded: (file: ChangedFile) => boolean
-  keyOf: (file: ChangedFile) => string
-  mode: DiffModeEnum
-  request: (files: ChangedFile[]) => void
-  resetKey: unknown
-  scrollElement: RefObject<HTMLDivElement | null>
-  wrap: boolean
-}) {
-  const pendingScroll = useRef<string | null>(null)
-  const pendingAnchor = useRef<string | null>(null)
-  const committed = useRef<{
-    files: ChangedFile[]
-    rows: VirtualItem[]
-  } | null>(null)
-  const rowVirtualizer = useVirtualizer({
-    count: files.length,
-    getScrollElement: () => scrollElement.current,
-    estimateSize: (index) =>
-      FILE_ROW_GAP +
-      FILE_HEADER_HEIGHT +
-      estimatedBodyHeight(files[index], mode, isFolded(files[index])),
-    getItemKey: (index) => keyOf(files[index]),
-    observeElementRect: observeAttachedElementRect,
-    // A fast scroll or a jump from the file tree outruns two rows and shows empty slots for a frame.
-    overscan: 4,
-  })
-  const virtualRows = rowVirtualizer.getVirtualItems()
-
-  // Measured heights belong to the previous list or layout, so drop them and start over.
-  useEffect(() => {
-    committed.current = null
-    rowVirtualizer.measure()
-    rowVirtualizer.scrollToOffset(0)
-  }, [resetKey, rowVirtualizer])
-
-  // A fold or changed expanded context changes the heights the scroller was measured at, so they are
-  // dropped and taken again. Dropping them leaves the cards still on screen at their estimates, which only
-  // a resize would correct, so they are measured back right away, once the estimates have replaced the
-  // sizes a measurement is compared against. Cards above the scroller stay at their estimates until they
-  // come back, which would move everything below them by the difference, so the card at the top of the
-  // scroller is put back where it was. A fold that moved what sits above the scroller asks for its own card
-  // instead, and a file leaving the list takes its card out before it can be aimed at.
-  // A list only read again keeps its heights, or cards above the scroller would jump as they scroll back in.
-  const layout = useRef({ allExpanded, isFolded, mode, wrap })
-  useEffect(() => {
-    const previous = layout.current
-    layout.current = { allExpanded, isFolded, mode, wrap }
-    const isRelaid =
-      previous.allExpanded !== allExpanded ||
-      previous.isFolded !== isFolded ||
-      previous.mode !== mode ||
-      previous.wrap !== wrap
-    const scrollTop = scrollElement.current?.scrollTop ?? 0
-    const shown = isRelaid ? null : committed.current
-    const shownFiles = shown?.files ?? files
-    const top = (shown?.rows ?? rowVirtualizer.getVirtualItems()).find(
-      (row) => row.end > scrollTop,
-    )
-    const anchor =
-      pendingAnchor.current !== null ? { key: pendingAnchor.current, offset: 0 }
-      : top && shownFiles[top.index] ?
-        { key: keyOf(shownFiles[top.index]), offset: top.start - scrollTop }
-      : null
-    pendingAnchor.current = null
-    if (isRelaid) {
-      rowVirtualizer.measure()
-      rowVirtualizer.getTotalSize()
-      scrollElement.current
-        ?.querySelectorAll<HTMLElement>(".diff-file-row")
-        .forEach((row) => rowVirtualizer.measureElement(row))
-      rowVirtualizer.getTotalSize()
-    }
-    const index =
-      anchor === null ? -1 : (
-        files.findIndex((file) => keyOf(file) === anchor.key)
-      )
-    const start = rowVirtualizer.measurementsCache[index]?.start
-    if (anchor !== null && start !== undefined) {
-      rowVirtualizer.scrollToOffset(start - anchor.offset)
-    }
-  }, [
-    allExpanded,
-    files,
-    isFolded,
-    keyOf,
-    mode,
-    rowVirtualizer,
-    scrollElement,
-    wrap,
-  ])
-
-  useEffect(() => {
-    committed.current = { files, rows: virtualRows }
-  })
-
-  useEffect(() => {
-    request(
-      virtualRows
-        .map((row) => files[row.index])
-        .filter(
-          (file) =>
-            !isFolded(file) &&
-            (!isLargeDiff(file) || expanded.has(keyOf(file))),
-        ),
-    )
-  }, [expanded, files, isFolded, keyOf, request, virtualRows])
-
-  const scrollOffset = rowVirtualizer.scrollOffset ?? 0
-  // Past the last card only the tail is left to scroll, and that still belongs to the last file.
-  const activeIndex =
-    virtualRows.find((row) => row.end > scrollOffset + 1)?.index ??
-    (files.length > 0 ? files.length - 1 : undefined)
-  const activeKey = activeIndex === undefined ? null : keyOf(files[activeIndex])
-
-  const scrollToFile = useCallback(
-    (file: ChangedFile) => {
-      pendingScroll.current = keyOf(file)
-      rowVirtualizer.scrollToIndex(files.indexOf(file), { align: "start" })
-    },
-    [files, keyOf, rowVirtualizer],
-  )
-
-  // The first scroll aims at estimated heights, so aim again once the target has rendered its real diff.
-  useEffect(() => {
-    const key = pendingScroll.current
-    if (key && entries[key]) {
-      pendingScroll.current = null
-      rowVirtualizer.scrollToIndex(
-        files.findIndex((file) => keyOf(file) === key),
-        { align: "start" },
-      )
-    }
-  }, [entries, files, keyOf, rowVirtualizer])
-
-  const clearPendingScroll = useCallback(() => {
-    pendingScroll.current = null
-  }, [])
-
-  // Folding only moves what sits under the card, so the scroller is left alone. The exception is a card
-  // the scroller is already inside, where the sticky header stands in for a top that is far above.
-  const anchorFold = useCallback(
-    (file: ChangedFile) => {
-      const key = keyOf(file)
-      const row = virtualRows.find(
-        (candidate) => keyOf(files[candidate.index]) === key,
-      )
-      pendingAnchor.current = row && row.start < scrollOffset ? key : null
-    },
-    [files, keyOf, scrollOffset, virtualRows],
-  )
-
-  const anchorAt = useCallback((key: string | null) => {
-    pendingAnchor.current = key
-  }, [])
-
-  return {
-    activeKey,
-    anchorAt,
-    anchorFold,
-    clearPendingScroll,
-    rowVirtualizer,
-    scrollToFile,
-    virtualRows,
-  }
 }

@@ -1,0 +1,673 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { Window } from "happy-dom"
+import { act, type ComponentProps } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { renderToStaticMarkup } from "react-dom/server"
+
+import { TooltipProvider } from "@workspace/shadcn/components/tooltip"
+import { DiffFileRow } from "./diff-file-row"
+import type { DiffEntry } from "./diff-files"
+import { useDiffScroller } from "./diff-scroller"
+import type { ChangedFile } from "./diff-panel-state"
+
+const file = (overrides: Partial<ChangedFile> = {}) =>
+  ({
+    status: "modified",
+    oldPath: "src/index.ts",
+    newPath: "src/index.ts",
+    oldOid: "a".repeat(40),
+    newOid: "b".repeat(40),
+    additions: 1,
+    deletions: 1,
+    isBinary: false,
+    splitRows: 1,
+    unifiedRows: 2,
+    hunkRows: 0,
+    ...overrides,
+  }) satisfies ChangedFile
+
+const loaded = {
+  state: "loaded",
+  data: {
+    oldFile: { fileName: "src/index.ts", content: "one\n" },
+    newFile: { fileName: "src/index.ts", content: "two\n" },
+    ignoreWhitespace: false,
+    stripTrailingCr: false,
+  },
+} satisfies DiffEntry
+
+const actions = {
+  onCollapseUnchanged: () => {},
+  onExpand: () => {},
+  onExpandAll: () => {},
+  onToggleCollapsed: () => {},
+  onToggleMark: () => {},
+}
+
+function row(props: Partial<ComponentProps<typeof DiffFileRow>> = {}) {
+  return (
+    <TooltipProvider>
+      <DiffFileRow
+        actions={actions}
+        allExpanded={false}
+        collapsed={false}
+        dimmed={false}
+        entry={undefined}
+        expanded={false}
+        file={file()}
+        fileKey="key"
+        isNear
+        markDisabled={false}
+        markLabel="Viewed"
+        marked={false}
+        observe={() => () => {}}
+        split
+        theme="light"
+        viewGeneration={0}
+        wrap={false}
+        {...props}
+      />
+    </TooltipProvider>
+  )
+}
+
+function render({
+  changed = file(),
+  ...props
+}: Partial<ComponentProps<typeof DiffFileRow>> & { changed?: ChangedFile }) {
+  return renderToStaticMarkup(row({ file: changed, ...props }))
+}
+
+describe("DiffFileRow", () => {
+  test("mounts the diff view once the diff has loaded", () => {
+    const markup = render({ entry: loaded })
+
+    expect(markup).toContain('data-file-key="key"')
+    expect(markup).toContain("<diffs-container")
+    expect(markup).toContain("Expand all lines")
+  })
+
+  test("holds the diff's estimated room while it loads", () => {
+    const markup = render({ entry: undefined })
+
+    expect(markup).not.toContain("<diffs-container")
+    expect(markup).toMatch(/style="height:\d+px"/)
+  })
+
+  test("keeps only the header of a folded file", () => {
+    const markup = render({ collapsed: true, entry: loaded })
+
+    expect(markup).not.toContain("<diffs-container")
+    expect(markup).not.toContain("Expand all lines")
+  })
+
+  test("asks before showing a large diff", () => {
+    const large = file({ additions: 1201 })
+
+    expect(render({ changed: large, entry: loaded })).toContain("Show diff")
+    expect(render({ changed: large, entry: loaded, expanded: true })).toContain(
+      "<diffs-container",
+    )
+  })
+
+  test("dims a card and checks its mark under the label it is given", () => {
+    const markup = render({
+      dimmed: true,
+      entry: loaded,
+      markLabel: "Staged",
+      marked: true,
+    })
+
+    expect(markup).toContain("is-viewed")
+    expect(markup).toContain("Staged")
+    expect(markup).toContain('aria-checked="true"')
+  })
+
+  test("draws a far card's header with the same text but none of its controls", () => {
+    const changed = file({ additions: 12, deletions: 3 })
+    const far = render({
+      changed,
+      isNear: false,
+      markLabel: "Staged",
+      marked: true,
+    })
+
+    expect(far).toContain("src/index.ts")
+    expect(far).toContain("+12")
+    expect(far).toContain("−3")
+    expect(far).toContain("Staged")
+    expect(far).not.toContain("<button")
+    expect(far).not.toContain("<label")
+    expect(far).toContain('style="height:')
+  })
+
+  test.each([
+    { path: "image.png", isBinary: false, additions: 1, preview: false },
+    { path: "image.png", isBinary: true, additions: 0, preview: true },
+    { path: "image.svg", isBinary: false, additions: 1, preview: true },
+    { path: "image.svg", isBinary: false, additions: 1201, preview: false },
+  ])(
+    "shows a load error in the preview frame for $path (binary: $isBinary, additions: $additions)",
+    ({ path, isBinary, additions, preview }) => {
+      const markup = render({
+        changed: file({ additions, isBinary, newPath: path, oldPath: path }),
+        entry: { state: "error", message: "Unable to read diff" },
+        expanded: true,
+      })
+
+      expect(markup).toContain("Unable to read diff")
+      expect(markup.includes('class="diff-binary-preview"')).toBe(preview)
+    },
+  )
+
+  test.each([
+    { state: "error", message: "Unable to read diff" },
+    { state: "binary", oldBinary: null, newBinary: null },
+  ] satisfies DiffEntry[])(
+    "offers to show a file that grew large under a retained $state entry",
+    (entry) => {
+      const markup = render({ changed: file({ additions: 1201 }), entry })
+
+      expect(markup).toContain("Show diff")
+      expect(markup).not.toContain("Unable to read diff")
+      expect(markup).not.toContain("Binary file changed")
+    },
+  )
+
+  test.each([
+    { oldPath: "image.png", newPath: "image.png", isBinary: true, sides: 2 },
+    { oldPath: null, newPath: "image.png", isBinary: true, sides: 1 },
+    { oldPath: "blob.bin", newPath: "blob.bin", isBinary: true, sides: 0 },
+    { oldPath: "image.svg", newPath: "image.svg", isBinary: false, sides: 0 },
+  ])(
+    "paints the image frame for $oldPath → $newPath while the diff loads",
+    ({ oldPath, newPath, isBinary, sides }) => {
+      const markup = render({
+        changed: file({ isBinary, newPath, oldPath }),
+        entry: undefined,
+      })
+
+      expect(markup.split('class="diff-binary-image"').length - 1).toBe(sides)
+    },
+  )
+})
+
+describe("DiffFileRow in the document", () => {
+  const window = new Window({ url: "http://localhost" })
+  const replaced = {
+    window,
+    document: window.document,
+    customElements: window.customElements,
+    getComputedStyle: window.getComputedStyle.bind(window),
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+    Document: window.Document,
+    IntersectionObserver: window.IntersectionObserver,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    HTMLStyleElement: window.HTMLStyleElement,
+    MutationObserver: window.MutationObserver,
+    Node: window.Node,
+    ResizeObserver: window.ResizeObserver,
+    SVGElement: window.SVGElement,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const previous = Object.keys(replaced).map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  beforeAll(() => {
+    for (const [name, value] of Object.entries(replaced)) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        writable: true,
+        value,
+      })
+    }
+  })
+  afterAll(() => {
+    for (const [name, descriptor] of previous) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor)
+      } else {
+        Reflect.deleteProperty(globalThis, name)
+      }
+    }
+  })
+
+  const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}\n`)
+  const longFile = {
+    state: "loaded",
+    data: {
+      oldFile: { fileName: "src/index.ts", content: lines.join("") },
+      newFile: {
+        fileName: "src/index.ts",
+        content: lines
+          .map((line, index) => (index === 14 ? "changed\n" : line))
+          .join(""),
+      },
+      ignoreWhitespace: false,
+      stripTrailingCr: false,
+    },
+  } satisfies DiffEntry
+
+  async function waitFor(condition: () => boolean) {
+    for (let attempt = 0; attempt < 500 && !condition(); attempt++) {
+      await act(async () => Bun.sleep(10))
+    }
+    expect(condition()).toBe(true)
+  }
+
+  // happy-dom never reports intersections, so each test says which cards meet the top edge and which are near.
+  class TestIntersectionObserver {
+    static observers: TestIntersectionObserver[] = []
+    targets = new Set<HTMLElement>()
+    callback: IntersectionObserverCallback
+    options: IntersectionObserverInit
+    constructor(
+      callback: IntersectionObserverCallback,
+      options: IntersectionObserverInit = {},
+    ) {
+      this.callback = callback
+      this.options = options
+      TestIntersectionObserver.observers.push(this)
+    }
+    observe(target: HTMLElement) {
+      this.targets.add(target)
+    }
+    unobserve(target: HTMLElement) {
+      this.targets.delete(target)
+    }
+    disconnect() {
+      this.targets.clear()
+    }
+    static report(rootMargin: string, keys: string[]) {
+      for (const observer of TestIntersectionObserver.observers) {
+        if (observer.options.rootMargin !== rootMargin) {
+          continue
+        }
+        const entries = [...observer.targets].map((target) => ({
+          target,
+          isIntersecting: keys.includes(target.dataset.fileKey ?? ""),
+        }))
+        observer.callback(
+          entries as unknown as IntersectionObserverEntry[],
+          observer as unknown as IntersectionObserver,
+        )
+      }
+    }
+  }
+  const reportAtTop = (keys: string[], height = 0) =>
+    act(() => TestIntersectionObserver.report(`0px 0px ${-height}px 0px`, keys))
+  const reportNearby = (keys: string[]) =>
+    act(() => TestIntersectionObserver.report("4000px 0px", keys))
+
+  function testPanel() {
+    const listeners = new Set<(event: { isVisible: boolean }) => void>()
+    return {
+      onDidVisibilityChange: (
+        listener: (event: { isVisible: boolean }) => void,
+      ) => {
+        listeners.add(listener)
+        return { dispose: () => listeners.delete(listener) }
+      },
+      show: () =>
+        act(() => {
+          for (const listener of listeners) {
+            listener({ isVisible: true })
+          }
+        }),
+    }
+  }
+  const noPanel = testPanel()
+  const scrolled = (scroller: HTMLElement) =>
+    act(() => {
+      scroller.dispatchEvent(new window.Event("scroll") as unknown as Event)
+    })
+
+  function List({
+    files,
+    layout = "wide",
+    onScroller = () => {},
+    panel = noPanel,
+    request = () => {},
+    shouldLoad = () => true,
+  }: {
+    files: ChangedFile[]
+    layout?: "wide" | "drawer"
+    onScroller?: (scroller: ReturnType<typeof useDiffScroller>) => void
+    panel?: ReturnType<typeof testPanel>
+    request?: (files: ChangedFile[]) => void
+    shouldLoad?: (file: ChangedFile) => boolean
+  }) {
+    const scroller = useDiffScroller({
+      files,
+      keyOf: (file) => file.newPath!,
+      panel: panel as unknown as Parameters<typeof useDiffScroller>[0]["panel"],
+      request,
+      resetKey: "worktree",
+      shouldLoad,
+    })
+    onScroller(scroller)
+    return (
+      <div
+        className={layout}
+        data-active-key={scroller.activeKey}
+        key={layout}
+        ref={scroller.setScroller}
+      >
+        <div>
+          {files.map(({ newPath }) => (
+            <div
+              data-file-key={newPath}
+              key={newPath}
+              ref={scroller.observeCard}
+            />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  // happy-dom lays nothing out, so each card stacks at the height the test gives it.
+  function stack(scroller: HTMLElement, heights: Map<string, number>) {
+    const heightOf = (card: Element) =>
+      heights.get((card as HTMLElement).dataset.fileKey ?? "") ?? 100
+    for (const card of scroller.querySelectorAll("[data-file-key]")) {
+      Object.defineProperties(card, {
+        offsetTop: {
+          configurable: true,
+          get: () => {
+            const siblings = Array.from(card.parentElement!.children)
+            return siblings
+              .slice(0, siblings.indexOf(card))
+              .reduce((top, sibling) => top + heightOf(sibling), 0)
+          },
+        },
+        offsetHeight: { configurable: true, get: () => heightOf(card) },
+      })
+    }
+  }
+
+  // A scroller mounted mid-render can't be stacked by hand, so every element lays out by these rules instead:
+  // cards 100px tall, one after the other, in scrollers tall enough to reach any of them.
+  async function laidOut(run: () => Promise<void>) {
+    const prototype = window.HTMLElement.prototype
+    const names = ["offsetTop", "scrollHeight"] as const
+    const previous = names.map(
+      (name) =>
+        [name, Object.getOwnPropertyDescriptor(prototype, name)] as const,
+    )
+    Object.defineProperties(prototype, {
+      offsetTop: {
+        configurable: true,
+        get(this: HTMLElement) {
+          const siblings = Array.from(this.parentElement?.children ?? [])
+          return this.dataset.fileKey === undefined ?
+              0
+            : siblings.indexOf(this) * 100
+        },
+      },
+      scrollHeight: { configurable: true, get: () => 100_000 },
+    })
+    try {
+      await run()
+    } finally {
+      for (const [name, descriptor] of previous) {
+        if (descriptor) {
+          Object.defineProperty(prototype, name, descriptor)
+        } else {
+          Reflect.deleteProperty(prototype, name)
+        }
+      }
+    }
+  }
+
+  async function mounted(
+    run: (root: Root, scroller: HTMLElement) => Promise<void>,
+  ) {
+    const previous = globalThis.IntersectionObserver
+    globalThis.IntersectionObserver =
+      TestIntersectionObserver as unknown as typeof IntersectionObserver
+    TestIntersectionObserver.observers = []
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    try {
+      await run(root, container)
+    } finally {
+      await act(() => root.unmount())
+      container.remove()
+      globalThis.IntersectionObserver = previous
+    }
+  }
+
+  test("tracks the top file when a tall scroller resizes to a wide one", async () => {
+    const previous = globalThis.ResizeObserver
+    const resize = new Map<
+      ResizeObserver,
+      { target: Element; notify: () => void }
+    >()
+    globalThis.ResizeObserver = class extends previous {
+      #notify
+
+      constructor(callback: ResizeObserverCallback) {
+        super(callback)
+        this.#notify = () => callback([], this)
+      }
+
+      observe(target: Element) {
+        if (!resize.has(this)) {
+          resize.set(this, { target, notify: this.#notify })
+        }
+      }
+
+      disconnect() {
+        resize.delete(this)
+      }
+    }
+    try {
+      await mounted(async (root, container) => {
+        const files = ["a", "b", "c"].map((newPath) => file({ newPath }))
+        await act(() => root.render(<List files={files} />))
+        const scroller = container.firstElementChild as HTMLElement
+        const reportResize = () => {
+          for (const { target, notify } of resize.values()) {
+            if (target === scroller) notify()
+          }
+        }
+        let height = 600
+        Object.defineProperties(scroller, {
+          clientHeight: { get: () => height },
+          clientWidth: { value: 400 },
+        })
+        reportResize()
+        await reportAtTop(["b"], height)
+        expect(scroller.dataset.activeKey).toBe("b")
+
+        height = 240
+        reportResize()
+        await reportAtTop(["c"], height)
+        expect(scroller.dataset.activeKey).toBe("c")
+      })
+      expect(resize.size).toBe(0)
+    } finally {
+      globalThis.ResizeObserver = previous
+    }
+  })
+
+  test("keeps the top file and its in-card offset when a refresh inserts a file above it", async () => {
+    await mounted(async (root, container) => {
+      const files = ["b", "c", "d", "e"].map((newPath) => file({ newPath }))
+      await act(() => root.render(<List files={files} />))
+      const scroller = container.firstElementChild as HTMLElement
+      stack(scroller, new Map())
+      scroller.scrollTop = 225
+      await reportAtTop(["d"])
+
+      await act(() =>
+        root.render(<List files={[file({ newPath: "a" }), ...files]} />),
+      )
+      stack(scroller, new Map())
+
+      expect(scroller.scrollTop).toBe(325)
+    })
+  })
+
+  test("keeps a folded card the reader was inside at the top", async () => {
+    await mounted(async (root, container) => {
+      const files = ["a", "b", "c"].map((newPath) => file({ newPath }))
+      let anchorAt: (key: string) => void = () => {}
+      const onScroller = (scroller: ReturnType<typeof useDiffScroller>) => {
+        anchorAt = scroller.anchorAt
+      }
+      await act(() =>
+        root.render(<List files={files} onScroller={onScroller} />),
+      )
+      const scroller = container.firstElementChild as HTMLElement
+      const heights = new Map([["b", 2000]])
+      stack(scroller, heights)
+      scroller.scrollTop = 1500
+      await reportAtTop(["b"])
+
+      anchorAt("b")
+      heights.set("b", 40)
+      await act(() =>
+        root.render(<List files={[...files]} onScroller={onScroller} />),
+      )
+
+      expect(scroller.scrollTop).toBe(100)
+    })
+  })
+
+  test("keeps the file being read and its in-card offset when cards above change height for another layout", async () => {
+    await mounted(async (root, container) => {
+      const files = ["a", "b", "c", "d"].map((newPath) => file({ newPath }))
+      let holdPlace = () => {}
+      const onScroller = (scroller: ReturnType<typeof useDiffScroller>) => {
+        holdPlace = scroller.holdPlace
+      }
+      await act(() =>
+        root.render(<List files={files} onScroller={onScroller} />),
+      )
+      const scroller = container.firstElementChild as HTMLElement
+      const heights = new Map<string, number>()
+      stack(scroller, heights)
+      scroller.scrollTop = 250
+      await reportAtTop(["c"])
+
+      holdPlace()
+      heights.set("a", 300).set("b", 500)
+      await act(() =>
+        root.render(<List files={files} onScroller={onScroller} />),
+      )
+
+      expect(scroller.scrollTop).toBe(850)
+    })
+  })
+
+  test("asks for the near diffs, the one being read and those below it first", async () => {
+    await mounted(async (root) => {
+      const files = ["a", "b", "c", "d", "e", "f"].map((newPath) =>
+        file({ newPath }),
+      )
+      const requested: string[][] = []
+      await act(() =>
+        root.render(
+          <List
+            files={files}
+            request={(next) => requested.push(next.map((f) => f.newPath!))}
+            shouldLoad={(next) => next.newPath !== "d"}
+          />,
+        ),
+      )
+      await reportNearby(["b", "c", "d", "e"])
+      await reportAtTop(["b", "c"])
+
+      expect(requested.at(-1)).toEqual(["c", "e", "b"])
+    })
+  })
+
+  test("puts a scroller mounted for another layout on the card being read", async () => {
+    await laidOut(() =>
+      mounted(async (root, container) => {
+        const files = ["a", "b", "c", "d"].map((newPath) => file({ newPath }))
+        await act(() => root.render(<List files={files} />))
+        const wide = container.firstElementChild as HTMLElement
+        wide.scrollTop = 230
+        await reportAtTop(["c"])
+        await scrolled(wide)
+
+        await act(() => root.render(<List files={files} layout="drawer" />))
+        const drawer = container.firstElementChild as HTMLElement
+        expect(drawer).not.toBe(wide)
+
+        expect(drawer.scrollTop).toBe(230)
+      }),
+    )
+  })
+
+  test("brings a tab back to its offset on the scroller of the current layout", async () => {
+    await laidOut(() =>
+      mounted(async (root, container) => {
+        const files = ["a", "b", "c", "d"].map((newPath) => file({ newPath }))
+        const panel = testPanel()
+        await act(() => root.render(<List files={files} panel={panel} />))
+        await act(() =>
+          root.render(<List files={files} layout="drawer" panel={panel} />),
+        )
+        const drawer = container.firstElementChild as HTMLElement
+        drawer.scrollTop = 140
+        await scrolled(drawer)
+
+        drawer.scrollTop = 0
+        await panel.show()
+
+        expect(drawer.scrollTop).toBe(140)
+      }),
+    )
+  })
+
+  test("offers to collapse a gap unfolded on its own through the panel, which folds it back", async () => {
+    const container = window.document.createElement("div")
+    window.document.body.append(container)
+    const root = createRoot(container as unknown as HTMLElement)
+    const view = () =>
+      container.querySelector("diffs-container")?.shadowRoot ?? null
+    const shownLines = () => view()?.querySelectorAll("[data-line]").length ?? 0
+    const toggle = (label: string) =>
+      container.querySelector(`button[aria-label="${label}"]`)
+    const calls: string[] = []
+    const tracked = {
+      ...actions,
+      onCollapseUnchanged: () => calls.push("collapse"),
+      onExpandAll: () => calls.push("expand"),
+    }
+
+    await act(() => root.render(row({ actions: tracked, entry: longFile })))
+    await waitFor(() => shownLines() > 0)
+    const folded = shownLines()
+    expect(toggle("Expand all lines")).not.toBeNull()
+
+    const unfoldGap = view()?.querySelector("[data-expand-button]")
+    await act(() => (unfoldGap as unknown as HTMLElement).click())
+    await waitFor(() => toggle("Collapse unchanged lines") !== null)
+
+    await act(() =>
+      (toggle("Collapse unchanged lines") as unknown as HTMLElement).click(),
+    )
+    expect(calls).toEqual(["collapse"])
+    expect(toggle("Expand all lines")).not.toBeNull()
+
+    await act(() =>
+      root.render(
+        row({ actions: tracked, entry: longFile, viewGeneration: 1 }),
+      ),
+    )
+    await waitFor(() => shownLines() === folded)
+    expect(toggle("Expand all lines")).not.toBeNull()
+
+    await act(() => root.unmount())
+    container.remove()
+  }, 20_000)
+})

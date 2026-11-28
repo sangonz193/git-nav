@@ -1,7 +1,6 @@
-import { DiffModeEnum } from "@git-diff-view/react"
+import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
 import { EMPTY_TREE_REF, WORKTREE_REF } from "@/lib/repository-constants"
-import { useTabScrollTop } from "@/lib/tab-scroll"
 import type { IDockviewPanelProps } from "dockview-react"
 import {
   Archive,
@@ -31,7 +30,6 @@ import {
 
 import { Button } from "@workspace/shadcn/components/button"
 import { ButtonGroup } from "@workspace/shadcn/components/button-group"
-import { Checkbox } from "@workspace/shadcn/components/checkbox"
 import {
   Popover,
   PopoverContent,
@@ -103,16 +101,17 @@ import {
   type ChangedFile,
   type Comparison,
 } from "./diff-panel-state"
-import { FileDiffCard, FileTree } from "./diff-cards"
+import { FileTree } from "./diff-cards"
+import { DiffFileRow, DiffWorkerPool } from "./diff-file-row"
 import {
   changedLines,
   fileTree,
   flattenTree,
   isLargeDiff,
-  useDiffCards,
   useDiffLoader,
   type FileDiff,
 } from "./diff-files"
+import { useDiffScroller } from "./diff-scroller"
 import { FileStat } from "./file-stat"
 import type {
   DiffPanelParams,
@@ -251,14 +250,14 @@ export function DiffPanel({
     useState<LoadedComparison | null>(null)
   const comparison = loadedComparison?.comparison ?? null
   const [error, setError] = useState<string | null>(null)
-  const [mode, setMode] = useState(
-    params.userPreferences?.mode === "unified" ?
-      DiffModeEnum.Unified
-    : DiffModeEnum.Split,
-  )
+  const [mode, setMode] = useState(params.userPreferences?.mode ?? "split")
   const [wrap, setWrap] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [allExpanded, setAllExpanded] = useState<ReadonlySet<string>>(new Set())
+  // The diff view keeps the gaps unfolded one at a time, and only a new view forgets them.
+  const [viewGenerations, setViewGenerations] = useState<
+    ReadonlyMap<string, number>
+  >(new Map())
   const [handFolds, setHandFolds] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
   )
@@ -294,8 +293,6 @@ export function DiffPanel({
     null,
   )
   const initializedLayout = useRef(false)
-  const scrollElement = useRef<HTMLDivElement>(null)
-  useTabScrollTop(api, scrollElement)
   const marksDuringLoad = useRef<Map<string, string | null> | null>(null)
   const shownFingerprint = useRef<string | null>(null)
   const userPreferencesRef = useRef(userPreferences)
@@ -310,17 +307,21 @@ export function DiffPanel({
           headSha: loadedComparison.comparison.headSha,
           oldPath: file.oldPath,
           newPath: file.newPath,
-          ignoreWhitespace: loadedComparison.ignoreWhitespace,
+          isBinary: file.isBinary,
         })),
     [loadedComparison],
   )
   // Only moving an end starts the list over; a reread keeps the scroll position and the loaded diffs.
   const comparisonScope = loadedComparison?.refs ?? null
+  const headSha = loadedComparison?.comparison.headSha
+  const isWorktreeHead = useCallback(() => headSha === WORKTREE_REF, [headSha])
   const { entries, isOutdated, request, retryFailed } = useDiffLoader(
     fileKey,
     loadDiff,
     comparisonScope,
     comparison?.files,
+    loadedComparison?.ignoreWhitespace ?? false,
+    isWorktreeHead,
   )
   const worktreeStatusCache = getWorktreeStatusCache(worktreePath)
   const { currentBranch, defaultBranch, remotes, worktrees } =
@@ -405,13 +406,15 @@ export function DiffPanel({
     const next = { ...userPreferencesRef.current, mode }
     userPreferencesRef.current = next
     setUserPreferences(next)
-    setMode(mode === "split" ? DiffModeEnum.Split : DiffModeEnum.Unified)
+    holdPlace()
+    setMode(mode)
   }
 
   function setPreferredWrap(wrap: boolean) {
     const next = { ...userPreferencesRef.current, wrap }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    holdPlace()
     setWrap(wrap)
   }
 
@@ -440,26 +443,27 @@ export function DiffPanel({
     )
   }, [api, params.name, worktreePath, refs, selectedFilePath, userPreferences])
 
+  const shouldLoad = useCallback(
+    (file: ChangedFile) =>
+      !isFolded(file) && (!isLargeDiff(file) || expanded.has(fileKey(file))),
+    [expanded, isFolded],
+  )
   const {
     activeKey,
     anchorAt,
-    anchorFold,
-    clearPendingScroll,
-    rowVirtualizer,
+    holdPlace,
+    nearKeys,
+    observeCard,
     scrollToFile,
-    virtualRows,
-  } = useDiffCards({
-    allExpanded,
-    entries,
-    expanded,
+    setScroller,
+    virtualizer,
+  } = useDiffScroller({
     files,
-    isFolded,
     keyOf: fileKey,
-    mode,
+    panel: api,
     request,
     resetKey: comparisonScope,
-    scrollElement,
-    wrap,
+    shouldLoad,
   })
 
   // The working tree's marks are only ever held here, so a reload has nothing to read them back from.
@@ -624,9 +628,7 @@ export function DiffPanel({
           userPreferencesRef.current,
           mainWidth,
         )
-        setMode(
-          layout.mode === "unified" ? DiffModeEnum.Unified : DiffModeEnum.Split,
-        )
+        setMode(layout.mode)
         setWrap(layout.wrap)
         initializedLayout.current = true
       }
@@ -703,9 +705,8 @@ export function DiffPanel({
   )
   const clearFileSelection = useCallback(() => {
     pendingRestoredFilePath.current = null
-    clearPendingScroll()
     setSelectedFilePath(null)
-  }, [clearPendingScroll])
+  }, [])
   const selectAheadRange = useCallback(
     (reference: string, path: string) => {
       invoke<BranchSelection>("select_branch_range", {
@@ -771,31 +772,35 @@ export function DiffPanel({
     ],
   )
 
-  function toggleAllExpanded(file: ChangedFile) {
-    const key = fileKey(file)
-    const next = new Set(allExpanded)
-    if (next.delete(key)) {
-      anchorFold(file)
-    } else {
-      next.add(key)
-    }
-    setAllExpanded(next)
-  }
+  const expandAll = useStableCallback((file: ChangedFile) =>
+    setAllExpanded((current) => new Set(current).add(fileKey(file))),
+  )
 
-  function toggleCollapsed(file: ChangedFile) {
+  const collapseUnchanged = useStableCallback((file: ChangedFile) => {
+    const key = fileKey(file)
+    anchorAt(key)
+    const next = new Set(allExpanded)
+    next.delete(key)
+    setAllExpanded(next)
+    setViewGenerations((current) =>
+      new Map(current).set(key, (current.get(key) ?? 0) + 1),
+    )
+  })
+
+  const toggleCollapsed = useStableCallback((file: ChangedFile) => {
     if (isComparisonStale) {
       return
     }
     const key = fileKey(file)
     const next = new Map(handFolds)
     next.set(key, !isFolded(file))
-    anchorFold(file)
+    anchorAt(key)
     setHandFolds(next)
-  }
+  })
 
   // Reading a file is what folding it away means here, so the two move together. Only a file with a blob
   // behind it can be remembered, which leaves the working tree marked for as long as the tab is open.
-  function toggleViewed(file: ChangedFile) {
+  const toggleViewed = useStableCallback((file: ChangedFile) => {
     if (isComparisonStale) {
       return
     }
@@ -813,7 +818,7 @@ export function DiffPanel({
     // The mark decides the fold, so a fold that was set by hand has been answered.
     const next = new Map(handFolds)
     next.delete(fileKey(file))
-    anchorFold(file)
+    anchorAt(fileKey(file))
     setHandFolds(next)
     if (identity) {
       invoke("set_file_viewed", {
@@ -830,7 +835,20 @@ export function DiffPanel({
         }),
       )
     }
-  }
+  })
+  const expandFile = useStableCallback((file: ChangedFile) =>
+    setExpanded((current) => new Set(current).add(fileKey(file))),
+  )
+  const rowActions = useMemo(
+    () => ({
+      onCollapseUnchanged: collapseUnchanged,
+      onExpand: expandFile,
+      onExpandAll: expandAll,
+      onToggleCollapsed: toggleCollapsed,
+      onToggleMark: toggleViewed,
+    }),
+    [collapseUnchanged, expandAll, expandFile, toggleCollapsed, toggleViewed],
+  )
 
   function collapseAll(collapse: boolean) {
     anchorAt(activeKey)
@@ -905,7 +923,7 @@ export function DiffPanel({
     setPicker(null)
   }
 
-  const isSplit = (mode & DiffModeEnum.Split) !== 0
+  const isSplit = mode === "split"
   // The pair only fits the toolbar once the panel is wide; until then it sits with the other view options.
   const inlineFolds = panelWidth >= WIDE_DIFF_PANEL_WIDTH
   const foldButtons = (
@@ -955,62 +973,44 @@ export function DiffPanel({
     </nav>
   )
   const diffScroll = (
-    <div className="diff-view-container" ref={scrollElement}>
-      {error && <p className="diff-empty text-destructive">{error}</p>}
-      {!comparison && !error && (
-        <p className="diff-empty">Loading comparison…</p>
-      )}
-      {!error && emptyNotice}
-      <div
-        className="diff-file-space"
-        style={{ height: rowVirtualizer.getTotalSize() }}
-      >
-        {virtualRows.map((row) => {
-          const file = files[row.index]
-          return (
-            <div
-              className="diff-file-row"
-              data-index={row.index}
-              key={row.key}
-              ref={rowVirtualizer.measureElement}
-              style={{ top: row.start }}
-            >
-              <FileDiffCard
-                action={
-                  <label className="diff-file-card-viewed">
-                    Viewed
-                    <Checkbox
-                      checked={isViewedFile(file, refs.head, viewed)}
-                      disabled={
-                        isOutdated(file) &&
-                        !isFolded(file) &&
-                        (!isLargeDiff(file) || expanded.has(fileKey(file)))
-                      }
-                      onCheckedChange={() => toggleViewed(file)}
-                    />
-                  </label>
-                }
-                allExpanded={allExpanded.has(fileKey(file))}
+    <VirtualizerContext.Provider value={virtualizer}>
+      <div className="diff-view-container" ref={setScroller}>
+        <div className="diff-file-stack">
+          {error && <p className="diff-empty text-destructive">{error}</p>}
+          {!comparison && !error && (
+            <p className="diff-empty">Loading comparison…</p>
+          )}
+          {!error && emptyNotice}
+          {files.map((file) => {
+            const key = fileKey(file)
+            const isViewed = isViewedFile(file, refs.head, viewed)
+            return (
+              <DiffFileRow
+                actions={rowActions}
+                allExpanded={allExpanded.has(key)}
                 collapsed={isFolded(file)}
-                dimmed={isViewedFile(file, refs.head, viewed)}
-                entry={entries[fileKey(file)]}
-                expanded={expanded.has(fileKey(file))}
+                dimmed={isViewed}
+                entry={entries[key]}
+                expanded={expanded.has(key)}
                 file={file}
-                mode={mode}
-                onExpand={() =>
-                  setExpanded((current) => new Set(current).add(fileKey(file)))
-                }
-                onToggleAllExpanded={() => toggleAllExpanded(file)}
-                onToggleCollapsed={() => toggleCollapsed(file)}
+                fileKey={key}
+                isNear={nearKeys.has(key)}
+                key={key}
+                markDisabled={isOutdated(file) && shouldLoad(file)}
+                markLabel="Viewed"
+                marked={isViewed}
+                observe={observeCard}
+                split={isSplit}
                 theme={theme}
+                viewGeneration={viewGenerations.get(key) ?? 0}
                 wrap={wrap}
               />
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
+        {files.length > 0 && <div className="diff-scroll-tail" />}
       </div>
-      {files.length > 0 && <div className="diff-scroll-tail" />}
-    </div>
+    </VirtualizerContext.Provider>
   )
 
   const pickerMenu = (side: PickerSide) => (
@@ -1249,29 +1249,31 @@ export function DiffPanel({
   )
 
   return (
-    <section className="diff-panel" ref={setPanel}>
-      {isDrawerLayout ?
-        <>
-          {toolbar}
-          {narrowContent}
-        </>
-      : <ResizablePanelGroup orientation="horizontal">
-          {isSidebarOpen && (
-            <>
-              <ResizablePanel defaultSize={280} maxSize={480} minSize={200}>
-                {sidebar}
-              </ResizablePanel>
-              <ResizableHandle />
-            </>
-          )}
-          <ResizablePanel minSize="40%">
-            <div className="diff-main">
-              {toolbar}
-              {diffScroll}
-            </div>
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      }
-    </section>
+    <DiffWorkerPool>
+      <section className="diff-panel" ref={setPanel}>
+        {isDrawerLayout ?
+          <>
+            {toolbar}
+            {narrowContent}
+          </>
+        : <ResizablePanelGroup orientation="horizontal">
+            {isSidebarOpen && (
+              <>
+                <ResizablePanel defaultSize={280} maxSize={480} minSize={200}>
+                  {sidebar}
+                </ResizablePanel>
+                <ResizableHandle />
+              </>
+            )}
+            <ResizablePanel minSize="40%">
+              <div className="diff-main">
+                {toolbar}
+                {diffScroll}
+              </div>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        }
+      </section>
+    </DiffWorkerPool>
   )
 }
