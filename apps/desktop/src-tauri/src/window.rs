@@ -15,8 +15,7 @@ use tauri::{
 use crate::storage::{
     SETTING_CHANGED_EVENT, SettingChanged, load_settings, save_setting_at_then, settings_path,
 };
-use crate::projects::{OpenedRepository, open_repository_at};
-use crate::git::resolve_project_id;
+use crate::projects::{OpenedRepository, open_repository_at, project_with_id};
 use crate::sharing::TrayExit;
 use crate::window_sessions::{
     ActiveProject, MAIN_WINDOW, WindowSession, forget_window_session, load_window_sessions,
@@ -948,7 +947,7 @@ pub(crate) fn open_repository_in_new_window(app: AppHandle, window: WebviewWindo
 
 fn restored_window_project(active: ActiveProject) -> Option<ActiveProject> {
     Some(ActiveProject {
-        project: resolve_project_id(&active.project).ok()?,
+        project: project_with_id(&active.project).ok()?.id,
     })
 }
 
@@ -1050,6 +1049,23 @@ mod tests {
         let project = active(&project_id(&checkout).unwrap());
         assert_eq!(restored_window_project(project.clone()), Some(project));
         remove_scratch_repository(&checkout);
+        remove_scratch_repository(&bare);
+        remove_scratch_repository(&path);
+    }
+
+    #[test]
+    fn leaves_a_bare_repository_without_worktrees_empty() {
+        use crate::test_support::{remove_scratch_repository, scratch_repository};
+
+        let (path, run) = scratch_repository("window-restore-bare-without-worktrees");
+        run(&["commit", "--allow-empty", "--quiet", "-m", "init"]);
+        let bare = format!("{path}-origin.git");
+        let checkout = format!("{path}-checkout");
+        run(&["clone", "--bare", "--quiet", &path, &bare]);
+        run(&["--git-dir", &bare, "worktree", "add", "--quiet", &checkout, "main"]);
+        let project = active(&project_id(&checkout).unwrap());
+        run(&["--git-dir", &bare, "worktree", "remove", &checkout]);
+        assert_eq!(restored_window_project(project), None);
         remove_scratch_repository(&bare);
         remove_scratch_repository(&path);
     }
