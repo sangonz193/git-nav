@@ -101,6 +101,79 @@ describe("DiffFileRow", () => {
     expect(markup).not.toContain("Expand all lines")
   })
 
+  test("says a file kept its content instead of drawing an empty diff, until every line is shown", () => {
+    const renamed = file({
+      status: "renamed",
+      oldPath: "src/old.ts",
+      additions: 0,
+      deletions: 0,
+      splitRows: 0,
+      unifiedRows: 0,
+    })
+    const unchanged = (
+      oldContent: string,
+      newContent: string,
+      ignoreWhitespace = false,
+      stripTrailingCr = false,
+    ) =>
+      ({
+        state: "loaded",
+        data: {
+          ...loaded.data,
+          ignoreWhitespace,
+          stripTrailingCr,
+          oldFile: { fileName: "src/old.ts", content: oldContent },
+          newFile: { fileName: "src/index.ts", content: newContent },
+        },
+      }) satisfies DiffEntry
+
+    const markup = render({
+      changed: renamed,
+      entry: unchanged("one\n", "one\n"),
+    })
+    expect(markup).toContain("No content changes")
+    expect(markup).toContain("Show file")
+    expect(markup).not.toContain("<diffs-container")
+    expect(
+      render({ changed: renamed, entry: unchanged("one\n", " one\n", true) }),
+    ).toContain("Only whitespace changed")
+    expect(
+      render({
+        changed: renamed,
+        entry: unchanged("one\n", "one\r\n", false, true),
+      }),
+    ).toContain("No content changes")
+    expect(render({ changed: renamed, entry: unchanged("", "") })).toContain(
+      "Empty file",
+    )
+    expect(
+      render({
+        allExpanded: true,
+        changed: renamed,
+        entry: unchanged("one\n", "one\n"),
+      }),
+    ).toContain("<diffs-container")
+  })
+
+  test("keeps the empty-file notice without an expand toggle, even when every line is shown", () => {
+    const markup = render({
+      allExpanded: true,
+      entry: {
+        state: "loaded",
+        data: {
+          ...loaded.data,
+          oldFile: { fileName: "src/index.ts", content: "" },
+          newFile: { fileName: "src/index.ts", content: "" },
+        },
+      },
+    })
+
+    expect(markup).toContain("Empty file")
+    expect(markup).not.toContain("<diffs-container")
+    expect(markup).not.toContain("Expand all lines")
+    expect(markup).not.toContain("Collapse unchanged lines")
+  })
+
   test("asks before showing a large diff", () => {
     const large = file({ additions: 1201 })
 

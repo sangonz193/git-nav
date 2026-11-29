@@ -33,10 +33,12 @@ import {
 } from "./diff-panel-state"
 import { FileStat, FileStatusLetter } from "./file-stat"
 import {
+  isEmptyFile,
   isLargeDiff,
   isSvgFile,
   statusLetter,
   type BinaryContent,
+  type DiffData,
   type DiffEntry,
   type FileTreeNode,
 } from "./diff-files"
@@ -518,6 +520,30 @@ export function StaticFileCardHeader({
         </span>
       </span>
     </header>
+  )
+}
+
+export function UnchangedFileNotice({
+  data,
+  onShowFile,
+}: {
+  data: DiffData
+  onShowFile: () => void
+}) {
+  if (isEmptyFile(data)) {
+    return <p className="diff-file-card-notice">Empty file</p>
+  }
+  const normalized = (content: string | null) =>
+    data.stripTrailingCr ? content?.replaceAll("\r\n", "\n") : content
+  return (
+    <p className="diff-file-card-notice">
+      {normalized(data.oldFile.content) === normalized(data.newFile.content) ?
+        "No content changes"
+      : "Only whitespace changed"}
+      <Button onClick={onShowFile} size="xs" type="button" variant="outline">
+        Show file
+      </Button>
+    </p>
   )
 }
 
