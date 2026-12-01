@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { Window } from "happy-dom"
 import { act, type ComponentProps } from "react"
+import { flushSync } from "react-dom"
 import { createRoot, type Root } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
 
@@ -714,6 +715,112 @@ describe("DiffFileRow in the document", () => {
         expect(drawer.scrollTop).toBe(140)
       }),
     )
+  })
+
+  test("scrolls to a file in a list that arrived after the scroller was first measured", async () => {
+    await mounted(async (root, container) => {
+      let scroller: ReturnType<typeof useDiffScroller> | undefined
+      const onScroller = (next: ReturnType<typeof useDiffScroller>) => {
+        scroller = next
+      }
+      let measuredScrollHeight: number | undefined
+      await act(async () => {
+        flushSync(() =>
+          root.render(<List files={[]} onScroller={onScroller} />),
+        )
+        const element = container.firstElementChild as HTMLElement
+        Object.defineProperty(element, "scrollHeight", {
+          get: () => {
+            measuredScrollHeight =
+              element.querySelectorAll("[data-file-key]").length * 100
+            return measuredScrollHeight
+          },
+        })
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        )
+      })
+      expect(measuredScrollHeight).toBe(0)
+
+      const files = ["a", "b", "c", "d"].map((newPath) => file({ newPath }))
+      await act(() =>
+        root.render(<List files={files} onScroller={onScroller} />),
+      )
+      const element = container.firstElementChild as HTMLElement
+      stack(element, new Map())
+      await act(() => scroller!.scrollToFile(files[2]))
+
+      await waitFor(() => element.scrollTop === 200)
+    })
+  })
+
+  test("keeps the tenth file at the top through late card resizes until the user scrolls", async () => {
+    const previous = globalThis.ResizeObserver
+    const listeners = new Map<Element, Set<() => void>>()
+    globalThis.ResizeObserver = class extends previous {
+      #notify
+      constructor(callback: ResizeObserverCallback) {
+        super(callback)
+        this.#notify = () => callback([], this)
+      }
+      observe(target: Element) {
+        const callbacks = listeners.get(target) ?? new Set()
+        callbacks.add(this.#notify)
+        listeners.set(target, callbacks)
+      }
+      disconnect() {
+        for (const callbacks of listeners.values())
+          callbacks.delete(this.#notify)
+      }
+    }
+    const frame = () =>
+      new Promise<void>((done) => requestAnimationFrame(() => done()))
+    try {
+      await mounted(async (root, container) => {
+        const files = Array.from({ length: 11 }, (_, i) =>
+          file({ newPath: String(i) }),
+        )
+        let view!: ReturnType<typeof useDiffScroller>
+        await act(() =>
+          root.render(
+            <List
+              files={files}
+              onScroller={(next) => {
+                view = next
+              }}
+            />,
+          ),
+        )
+        const element = container.firstElementChild as HTMLElement
+        Object.defineProperty(element, "scrollHeight", { value: 5000 })
+        const heights = new Map<string, number>()
+        stack(element, heights)
+        const cards = element.querySelectorAll<HTMLElement>("[data-file-key]")
+        const resize = async (index: number, height: number) => {
+          heights.set(String(index), height)
+          for (const notify of listeners.get(cards[index]) ?? []) notify()
+          await frame()
+        }
+        view.scrollToFile(files[9])
+        await frame()
+        await frame()
+        expect(element.scrollTop).toBe(900)
+        await resize(7, 32)
+        expect(element.scrollTop).toBe(cards[9].offsetTop)
+        await resize(7, 500)
+        await resize(8, 300)
+        expect(element.scrollTop).toBe(cards[9].offsetTop)
+
+        element.dispatchEvent(new window.Event("wheel") as unknown as Event)
+        element.scrollTop -= 150
+        const userPosition = element.scrollTop
+        await scrolled(element)
+        await resize(8, 600)
+        expect(element.scrollTop).toBe(userPosition)
+      })
+    } finally {
+      globalThis.ResizeObserver = previous
+    }
   })
 
   test("offers to collapse a gap unfolded on its own through the panel, which folds it back", async () => {

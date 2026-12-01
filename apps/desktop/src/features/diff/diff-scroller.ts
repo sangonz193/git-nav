@@ -19,6 +19,47 @@ type DiffInstance = Parameters<Virtualizer["connect"]>[1]
 // Detached by dockview, every diff swaps its lines for a placeholder, and the visibility check restores them a frame late.
 export class TabVirtualizer extends Virtualizer {
   private instances = new Map<HTMLElement, DiffInstance>()
+  private precedingCards?: ResizeObserver
+
+  cancelScroll(onDone?: Parameters<Virtualizer["cancelScroll"]>[0]) {
+    if (!onDone) {
+      this.precedingCards?.disconnect()
+      this.precedingCards = undefined
+    }
+    super.cancelScroll(onDone)
+  }
+
+  scrollToCard(card: HTMLElement) {
+    this.cancelScroll()
+    const aim = () => {
+      this.markDOMDirty()
+      this.scrollSpanIntoView({
+        align: "start",
+        onDone: () => {},
+        resolveSpan: () =>
+          card.isConnected ?
+            { top: card.offsetTop, height: card.offsetHeight }
+          : undefined,
+      })
+    }
+    aim()
+    let top = card.offsetTop
+    // A diff can replace its placeholder after the virtualizer has settled its scroll request.
+    this.precedingCards = new ResizeObserver(() => {
+      const nextTop = card.offsetTop
+      if (card.isConnected && nextTop !== top) {
+        top = nextTop
+        aim()
+      }
+    })
+    for (
+      let sibling = card.previousElementSibling;
+      sibling;
+      sibling = sibling.previousElementSibling
+    ) {
+      this.precedingCards.observe(sibling, { box: "border-box" })
+    }
+  }
 
   connect(container: HTMLElement, instance: DiffInstance) {
     this.instances.set(container, instance)
@@ -231,6 +272,7 @@ export function useDiffScroller({
         observers.current = []
         atTop.current.clear()
         nearby.current.clear()
+        virtualizer.cancelScroll()
         virtualizer.cleanUp()
         scrollElement.current = null
       }
@@ -258,12 +300,13 @@ export function useDiffScroller({
 
   useLayoutEffect(() => {
     const scroller = scrollElement.current
+    virtualizer.cancelScroll()
     anchor.current = null
     pendingAnchor.current = null
     if (scroller) {
       scroller.scrollTop = 0
     }
-  }, [resetKey])
+  }, [resetKey, virtualizer])
 
   // Only the app's own changes are put back here: a card folded or unfolded, or files listed above or taken out.
   useLayoutEffect(() => {
@@ -276,6 +319,7 @@ export function useDiffScroller({
       scroller.scrollTop = target.card.offsetTop - target.offset
     }
     if (isRelisted) {
+      virtualizer.cancelScroll()
       updateActive()
     }
     capture()
@@ -302,21 +346,12 @@ export function useDiffScroller({
     pendingAnchor.current = anchor.current
   })
 
-  // The diff view aims again on each of its passes until it settles, so diffs drawing above the card don't move it.
   const scrollToFile = useCallback(
     (file: ChangedFile) => {
       const card = cards.current.get(keyOf(file))
-      if (!card) {
-        return
+      if (card) {
+        virtualizer.scrollToCard(card)
       }
-      virtualizer.scrollSpanIntoView({
-        align: "start",
-        onDone: () => {},
-        resolveSpan: () =>
-          card.isConnected ?
-            { top: card.offsetTop, height: card.offsetHeight }
-          : undefined,
-      })
     },
     [keyOf, virtualizer],
   )
