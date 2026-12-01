@@ -599,7 +599,7 @@ pub(crate) async fn revert_range(repo_path: String, base: String, tip: String, i
 }
 
 // A branch checked out nowhere has no files to keep or discard, so resetting it only moves the branch.
-fn reset_branch(repo_path: &str, target: &str, mode: &str, branch: &str, move_only: bool) -> Result<OperationResult, String> {
+fn run_branch_reset(repo_path: &str, target: &str, mode: &str, branch: &str, move_only: bool) -> Result<OperationResult, String> {
     let sha = resolve_commit(repo_path, target)?;
     let short = &sha[..8.min(sha.len())];
     let flag = match mode {
@@ -626,8 +626,8 @@ fn reset_branch(repo_path: &str, target: &str, mode: &str, branch: &str, move_on
 
 #[git_nav_macros::http_command]
 #[tauri::command]
-pub(crate) async fn reset_current(repo_path: String, target: String, mode: String, branch: String, move_only: bool) -> Result<OperationResult, String> {
-    tauri::async_runtime::spawn_blocking(move || reset_branch(&repo_path, &target, &mode, &branch, move_only))
+pub(crate) async fn reset_branch(repo_path: String, target: String, mode: String, branch: String, move_only: bool) -> Result<OperationResult, String> {
+    tauri::async_runtime::spawn_blocking(move || run_branch_reset(&repo_path, &target, &mode, &branch, move_only))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -835,7 +835,7 @@ mod tests {
         run(&["branch", "release"]);
         let main_before = resolve_commit(&path, "main").unwrap();
 
-        let result = reset_branch(&path, &base, "hard", "release", true).unwrap();
+        let result = run_branch_reset(&path, &base, "hard", "release", true).unwrap();
         let release = resolve_commit(&path, "release").unwrap();
         let main_after = resolve_commit(&path, "main").unwrap();
         fs::remove_dir_all(&path).unwrap();
@@ -853,7 +853,7 @@ mod tests {
         run(&["commit", "--quiet", "--allow-empty", "--message", "next"]);
         let before = resolve_commit(&path, "main").unwrap();
 
-        let result = reset_branch(&path, &base, "mixed", "main", true).unwrap();
+        let result = run_branch_reset(&path, &base, "mixed", "main", true).unwrap();
         let after = resolve_commit(&path, "main").unwrap();
         fs::remove_dir_all(&path).unwrap();
 

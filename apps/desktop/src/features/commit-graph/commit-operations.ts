@@ -1296,7 +1296,7 @@ const resetBranch: BranchOperation = {
           intoBranch(request),
           operandRef(request.target),
         ],
-    command: "reset_current",
+    command: "reset_branch",
     args: {
       target: operandRef(request.target),
       mode: values.mode ?? "mixed",

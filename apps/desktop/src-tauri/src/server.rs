@@ -176,7 +176,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
         IpcCommand::delete_tag => Exposure::Api(post(crate::operations::__http_delete_tag)),
         IpcCommand::cherry_pick_range => Exposure::Api(post(crate::operations::__http_cherry_pick_range)),
         IpcCommand::revert_range => Exposure::Api(post(crate::operations::__http_revert_range)),
-        IpcCommand::reset_current => Exposure::Api(post(crate::operations::__http_reset_current)),
+        IpcCommand::reset_branch => Exposure::Api(post(crate::operations::__http_reset_branch)),
         IpcCommand::stash_list => Exposure::Api(post(crate::stash::__http_stash_list)),
         IpcCommand::commit_details => Exposure::Api(post(crate::graph::__http_commit_details)),
         IpcCommand::ref_divergence => Exposure::Api(post(crate::graph::__http_ref_divergence)),

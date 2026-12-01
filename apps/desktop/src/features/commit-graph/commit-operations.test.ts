@@ -270,6 +270,7 @@ describe("applicableOperations", () => {
 
     expect(resolveFields(operation, nowhere, {}).fields).toEqual([])
     expect(operation.plan(nowhere, {}, IDLE)).toMatchObject({
+      command: "reset_branch",
       argv: ["git", "branch", "--force", "release", "c"],
       args: { branch: "release", mode: "mixed", moveOnly: true, target: "c" },
     })

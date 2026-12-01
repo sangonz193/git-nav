@@ -129,7 +129,7 @@ commands![
     operations::delete_tag,
     operations::cherry_pick_range,
     operations::revert_range,
-    operations::reset_current,
+    operations::reset_branch,
     stash::stash_list,
     graph::commit_details,
     graph::ref_divergence,
