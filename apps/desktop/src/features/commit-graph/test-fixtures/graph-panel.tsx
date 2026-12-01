@@ -239,6 +239,25 @@ const mockCommands = {
         })
         return null
       }
+      case "repository_references":
+        return [
+          {
+            kind: "branch",
+            name: "release",
+            revision: "refs/heads/release",
+            sha: "release-tip",
+          },
+        ]
+      case "branch_operation_state":
+        if (!testingMenus) throw new Error("Branch lookup failed")
+        return {
+          exists: true,
+          sha: "release-tip",
+          isCurrentWorktree: false,
+          isDirty: false,
+          pendingOperation: null,
+          worktreePath: null,
+        }
       case "repository_state":
         return testingMenus || mode === "refresh" ?
             {
@@ -515,7 +534,7 @@ async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
   const menu = (depth: number) =>
     window.document.querySelectorAll('[role="menu"]')[depth]!
   const items = (depth: number) =>
-    [...menu(depth).querySelectorAll('[role="menuitem"]')].filter(
+    [...menu(depth).querySelectorAll<TestElement>('[role="menuitem"]')].filter(
       (item) => item.closest('[role="menu"]') === menu(depth),
     )
   const labels = (depth: number) => items(depth).map((item) => item.textContent)
@@ -560,6 +579,27 @@ async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
   assert.ok(labels(1).includes("Show diff"))
   await expand(1, "Copy")
   assert.deepEqual(labels(2), ["SHA", "Subject"])
+
+  const handled = new window.KeyboardEvent("keydown", {
+    key: "Escape",
+    cancelable: true,
+  })
+  handled.preventDefault()
+  await act(async () => window.dispatchEvent(handled))
+  assert.ok(
+    rangeRows.every((row) => row.getAttribute("aria-selected") === "true"),
+  )
+
+  await act(async () => menu(2).dispatchEvent(key("ArrowLeft")))
+  await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+  await expand(0, "Revert on")
+  const release = () =>
+    items(1).find((item) => item.textContent.startsWith("release"))
+  await waitUntil(() => Boolean(release()))
+  await act(async () => release()!.click())
+  const dialog = () => window.document.querySelector('[role="alertdialog"]')
+  await waitUntil(() => Boolean(dialog()))
+  assert.ok(dialog()!.textContent.includes("Revert 3 commits on release"))
 }
 
 async function testRefresh() {
