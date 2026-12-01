@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import {
   ancestryPath,
   branchesContaining,
+  chipDescription,
   chipKey,
   chipLabel,
   chipWidth,
@@ -1605,6 +1606,94 @@ describe("chipLabel", () => {
         worktree: worktree({ path: "/projects/fix" }),
       }),
     ).toBe("fix")
+  })
+})
+
+describe("chipDescription", () => {
+  test("spells out a branch's checkout, worktree, pull request and sync markers", () => {
+    const [ref] = displayRefs(["HEAD -> refs/heads/feature"], {
+      branchSync: new Map([
+        [
+          "feature",
+          {
+            branch: "feature",
+            upstream: "origin/feature",
+            ahead: 2,
+            behind: 0,
+            isGone: false,
+          },
+        ],
+      ]),
+      pullRequests: indexPullRequests([
+        {
+          branch: "feature",
+          remote: "origin",
+          host: "github.com",
+          repository: "org/app",
+          number: 7,
+          state: "draft",
+          title: "Feature",
+          url: "https://github.com/org/app/pull/7",
+        },
+      ]),
+      worktrees: [
+        worktree({
+          branch: "feature",
+          changedFiles: 1,
+          isCurrent: true,
+          name: "app",
+          pendingOperation: "rebase",
+        }),
+      ],
+    })
+    expect(chipDescription({ kind: "branch", ref })).toBe(
+      "Currently checked out. app is the worktree shown here. Currently rebasing. 1 changed. #7 Draft. origin/feature: 2 ahead",
+    )
+  })
+
+  test("describes nothing for a chip that draws only its name", () => {
+    const [branch, tag] = displayRefs(
+      ["refs/heads/feature", "tag: refs/tags/v1"],
+      {
+        branchSync: new Map([
+          [
+            "feature",
+            {
+              branch: "feature",
+              upstream: "origin/feature",
+              ahead: 0,
+              behind: 0,
+              isGone: false,
+            },
+          ],
+        ]),
+      },
+    )
+    expect(chipDescription({ kind: "branch", ref: branch })).toBe(null)
+    expect(chipDescription({ kind: "tag", ref: tag })).toBe(null)
+    expect(
+      chipDescription({
+        kind: "stash",
+        entry: {
+          base: null,
+          branch: "feature",
+          date: "2026-01-01",
+          message: "Saved",
+          name: "stash@{0}",
+          sha: "s",
+        },
+        occurrence: 0,
+      }),
+    ).toBe(null)
+  })
+
+  test("describes a worktree that holds no branch", () => {
+    expect(
+      chipDescription({
+        kind: "worktree",
+        worktree: worktree({ changedFiles: 2 }),
+      }),
+    ).toBe("Checked out at wt. Not on a branch. 2 changed")
   })
 })
 

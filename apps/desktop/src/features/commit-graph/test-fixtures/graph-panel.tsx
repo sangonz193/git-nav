@@ -55,6 +55,19 @@ onlineManager.setOnline(mode !== "offline" && !undoingOffline)
 const repoPath = "/code/app"
 const worktree = { branch: "feature", head: "abc123", path: "/code/feature" }
 const mainWorktree = { branch: "main", head: "def456", path: repoPath }
+// The wide branch fills the ref budget on its own, which folds the dirty worktree's branch into the overflow.
+const wideWorktree = {
+  branch: "feature/a-branch-name-long-enough-to-fill-the-row-alone",
+  head: "commit-5",
+  name: "wide",
+  path: "/code/wide",
+}
+const foldedWorktree = {
+  branch: "folded",
+  head: "commit-5",
+  name: "folded",
+  path: "/code/folded",
+}
 const cleanOptions = {
   deleteMergedPullRequestBranches: false,
   deleteMergedBranches: true,
@@ -101,7 +114,20 @@ const stash = {
   name: "stash@{0}",
   sha: "saved",
 }
-let stashes = testingStash ? [stash, { ...stash, name: "stash@{1}" }] : []
+let stashes =
+  testingStash ?
+    [
+      stash,
+      { ...stash, name: "stash@{1}" },
+      {
+        ...stash,
+        branch: "feature",
+        message: "",
+        name: "stash@{2}",
+        sha: "unnamed",
+      },
+    ]
+  : []
 
 const streams: { id: number; reject: (error: string) => void }[] = []
 const graphReads: string[] = []
@@ -121,7 +147,12 @@ const mockCommands = {
       case "project_snapshot":
         return {
           worktrees:
-            testingMenus ? [{ ...worktree, head: "commit-10", name: "feature" }]
+            testingMenus ?
+              [
+                { ...worktree, head: "commit-10", name: "feature" },
+                wideWorktree,
+                foldedWorktree,
+              ]
             : choosingWorktree ? [mainWorktree, worktree]
             : testingRefresh || testingStash || browser ? []
             : [worktree],
@@ -129,6 +160,16 @@ const mockCommands = {
       case "worktree_status":
         statusReads.push((args as { repoPath: string }).repoPath)
         if (undoing) return []
+        if (testingMenus)
+          return [
+            {
+              ...foldedWorktree,
+              isDetached: false,
+              changedFiles: 2,
+              untrackedFiles: 1,
+              pendingOperation: null,
+            },
+          ]
         return testingRefresh || testingStash || browser ? [] : status.promise
       case "preview_cleanup_candidates":
         cleanupReads++
@@ -332,6 +373,10 @@ async function testBadges() {
 }
 
 function refs(n: number) {
+  if (testingMenus && n === 5)
+    return [wideWorktree, foldedWorktree].map(
+      ({ branch }) => `refs/heads/${branch}`,
+    )
   if (testingMenus) return n === 10 ? ["refs/heads/feature"] : []
   if (!filtered || [9, 11].includes(n)) return []
   if (rename && Math.abs(n - 900) === 1) return []
@@ -369,13 +414,35 @@ async function testStashMenu() {
     new KeyboardEvent("keydown", { bubbles: true, key: value })
   const stashTrigger = (index: number) =>
     [
-      ...document.querySelectorAll('[role="menuitem"][aria-haspopup="menu"]'),
-    ].find((item) => item.textContent === `stash@{${index}}`)
+      ...document.querySelectorAll(
+        '[role="menuitem"][aria-haspopup="menu"]:has(.commit-ref-stash)',
+      ),
+    ][index]
   const submenu = () => document.querySelectorAll('[role="menu"]')[1]
 
   await act(async () => trigger.dispatchEvent(key("Enter")))
   const first = stashTrigger(0)!
   const second = stashTrigger(1)!
+  assert.ok(first.textContent.includes("stash@{0}"), "first stash is labelled")
+  assert.ok(
+    second.textContent.includes("stash@{1}"),
+    "second stash is labelled",
+  )
+  assert.ok(
+    first.getAttribute("aria-label")?.startsWith("stash@{0}"),
+    "first stash's accessible name leads with its name",
+  )
+  assert.ok(
+    second.getAttribute("aria-label")?.startsWith("stash@{1}"),
+    "second stash's accessible name leads with its name",
+  )
+  const unnamed = stashTrigger(2)!
+  assert.equal(
+    unnamed.textContent,
+    "stash@{2}· feature",
+    "a stash without a message shows its name once",
+  )
+  assert.equal(unnamed.getAttribute("aria-label"), "stash@{2} · feature")
   await act(async () => first.dispatchEvent(key("ArrowRight")))
   const open = submenu()
   assert.ok(open?.textContent?.includes("Show stashed changes"))
@@ -395,6 +462,45 @@ async function testStashMenu() {
   )
   assert.ok(stashTrigger(1) === first, "first occurrence keeps its trigger")
   assert.ok(stashTrigger(2) === second, "second occurrence keeps its trigger")
+  assert.ok(
+    first.textContent.includes("stash@{1}"),
+    "first trigger is renumbered",
+  )
+  assert.ok(
+    second.textContent.includes("stash@{2}"),
+    "second trigger is renumbered",
+  )
+}
+
+async function testOverflowMenu(row: TestElement) {
+  const key = (value: string) =>
+    new window.KeyboardEvent("keydown", { bubbles: true, key: value })
+  const entry = () =>
+    window.document.querySelector<TestElement>(
+      '[role="menuitem"][aria-label="folded"]',
+    )
+  const more = row.querySelector<TestElement>('[aria-label="Show 1 more ref"]')!
+  await act(async () => more.dispatchEvent(key("Enter")))
+  await waitUntil(
+    () =>
+      entry()?.querySelector(".commit-ref-worktree-count")?.textContent === "3",
+  )
+  assert.ok(
+    entry()!.querySelector(".commit-ref-worktree"),
+    "the folded branch shows its worktree marker",
+  )
+  const description = window.document.getElementById(
+    entry()!.getAttribute("aria-describedby") ?? "",
+  )
+  assert.equal(
+    description?.textContent,
+    "Checked out at folded. 2 changed, 1 untracked",
+    "the folded branch describes its worktree and changes",
+  )
+  await act(async () =>
+    entry()!.closest('[role="menu"]')!.dispatchEvent(key("Escape")),
+  )
+  assert.ok(!window.document.querySelector('[role="menu"]'))
 }
 
 async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
@@ -523,6 +629,7 @@ async function testRefresh() {
   if (testingStash) return testStashMenu()
   if (testingMenus) {
     await act(async () => send(0, 0, batch(0, 12)))
+    await testOverflowMenu(row(5)!)
     const branchChip =
       row(10)!.querySelector<TestElement>(".commit-ref-branch")!
     return testMenus(branchChip, [row(0)!, row(1)!, row(2)!])

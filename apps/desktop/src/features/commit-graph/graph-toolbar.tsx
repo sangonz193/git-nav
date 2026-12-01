@@ -10,6 +10,7 @@ import {
 } from "@/components/view-panel"
 import { isDesktop } from "@/lib/ipc"
 import { Button } from "@workspace/shadcn/components/button"
+import type { CSSProperties } from "react"
 import { ButtonGroup } from "@workspace/shadcn/components/button-group"
 import {
   DropdownMenu,
@@ -348,7 +349,14 @@ export function GraphToolbar({
             </DropdownMenuTrigger>
             <TooltipContent>Stashed changes</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent>
+          {/* Stashes listed here are not tied to a graph lane. */}
+          <DropdownMenuContent
+            style={
+              {
+                "--commit-ref-color": "var(--muted-foreground)",
+              } as CSSProperties
+            }
+          >
             {operationItems(
               dropdownMenuComponents,
               stashOperations,
