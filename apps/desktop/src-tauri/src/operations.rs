@@ -637,7 +637,7 @@ mod tests {
     use super::*;
     use std::path::Path;
     use crate::git::{current_branch, git_output_bytes};
-    use crate::worktrees::existing_git_path;
+    use crate::worktrees::existing_git_paths;
     use crate::test_support::{remove_scratch_repository, scratch_repository};
 
     #[test]
@@ -956,7 +956,7 @@ mod tests {
         let result = merge_into_branch(&path, "topic", "main", &options).unwrap();
         let dirty = worktree_is_dirty(&path).unwrap();
         let head = git_output(&path, &["log", "-1", "--format=%s"]).unwrap();
-        let leftovers = existing_git_path(&path, "SQUASH_MSG");
+        let leftovers = existing_git_paths(&path, &["SQUASH_MSG"]).pop().flatten();
         fs::remove_dir_all(&path).unwrap();
 
         let OperationResult::Failed(failure) = result else {
