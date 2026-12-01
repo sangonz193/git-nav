@@ -61,7 +61,7 @@ function binaryContent(served: ServedBinary | null): BinaryContent | null {
   )
 }
 
-type DiffData = {
+export type DiffData = {
   oldFile: { fileName: string | null; content: string | null }
   newFile: { fileName: string | null; content: string | null }
   ignoreWhitespace: boolean
@@ -191,6 +191,16 @@ export function diffMetadata(data: DiffData) {
   return diffMetadataCache.get(data)
 }
 
+export function hasNoChangedLines(diff: FileDiffMetadata) {
+  return diff.hunks.every(
+    (hunk) => hunk.additionLines === 0 && hunk.deletionLines === 0,
+  )
+}
+
+export function isEmptyFile({ oldFile, newFile }: DiffData) {
+  return !oldFile.content && !newFile.content
+}
+
 export function viewPlaceholderHeight(file: ChangedFile, split: boolean) {
   if (file.isBinary) {
     return isImagePath(file.oldPath) || isImagePath(file.newPath) ?
@@ -198,12 +208,13 @@ export function viewPlaceholderHeight(file: ChangedFile, split: boolean) {
       : COLLAPSED_BODY_HEIGHT
   }
   const rows = split ? file.splitRows : file.unifiedRows
-  return (
-    2 * VIEW_SPACING +
-    rows * VIEW_LINE_HEIGHT +
-    file.hunkRows * (VIEW_SEPARATOR_HEIGHT + 2 * VIEW_SPACING) +
-    (isSvgFile(file) ? IMAGE_BODY_HEIGHT : 0)
-  )
+  const textHeight =
+    rows === 0 && file.hunkRows === 0 ?
+      COLLAPSED_BODY_HEIGHT
+    : 2 * VIEW_SPACING +
+      rows * VIEW_LINE_HEIGHT +
+      file.hunkRows * (VIEW_SEPARATOR_HEIGHT + 2 * VIEW_SPACING)
+  return textHeight + (isSvgFile(file) ? IMAGE_BODY_HEIGHT : 0)
 }
 
 export function fileTree(files: ChangedFile[]) {

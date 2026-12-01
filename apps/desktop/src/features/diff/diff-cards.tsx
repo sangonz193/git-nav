@@ -11,6 +11,11 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@workspace/shadcn/components/tooltip"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
 import { showErrorToast } from "@/lib/error-toast"
@@ -21,15 +26,19 @@ import {
   IMAGE_PREVIEW_LIMIT,
   isImagePath,
   isSvgPath,
+  markLineBreaks,
+  movedPath,
   svgContent,
   type ChangedFile,
 } from "./diff-panel-state"
 import { FileStat, FileStatusLetter } from "./file-stat"
 import {
+  isEmptyFile,
   isLargeDiff,
   isSvgFile,
   statusLetter,
   type BinaryContent,
+  type DiffData,
   type DiffEntry,
   type FileTreeNode,
 } from "./diff-files"
@@ -321,6 +330,67 @@ function CopyPathButton({ path }: { path: string }) {
   )
 }
 
+function FileCardPath({ file }: { file: ChangedFile }) {
+  const moved = movedPath(file)
+  if (!moved) {
+    return (
+      <span className="diff-file-card-path">
+        {markLineBreaks(fileName(file))}
+      </span>
+    )
+  }
+  return (
+    <span className="diff-file-card-path is-moved">
+      {moved.prefix && <MovedPart>{markLineBreaks(moved.prefix)}</MovedPart>}
+      <span className="diff-moved-rest">
+        <MovedPart className="is-changed">
+          <span className="text-muted-foreground">
+            {"{"}
+            <bdi>{markLineBreaks(moved.from)}</bdi> →{" "}
+          </span>
+          <bdi>{markLineBreaks(moved.to)}</bdi>
+          <span className="text-muted-foreground">{"}"}</span>
+        </MovedPart>
+        {moved.suffix && <MovedPart>{markLineBreaks(moved.suffix)}</MovedPart>}
+      </span>
+    </span>
+  )
+}
+
+function MovedPart({
+  children,
+  className,
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <span className={cn("diff-moved-part", className)}>
+      <span dir="ltr">{children}</span>
+    </span>
+  )
+}
+
+function MoveHint({
+  children,
+  file,
+}: {
+  children: ReactNode
+  file: ChangedFile
+}) {
+  if (!movedPath(file)) {
+    return children
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent className="[overflow-wrap:anywhere] whitespace-pre-wrap">
+        <bdi>{file.oldPath}</bdi> → <bdi>{file.newPath}</bdi>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function FileCardHeader({
   action,
   allExpanded,
@@ -342,18 +412,21 @@ export function FileCardHeader({
   return (
     <header className="diff-file-card-header">
       <div className="diff-file-card-controls">
-        <button
-          aria-expanded={!collapsed}
-          className="diff-file-card-toggle"
-          onClick={onToggleCollapsed}
-          type="button"
-        >
-          {collapsed ?
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
-          <FileStatusLetter letter={statusLetter(file)} />
-          <span className="diff-file-card-path truncate">{path}</span>
-        </button>
+        <MoveHint file={file}>
+          <button
+            aria-expanded={!collapsed}
+            className="diff-file-card-toggle"
+            onClick={onToggleCollapsed}
+            type="button"
+          >
+            {collapsed ?
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+            : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+            }
+            <FileStatusLetter letter={statusLetter(file)} />
+            <FileCardPath file={file} />
+          </button>
+        </MoveHint>
         <CopyPathButton path={path} />
         {canExpandAll && (
           <Hinted
@@ -411,7 +484,7 @@ export function StaticFileCardHeader({
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
           : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
           <FileStatusLetter letter={statusLetter(file)} />
-          <span className="diff-file-card-path truncate">{fileName(file)}</span>
+          <FileCardPath file={file} />
         </span>
         <span
           aria-hidden="true"
@@ -447,6 +520,30 @@ export function StaticFileCardHeader({
         </span>
       </span>
     </header>
+  )
+}
+
+export function UnchangedFileNotice({
+  data,
+  onShowFile,
+}: {
+  data: DiffData
+  onShowFile: () => void
+}) {
+  if (isEmptyFile(data)) {
+    return <p className="diff-file-card-notice">Empty file</p>
+  }
+  const normalized = (content: string | null) =>
+    data.stripTrailingCr ? content?.replaceAll("\r\n", "\n") : content
+  return (
+    <p className="diff-file-card-notice">
+      {normalized(data.oldFile.content) === normalized(data.newFile.content) ?
+        "No content changes"
+      : "Only whitespace changed"}
+      <Button onClick={onShowFile} size="xs" type="button" variant="outline">
+        Show file
+      </Button>
+    </p>
   )
 }
 

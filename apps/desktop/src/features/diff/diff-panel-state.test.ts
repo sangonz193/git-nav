@@ -14,6 +14,8 @@ import {
   isSameComparison,
   isSvgPath,
   isViewedFile,
+  markLineBreaks,
+  movedPath,
   NARROW_DIFF_PANEL_WIDTH,
   persistedDiffPanelParams,
   sameMarks,
@@ -22,6 +24,21 @@ import {
   type ChangedFile,
   type Comparison,
 } from "./diff-panel-state"
+
+const file = (overrides: Partial<ChangedFile> = {}) => ({
+  status: "modified",
+  oldPath: "src/index.ts",
+  newPath: "src/index.ts",
+  oldOid: "a".repeat(40),
+  newOid: "b".repeat(40),
+  additions: 1,
+  deletions: 1,
+  isBinary: false,
+  splitRows: 2,
+  unifiedRows: 2,
+  hunkRows: 1,
+  ...overrides,
+})
 
 describe("formatBytes", () => {
   test("formats unit boundaries", () => {
@@ -165,21 +182,6 @@ describe("toggledDiffFileTree", () => {
 })
 
 describe("isViewedFile", () => {
-  const file = (overrides: Partial<ChangedFile> = {}): ChangedFile => ({
-    status: "modified",
-    oldPath: "src/index.ts",
-    newPath: "src/index.ts",
-    oldOid: "a".repeat(40),
-    newOid: "b".repeat(40),
-    additions: 1,
-    deletions: 1,
-    isBinary: false,
-    splitRows: 2,
-    unifiedRows: 2,
-    hunkRows: 1,
-    ...overrides,
-  })
-
   test("holds a mark only while the file is still the patch it was read at", () => {
     const viewed = new Map([["src/index.ts", fileIdentity(file(), "feature")]])
     expect(isViewedFile(file(), "feature", viewed)).toBe(true)
@@ -241,21 +243,6 @@ describe("isViewedFile", () => {
 })
 
 describe("isFoldedFile", () => {
-  const file = (overrides: Partial<ChangedFile> = {}): ChangedFile => ({
-    status: "modified",
-    oldPath: "src/index.ts",
-    newPath: "src/index.ts",
-    oldOid: "a".repeat(40),
-    newOid: "b".repeat(40),
-    additions: 1,
-    deletions: 1,
-    isBinary: false,
-    splitRows: 2,
-    unifiedRows: 2,
-    hunkRows: 1,
-    ...overrides,
-  })
-
   test("folds a file once it has been read", () => {
     const read = new Map([["src/index.ts", fileIdentity(file(), "feature")]])
     expect(isFoldedFile(file(), "feature", read, new Map(), "key")).toBe(true)
@@ -429,5 +416,81 @@ describe("persistedDiffPanelParams", () => {
       selectedFilePath: null,
       userPreferences: undefined,
     })
+  })
+})
+
+describe("markLineBreaks", () => {
+  test("shows each line break as a visible mark and keeps repeated spaces", () => {
+    expect(markLineBreaks("report  draft\nfinal.md")).toBe(
+      "report  draft↵final.md",
+    )
+    expect(markLineBreaks("a\r\nb\rc")).toBe("a↵b↵c")
+  })
+
+  test("leaves a path without line breaks unchanged", () => {
+    expect(markLineBreaks("report  draft.md")).toBe("report  draft.md")
+  })
+})
+
+describe("movedPath", () => {
+  const moved = (oldPath: string | null, newPath: string | null) =>
+    movedPath(
+      file({
+        status: "renamed",
+        oldPath,
+        newPath,
+        oldOid: null,
+        newOid: null,
+        additions: 0,
+        deletions: 0,
+        splitRows: 0,
+        unifiedRows: 0,
+        hunkRows: 0,
+      }),
+    )
+
+  test("keeps the shared folders out of a renamed file", () => {
+    expect(moved("supabase/tests/old.sql", "supabase/tests/new.sql")).toEqual({
+      prefix: "supabase/tests/",
+      from: "old.sql",
+      to: "new.sql",
+      suffix: "",
+    })
+  })
+
+  test("keeps the shared file name out of a moved file", () => {
+    expect(moved("src/a/b/index.ts", "src/c/index.ts")).toEqual({
+      prefix: "src/",
+      from: "a/b",
+      to: "c",
+      suffix: "/index.ts",
+    })
+    expect(moved("src/index.ts", "lib/src/index.ts")).toEqual({
+      prefix: "",
+      from: "src",
+      to: "lib/src",
+      suffix: "/index.ts",
+    })
+  })
+
+  test("does not split folder or file names", () => {
+    expect(moved("src/button.ts", "src/icon-button.ts")).toEqual({
+      prefix: "src/",
+      from: "button.ts",
+      to: "icon-button.ts",
+      suffix: "",
+    })
+    expect(moved("a/index.ts", "a/b/index.ts")).toEqual({
+      prefix: "a/",
+      from: "index.ts",
+      to: "b/index.ts",
+      suffix: "",
+    })
+  })
+
+  test("leaves files that kept their path", () => {
+    expect(moved("src/index.ts", "src/index.ts")).toBeNull()
+    expect(moved(null, "src/index.ts")).toBeNull()
+    expect(moved("src/index.ts", null)).toBeNull()
   })
 })

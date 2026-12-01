@@ -11,8 +11,10 @@ import {
   hasUnfoldedGap,
   withListedEntries,
   withLoadedEntry,
+  viewPlaceholderHeight,
   type DiffEntry,
 } from "./diff-files"
+import type { ChangedFile } from "./diff-panel-state"
 
 const loaded = (
   oldContent: string | null,
@@ -253,5 +255,33 @@ describe("withListedEntries", () => {
 
   test("keeps what is shown while every file is still listed", () => {
     expect(withListedEntries(loaded, new Set(["a", "b", "c"]))).toBe(loaded)
+  })
+})
+
+describe("viewPlaceholderHeight", () => {
+  const file = (overrides: Partial<ChangedFile>) =>
+    ({
+      status: "renamed",
+      oldPath: "src/old.ts",
+      newPath: "src/index.ts",
+      oldOid: "a".repeat(40),
+      newOid: "a".repeat(40),
+      additions: 0,
+      deletions: 0,
+      isBinary: false,
+      splitRows: 0,
+      unifiedRows: 0,
+      hunkRows: 0,
+      ...overrides,
+    }) satisfies ChangedFile
+
+  test("holds the room of a one-line notice for a file without changed lines", () => {
+    const binary = viewPlaceholderHeight(file({ isBinary: true }), true)
+
+    expect(viewPlaceholderHeight(file({}), true)).toBe(binary)
+    expect(viewPlaceholderHeight(file({}), false)).toBe(binary)
+    expect(
+      viewPlaceholderHeight(file({ splitRows: 1, unifiedRows: 2 }), true),
+    ).not.toBe(binary)
   })
 })

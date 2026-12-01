@@ -1327,9 +1327,39 @@ button.commit-ref-selected:hover {
   text-align: left;
 }
 
+.diff-file-card-path,
+.diff-moved-part {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 .diff-file-card-path {
   font-size: 0.8125rem;
   min-width: 0;
+}
+
+.diff-file-card-path.is-moved,
+.diff-moved-rest {
+  display: flex;
+}
+
+/* Each part clips its start, so the end of a name stays visible. */
+.diff-moved-part {
+  direction: rtl;
+  min-width: 1em;
+}
+
+/* The shared folders give way first, the shared end next, and the changed part last. */
+.diff-moved-rest,
+.diff-moved-part.is-changed {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.diff-moved-part + .diff-moved-rest,
+.diff-moved-part.is-changed:not(:last-child) {
+  max-width: calc(100% - 1em);
 }
 
 .diff-file-card-notice {

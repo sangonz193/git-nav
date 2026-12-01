@@ -22,10 +22,13 @@ import {
   FileCardBody,
   FileCardHeader,
   StaticFileCardHeader,
+  UnchangedFileNotice,
 } from "./diff-cards"
 import {
   diffMetadata,
+  hasNoChangedLines,
   hasUnfoldedGap,
+  isEmptyFile,
   isLargeDiff,
   viewPlaceholderHeight,
   type DiffEntry,
@@ -164,7 +167,8 @@ export const DiffFileRow = memo(function DiffFileRow({
     return () => card.removeEventListener("click", onClick)
   }, [])
   const isUnchangedShown = allExpanded || isGapUnfolded
-  const canExpandAll = fileDiff !== undefined && !fileDiff.isPartial
+  const isEmpty = entry?.state === "loaded" && isEmptyFile(entry.data)
+  const canExpandAll = fileDiff !== undefined && !fileDiff.isPartial && !isEmpty
   return (
     <div className="diff-file-slot" data-file-key={fileKey} ref={observe}>
       <article
@@ -215,14 +219,25 @@ export const DiffFileRow = memo(function DiffFileRow({
             onExpand={() => actions.onExpand(file)}
             placeholderHeight={viewPlaceholderHeight(file, split)}
           >
-            {fileDiff && (
-              <FileDiff
-                className="diff-file-view"
-                fileDiff={fileDiff}
-                key={viewGeneration}
-                options={options}
+            {(
+              entry?.state === "loaded" &&
+              fileDiff &&
+              hasNoChangedLines(fileDiff) &&
+              (isEmpty || !isUnchangedShown)
+            ) ?
+              <UnchangedFileNotice
+                data={entry.data}
+                onShowFile={() => actions.onExpandAll(file)}
               />
-            )}
+            : fileDiff && (
+                <FileDiff
+                  className="diff-file-view"
+                  fileDiff={fileDiff}
+                  key={viewGeneration}
+                  options={options}
+                />
+              )
+            }
           </FileCardBody>
         )}
       </article>
