@@ -68,6 +68,10 @@ pub(crate) fn git_output_bytes(path: &str, arguments: &[&str]) -> Option<Vec<u8>
 }
 
 pub(crate) fn git_output_allow_empty(path: &str, arguments: &[&str]) -> Result<String, String> {
+    String::from_utf8(git_output_bytes_allow_empty(path, arguments)?).map_err(|error| error.to_string())
+}
+
+pub(crate) fn git_output_bytes_allow_empty(path: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let output = external_command("git")
         .arg("-C")
         .arg(path)
@@ -77,7 +81,7 @@ pub(crate) fn git_output_allow_empty(path: &str, arguments: &[&str]) -> Result<S
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
-    String::from_utf8(output.stdout).map_err(|error| error.to_string())
+    Ok(output.stdout)
 }
 
 pub(crate) fn resolve_commit(path: &str, reference: &str) -> Result<String, String> {
