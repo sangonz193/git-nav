@@ -1266,6 +1266,10 @@ button.commit-ref-selected:hover {
   position: relative;
 }
 
+.diff-file-stack > .diff-file-slot:last-child {
+  min-height: calc(var(--diff-view-height) / 2);
+}
+
 .diff-file-slot {
   padding: 12px 12px 0;
 }

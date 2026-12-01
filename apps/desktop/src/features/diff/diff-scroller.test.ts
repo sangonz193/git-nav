@@ -50,6 +50,30 @@ describe("TabVirtualizer", () => {
     }
   })
 
+  test("reserves scroll space for a short final file in the shared diff layout", async () => {
+    const sheet = new window.CSSStyleSheet()
+    sheet.replaceSync(
+      await Bun.file(new URL("../../App.css", import.meta.url)).text(),
+    )
+    const doc = window.document
+    doc.adoptedStyleSheets = [sheet]
+    const scroller = doc.createElement("div")
+    scroller.className = "diff-view-container"
+    scroller.innerHTML =
+      '<div class="diff-file-stack"><div class="diff-file-slot"></div></div><div class="diff-scroll-tail"></div>'
+    scroller.style.setProperty("--diff-view-height", "400px")
+    doc.body.append(scroller)
+    expect(
+      window.getComputedStyle(scroller.querySelector(".diff-file-slot")!)
+        .minHeight,
+    ).toBe("calc(400px / 2)")
+    expect(window.getComputedStyle(scroller.lastElementChild!).height).toBe(
+      "50%",
+    )
+    scroller.remove()
+    doc.adoptedStyleSheets = []
+  })
+
   const nextFrame = () =>
     new Promise((resolve) => window.requestAnimationFrame(resolve))
 
