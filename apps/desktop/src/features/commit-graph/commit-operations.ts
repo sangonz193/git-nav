@@ -147,7 +147,7 @@ export type Operation<Request extends OperationRequest = OperationRequest> = {
   icon: ComponentType
   id: string
   label: (request: OperationRequest) => Label
-  needs?: (request: Request, values: Values) => Needs
+  needs?: (request: Request, values: Values, branchSha?: string | null) => Needs
   plan: (request: Request, values: Values, state: OperationState) => Plan
   // A label that leans on the menu around it ("Merge into this branch") needs a title that stands alone in a dialog.
   title?: (request: Request) => string
@@ -756,7 +756,7 @@ function mergeOperation<Request extends OperationRequest>(
         ...worktreeBlocks(state, operands.into),
       ]
     },
-    needs: (request, values) => {
+    needs: (request, values, branchSha) => {
       const operands = mergeOperands(request)
       if (!operands) {
         return {}
@@ -764,11 +764,15 @@ function mergeOperation<Request extends OperationRequest>(
       const into = `refs/heads/${operands.into}`
       return {
         branch: operands.into,
-        prediction: {
-          kind: "merge",
-          source: operands.reference,
-          into,
-        },
+        ...(branchSha ?
+          {
+            prediction: {
+              kind: "merge" as const,
+              source: operands.reference,
+              into: branchSha,
+            },
+          }
+        : {}),
         ...(values.mode === "fastForwardOnly" ?
           { mergeBase: [into, operands.reference] as [string, string] }
         : {}),
@@ -931,7 +935,7 @@ const rebaseOnto: Operation = {
     }
     return [...blocks, ...worktreeBlocks(state, source.branch)]
   },
-  needs: (request, values) => {
+  needs: (request, values, branchSha) => {
     const source = rebaseSource(request, values)!
     const onto = operandRef(request.target)
     const upstream = source.commits ? source.base?.hash : undefined
@@ -941,11 +945,11 @@ const rebaseOnto: Operation = {
       ...(source.commits ?
         {}
       : { mergeBase: [branch, onto] as [string, string] }),
-      ...(upstream ?
+      ...(upstream && branchSha ?
         {
           prediction: {
             kind: "rebase" as const,
-            branch,
+            branch: branchSha,
             onto,
             upstream,
           },
@@ -1019,16 +1023,16 @@ const dropCommits: Operation = {
       ...worktreeBlocks(state, droppedBranch(selection, values)),
     ]
   },
-  needs: ({ target }, values) => {
+  needs: ({ target }, values, branchSha) => {
     const selection = target as CommitSelection
     const branch = droppedBranch(selection, values)
     return {
       branch,
-      ...(selection.base ?
+      ...(selection.base && branchSha ?
         {
           prediction: {
             kind: "rebase" as const,
-            branch: `refs/heads/${branch}`,
+            branch: branchSha,
             onto: selection.base.hash,
             upstream: selection.tip.hash,
           },
@@ -1106,16 +1110,16 @@ const cherryPick: BranchOperation = {
       [{ reason: `the selection already ends at ${intoBranch(request)}` }]
     : []),
   ],
-  needs: (request) => {
+  needs: (request, _values, branchSha) => {
     const selection = request.target as CommitSelection
     const into = intoBranch(request)
-    return selection.base ?
+    return selection.base && branchSha ?
         {
           branch: into,
           prediction: {
             kind: "rebase",
             branch: selection.tip.hash,
-            onto: `refs/heads/${into}`,
+            onto: branchSha,
             upstream: selection.base.hash,
           },
         }
@@ -1167,16 +1171,16 @@ const revert: BranchOperation = {
       [{ reason: "reverting a merge commit needs a mainline to keep" }]
     : []),
   ],
-  needs: (request) => {
+  needs: (request, _values, branchSha) => {
     const selection = request.target as CommitSelection
     const into = intoBranch(request)
-    return selection.base ?
+    return selection.base && branchSha ?
         {
           branch: into,
           prediction: {
             kind: "revert",
             base: selection.base.hash,
-            onto: `refs/heads/${into}`,
+            onto: branchSha,
             tip: selection.tip.hash,
           },
         }

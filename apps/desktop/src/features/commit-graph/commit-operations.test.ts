@@ -240,7 +240,10 @@ describe("applicableOperations", () => {
 
   test("lands copies and reverts on the picked branch", () => {
     const single = commitSelection(history, 1, 1)!
-    for (const id of ["cherryPick", "revert"]) {
+    for (const [id, kind] of [
+      ["cherryPick", "rebase"],
+      ["revert", "revert"],
+    ]) {
       const { operation, request } = pickedEntryFor(null, single, id, {
         branch: "release",
         worktreePath: "/wt/release",
@@ -248,10 +251,13 @@ describe("applicableOperations", () => {
       expect(operation.plan(request, {}, IDLE).args).toMatchObject({
         into: "release",
       })
-      expect(operation.needs?.(request, {})).toMatchObject({
-        branch: "release",
-        prediction: { onto: "refs/heads/release" },
-      })
+      expect(operation.needs?.(request, {})).toEqual({ branch: "release" })
+      for (const sha of ["original", "moved"]) {
+        expect(operation.needs?.(request, {}, sha)?.prediction).toMatchObject({
+          kind,
+          onto: sha,
+        })
+      }
     }
   })
 
@@ -637,12 +643,18 @@ test.each([
       argv: ["git", "merge", "--no-edit", revision],
       args: { source: revision, into: "main" },
     })
-    expect(
-      merge.operation.needs?.(merge.request, { mode: "fastForwardOnly" }),
-    ).toMatchObject({
+    const values = { mode: "fastForwardOnly" }
+    expect(merge.operation.needs?.(merge.request, values)).toEqual({
+      branch: "main",
       mergeBase: ["refs/heads/main", revision],
-      prediction: { into: "refs/heads/main", source: revision },
     })
+    for (const tip of ["original", "moved"]) {
+      expect(merge.operation.needs?.(merge.request, values, tip)).toEqual({
+        branch: "main",
+        mergeBase: ["refs/heads/main", revision],
+        prediction: { kind: "merge", into: tip, source: revision },
+      })
+    }
 
     const rebase = entryFor(topic, target, "rebaseOnto")
     expect(
@@ -845,27 +857,23 @@ describe("outcome prediction", () => {
     )
   })
 
-  test("predicts the operations that replay commits onto something else", () => {
-    const needsOf = (source: Selection | null, target: Operand, id: string) => {
-      const { operation, request } = pickedEntryFor(
-        source,
-        target,
-        id,
-        mainDestination,
-      )
-      return operation.needs?.(request, initialValues(operation, request))
-        ?.prediction?.kind
-    }
-
-    expect(needsOf(range, range, "cherryPick")).toBe("rebase")
-    expect(needsOf(range, range, "revert")).toBe("revert")
-    const { operation, request } = entryFor(range, range, "dropCommits")
-    expect(
-      operation.needs?.(request, initialValues(operation, request))?.prediction
-        ?.kind,
-    ).toBe("rebase")
-    expect(needsOf(null, topic, "mergeInto")).toBe("merge")
-  })
+  test.each([
+    ["rebaseOnto", tag, "refs/tags/v1.0.0", "d"],
+    ["dropCommits", range, "d", "b"],
+  ] as const)(
+    "predicts %s with the current branch tip",
+    (id, target, onto, upstream) => {
+      const { operation, request } = entryFor(range, target, id)
+      const values = initialValues(operation, request)
+      expect(operation.needs?.(request, values)).toEqual({ branch: "topic" })
+      for (const tip of ["original", "moved"]) {
+        expect(operation.needs?.(request, values, tip)).toEqual({
+          branch: "topic",
+          prediction: { kind: "rebase", branch: tip, onto, upstream },
+        })
+      }
+    },
+  )
 
   test("makes every offered operation answer where it lands", () => {
     const targets: [Selection | null, Operand][] = [

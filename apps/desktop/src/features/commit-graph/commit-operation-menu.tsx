@@ -126,8 +126,8 @@ function OperationForm<Request extends OperationRequest>({
   )
   const firstTextField = fields.find((field) => field.kind === "text")?.key
   const needs = useMemo(
-    () => operation.needs?.(request, values) ?? {},
-    [operation, request, values],
+    () => operation.needs?.(request, values, state.branch?.sha) ?? {},
+    [operation, request, values, state.branch?.sha],
   )
   const blocks = operation.blocks(request, state, values)
   const warnings = operation.warnings(request, state, values)
