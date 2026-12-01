@@ -240,7 +240,10 @@ describe("applicableOperations", () => {
 
   test("lands copies and reverts on the picked branch", () => {
     const single = commitSelection(history, 1, 1)!
-    for (const id of ["cherryPick", "revert"]) {
+    for (const [id, kind] of [
+      ["cherryPick", "cherryPick"],
+      ["revert", "revert"],
+    ]) {
       const { operation, request } = pickedEntryFor(null, single, id, {
         branch: "release",
         worktreePath: "/wt/release",
@@ -248,10 +251,13 @@ describe("applicableOperations", () => {
       expect(operation.plan(request, {}, IDLE).args).toMatchObject({
         into: "release",
       })
-      expect(operation.needs?.(request, {})).toMatchObject({
-        branch: "release",
-        prediction: { onto: "refs/heads/release" },
-      })
+      expect(operation.needs?.(request, {})).toEqual({ branch: "release" })
+      for (const sha of ["original", "moved"]) {
+        expect(operation.needs?.(request, {}, sha)?.prediction).toMatchObject({
+          kind,
+          onto: sha,
+        })
+      }
     }
   })
 
@@ -270,6 +276,7 @@ describe("applicableOperations", () => {
 
     expect(resolveFields(operation, nowhere, {}).fields).toEqual([])
     expect(operation.plan(nowhere, {}, IDLE)).toMatchObject({
+      command: "reset_branch",
       argv: ["git", "branch", "--force", "release", "c"],
       args: { branch: "release", mode: "mixed", moveOnly: true, target: "c" },
     })
@@ -448,6 +455,119 @@ describe("blocks", () => {
     expect(blocksFor(range, topic, "rebaseOnto")).toContain(
       "the target is inside the selection",
     )
+  })
+})
+
+describe("predicted failures", () => {
+  const single = commitSelection(history, 1, 1)!
+  const release = { branch: "release", worktreePath: null }
+  const conflicts = (files: string[]) => ({
+    commit: "b0123456789",
+    files,
+    outcome: "conflicts" as const,
+    subject: "b",
+  })
+  const empty = {
+    commit: "b0123456789",
+    outcome: "empty" as const,
+    subject: "b",
+  }
+
+  function outcomeOf(
+    id: string,
+    prediction: OperationState["prediction"],
+    target: Operand = single,
+  ) {
+    const { operation, request } = pickedEntryFor(null, target, id, release)
+    const state = { ...IDLE, prediction }
+    return {
+      blocks: operation.blocks(request, state, {}).map((block) => block.reason),
+      warnings: operation.warnings(request, state, {}),
+    }
+  }
+
+  test("blocks a cherry-pick or revert that would stop on a commit changing nothing", () => {
+    expect(outcomeOf("cherryPick", empty)).toEqual({
+      blocks: ["release already has this change"],
+      warnings: [
+        {
+          message:
+            "Cherry-picking b0123456 “b” is predicted to change nothing on release.",
+        },
+      ],
+    })
+    expect(outcomeOf("revert", empty).blocks).toEqual([
+      "release doesn't have this change",
+    ])
+  })
+
+  test("names one step of a range rather than the whole range as already applied", () => {
+    expect(outcomeOf("cherryPick", empty, range)).toEqual({
+      blocks: ["release already has one of these changes"],
+      warnings: [
+        {
+          message:
+            "Cherry-picking b0123456 “b” is predicted to change nothing on release.",
+        },
+      ],
+    })
+    expect(outcomeOf("revert", empty, range).blocks).toEqual([
+      "release doesn't have one of these changes",
+    ])
+  })
+
+  test("blocks a cherry-pick or revert that would stop on a conflict", () => {
+    expect(outcomeOf("cherryPick", conflicts(["a.txt"]))).toEqual({
+      blocks: ["conflicts in a.txt"],
+      warnings: [
+        {
+          files: ["a.txt"],
+          message: "Cherry-picking b0123456 “b” is predicted to conflict in:",
+        },
+      ],
+    })
+    expect(outcomeOf("revert", conflicts(["a.txt", "b.txt"]))).toEqual({
+      blocks: ["conflicts in 2 files"],
+      warnings: [
+        {
+          files: ["a.txt", "b.txt"],
+          message: "Undoing b0123456 “b” is predicted to conflict in:",
+        },
+      ],
+    })
+  })
+
+  test("only warns when the outcome could not be predicted", () => {
+    expect(
+      outcomeOf("cherryPick", { outcome: "unknown", reason: "old Git" }),
+    ).toEqual({
+      blocks: [],
+      warnings: [{ message: "Conflicts could not be predicted: old Git" }],
+    })
+    expect(outcomeOf("revert", { outcome: "clean" })).toEqual({
+      blocks: [],
+      warnings: [],
+    })
+  })
+
+  test("blocks cherry-picking or reverting a range that contains a merge commit", () => {
+    const merged = commitSelection(
+      [commit("m", ["n", "x"]), commit("n", ["o"]), commit("o")],
+      0,
+      1,
+    )!
+
+    for (const [id, verb] of [
+      ["cherryPick", "cherry-picking"],
+      ["revert", "reverting"],
+    ]) {
+      const reason = `${verb} a merge commit needs a mainline to keep`
+      expect(outcomeOf(id, { outcome: "clean" }, merged).blocks).toEqual([
+        reason,
+      ])
+      expect(blockedReason(id, merged, "release", "r", undefined)).toBe(reason)
+      expect(blockedReason(id, range, "release", "r", undefined)).toBeNull()
+    }
   })
 })
 
@@ -636,12 +756,18 @@ test.each([
       argv: ["git", "merge", "--no-edit", revision],
       args: { source: revision, into: "main" },
     })
-    expect(
-      merge.operation.needs?.(merge.request, { mode: "fastForwardOnly" }),
-    ).toMatchObject({
+    const values = { mode: "fastForwardOnly" }
+    expect(merge.operation.needs?.(merge.request, values)).toEqual({
+      branch: "main",
       mergeBase: ["refs/heads/main", revision],
-      prediction: { into: "refs/heads/main", source: revision },
     })
+    for (const tip of ["original", "moved"]) {
+      expect(merge.operation.needs?.(merge.request, values, tip)).toEqual({
+        branch: "main",
+        mergeBase: ["refs/heads/main", revision],
+        prediction: { kind: "merge", into: tip, source: revision },
+      })
+    }
 
     const rebase = entryFor(topic, target, "rebaseOnto")
     expect(
@@ -844,27 +970,23 @@ describe("outcome prediction", () => {
     )
   })
 
-  test("predicts the operations that replay commits onto something else", () => {
-    const needsOf = (source: Selection | null, target: Operand, id: string) => {
-      const { operation, request } = pickedEntryFor(
-        source,
-        target,
-        id,
-        mainDestination,
-      )
-      return operation.needs?.(request, initialValues(operation, request))
-        ?.prediction?.kind
-    }
-
-    expect(needsOf(range, range, "cherryPick")).toBe("rebase")
-    expect(needsOf(range, range, "revert")).toBe("revert")
-    const { operation, request } = entryFor(range, range, "dropCommits")
-    expect(
-      operation.needs?.(request, initialValues(operation, request))?.prediction
-        ?.kind,
-    ).toBe("rebase")
-    expect(needsOf(null, topic, "mergeInto")).toBe("merge")
-  })
+  test.each([
+    ["rebaseOnto", tag, "refs/tags/v1.0.0", "d"],
+    ["dropCommits", range, "d", "b"],
+  ] as const)(
+    "predicts %s with the current branch tip",
+    (id, target, onto, upstream) => {
+      const { operation, request } = entryFor(range, target, id)
+      const values = initialValues(operation, request)
+      expect(operation.needs?.(request, values)).toEqual({ branch: "topic" })
+      for (const tip of ["original", "moved"]) {
+        expect(operation.needs?.(request, values, tip)).toEqual({
+          branch: "topic",
+          prediction: { kind: "rebase", branch: tip, onto, upstream },
+        })
+      }
+    },
+  )
 
   test("makes every offered operation answer where it lands", () => {
     const targets: [Selection | null, Operand][] = [

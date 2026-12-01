@@ -8,13 +8,17 @@ import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { CommitBatch } from "../commit-graph"
+import type { ConflictPrediction } from "../commit-operations"
 import type { PickerCandidate } from "../ref-picker-search"
 
 const mode = process.argv[2]
 const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
 const testingStash = mode === "stash"
-const testingMenus = mode === "menus"
+const movingSelection = mode === "moving-selection"
+const testingPredictionQueue = mode === "picker-prediction-queue"
+const testingMenus =
+  mode === "menus" || movingSelection || testingPredictionQueue
 const filtered = mode === "filtered" || linked || rename
 const testingRefresh = mode === "refresh" || filtered || testingMenus
 const browser = mode === "browser"
@@ -82,6 +86,8 @@ const idle = {
   error: null,
 }
 const actions: string[] = []
+const predictionRequests: { command: string; args: unknown }[] = []
+const pendingPredictions = new Map<string, () => void>()
 const tracked = {
   branch: "feature",
   upstream: "origin/feature",
@@ -104,6 +110,12 @@ const pullRequest = {
 let pullRequests: Promise<unknown[]> | unknown[] =
   linked ? [{ ...pullRequest, branch: "other" }] : []
 let changedFiles = 0
+const branchTips = new Map(
+  ["release", "shipped", "tangled", "moving"].map((name) => [
+    name,
+    `${name}-tip`,
+  ]),
+)
 let cleanupReads = 0
 let fastForwardReads = 0
 const stash = {
@@ -143,6 +155,8 @@ const fastForwardUpdates = (operation: number) => [
 ]
 const mockCommands = {
   invoke(command: string, args?: unknown) {
+    if (command.startsWith("predict_"))
+      predictionRequests.push({ command, args })
     switch (command) {
       case "project_snapshot":
         return {
@@ -239,6 +253,57 @@ const mockCommands = {
         })
         return null
       }
+      case "repository_references":
+        return [...branchTips].map(([name, sha]) => ({
+          kind: "branch",
+          name,
+          revision: `refs/heads/${name}`,
+          sha,
+        }))
+      case "predict_merge_conflicts":
+        return {
+          commit: "commit-0",
+          files: ["a.txt"],
+          outcome: "conflicts",
+          subject: "Subject 0",
+        }
+      case "predict_revert_conflicts": {
+        const step = { commit: "commit-1", subject: "Subject 1" }
+        const { onto, tip } = args as { onto: string; tip: string }
+        if (testingPredictionQueue) {
+          const pending = Promise.withResolvers<ConflictPrediction>()
+          pendingPredictions.set(onto, () =>
+            pending.resolve(
+              onto === "shipped-tip" ?
+                { ...step, outcome: "empty" }
+              : { outcome: "clean" },
+            ),
+          )
+          return pending.promise
+        }
+        if (movingSelection && tip === "commit-9") return { outcome: "clean" }
+        switch (onto) {
+          case "moving-tip":
+            return { outcome: "clean" }
+          case "shipped-tip":
+            return { ...step, outcome: "empty" }
+          case "tangled-tip":
+          case "moving-moved":
+            return { ...step, files: ["a.txt"], outcome: "conflicts" }
+          default:
+            return new Promise(noop)
+        }
+      }
+      case "branch_operation_state":
+        if (!testingMenus) throw new Error("Branch lookup failed")
+        return {
+          exists: true,
+          sha: "release-tip",
+          isCurrentWorktree: false,
+          isDirty: false,
+          pendingOperation: null,
+          worktreePath: null,
+        }
       case "repository_state":
         return testingMenus || mode === "refresh" ?
             {
@@ -377,6 +442,8 @@ function refs(n: number) {
     return [wideWorktree, foldedWorktree].map(
       ({ branch }) => `refs/heads/${branch}`,
     )
+  if (movingSelection)
+    return n === (streams.length === 1 ? 10 : 9) ? ["refs/heads/feature"] : []
   if (testingMenus) return n === 10 ? ["refs/heads/feature"] : []
   if (!filtered || [9, 11].includes(n)) return []
   if (rename && Math.abs(n - 900) === 1) return []
@@ -503,7 +570,11 @@ async function testOverflowMenu(row: TestElement) {
   assert.ok(!window.document.querySelector('[role="menu"]'))
 }
 
-async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
+async function testMenus(
+  branchChip: TestElement,
+  rangeRows: TestElement[],
+  refresh: () => void,
+) {
   const key = (value: string, shiftKey = false) =>
     new window.KeyboardEvent("keydown", { bubbles: true, key: value, shiftKey })
   const open = (element: TestElement) =>
@@ -515,7 +586,7 @@ async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
   const menu = (depth: number) =>
     window.document.querySelectorAll('[role="menu"]')[depth]!
   const items = (depth: number) =>
-    [...menu(depth).querySelectorAll('[role="menuitem"]')].filter(
+    [...menu(depth).querySelectorAll<TestElement>('[role="menuitem"]')].filter(
       (item) => item.closest('[role="menu"]') === menu(depth),
     )
   const labels = (depth: number) => items(depth).map((item) => item.textContent)
@@ -560,6 +631,98 @@ async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
   assert.ok(labels(1).includes("Show diff"))
   await expand(1, "Copy")
   assert.deepEqual(labels(2), ["SHA", "Subject"])
+
+  const handled = new window.KeyboardEvent("keydown", {
+    key: "Escape",
+    cancelable: true,
+  })
+  handled.preventDefault()
+  await act(async () => window.dispatchEvent(handled))
+  assert.ok(
+    rangeRows.every((row) => row.getAttribute("aria-selected") === "true"),
+  )
+
+  await act(async () => menu(2).dispatchEvent(key("ArrowLeft")))
+  await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+  const branch = (name: string) =>
+    items(1).find((item) => item.textContent.startsWith(name))
+  const release = () => branch("release")
+  await expand(0, "Merge into")
+  await waitUntil(() => Boolean(branch("tangled")))
+  assert.deepEqual(predictionRequests, [])
+  assert.ok(
+    items(1).every((item) => !item.hasAttribute("data-disabled")),
+    "a predicted merge conflict leaves the destination to the dialog",
+  )
+  await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+  await expand(0, "Revert on")
+  if (testingPredictionQueue) {
+    await waitUntil(() => Boolean(branch("moving")))
+    assert.equal(items(1).length, 4)
+    assert.deepEqual(
+      [...pendingPredictions.keys()],
+      ["release-tip", "shipped-tip"],
+    )
+    assert.ok(items(1).every((item) => !item.hasAttribute("data-disabled")))
+
+    await act(async () => menu(1).dispatchEvent(key("m")))
+    assert.equal(items(1).length, 1)
+    assert.ok(branch("moving"))
+    await act(async () => pendingPredictions.get("release-tip")!())
+    assert.deepEqual(
+      [...pendingPredictions.keys()],
+      ["release-tip", "shipped-tip", "moving-tip"],
+    )
+
+    await act(async () => menu(1).dispatchEvent(key("Backspace")))
+    assert.ok(branch("tangled"))
+    await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+    await waitUntil(() => !menu(1))
+    await act(async () => pendingPredictions.get("moving-tip")!())
+    assert.equal(predictionRequests.length, 3)
+
+    await expand(0, "Revert on")
+    await waitUntil(() => pendingPredictions.has("tangled-tip"))
+    assert.equal(predictionRequests.length, 4)
+    await act(async () => {
+      pendingPredictions.get("shipped-tip")!()
+      pendingPredictions.get("tangled-tip")!()
+    })
+    assert.ok(branch("shipped")?.hasAttribute("data-disabled"))
+    return
+  }
+  await waitUntil(
+    () => branch("tangled")?.hasAttribute("data-disabled") ?? false,
+  )
+  assert.equal(
+    branch("shipped")?.getAttribute("data-disabled"),
+    "",
+    "a revert that changes nothing is unavailable",
+  )
+  assert.ok(
+    branch("shipped")!.textContent.includes(
+      "shipped doesn't have one of these changes",
+    ),
+  )
+  assert.ok(branch("tangled")!.textContent.includes("conflicts in a.txt"))
+  assert.ok(
+    !release()!.hasAttribute("data-disabled"),
+    "a pending prediction keeps the branch available",
+  )
+  assert.ok(!branch("moving")!.hasAttribute("data-disabled"))
+  branchTips.set("moving", "moving-moved")
+  await act(async () => refresh())
+  await waitUntil(
+    () => branch("moving")?.hasAttribute("data-disabled") ?? false,
+  )
+  assert.ok(
+    branch("moving")!.textContent.includes("conflicts in a.txt"),
+    "a branch that moves under the same name is predicted again",
+  )
+  await act(async () => release()!.click())
+  const dialog = () => window.document.querySelector('[role="alertdialog"]')
+  await waitUntil(() => Boolean(dialog()))
+  assert.ok(dialog()!.textContent.includes("Revert 3 commits on release"))
 }
 
 async function testRefresh() {
@@ -629,10 +792,51 @@ async function testRefresh() {
   if (testingStash) return testStashMenu()
   if (testingMenus) {
     await act(async () => send(0, 0, batch(0, 12)))
+    if (movingSelection) {
+      await act(async () => send(0, 1, done))
+      await act(async () =>
+        row(10)!.querySelector<TestElement>(".commit-ref-branch")!.click(),
+      )
+      const expand = container.querySelector<HTMLButtonElement>(
+        '[aria-label="Show details and actions"]',
+      )
+      if (expand) await act(async () => expand.click())
+      const revert = [...window.document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Revert on",
+      )!
+      await act(async () => revert.dispatchEvent(key("Enter")))
+      const shipped = () =>
+        [...window.document.querySelectorAll('[role="menuitem"]')].find(
+          (item) => item.textContent.startsWith("shipped"),
+        )
+      await waitUntil(() => shipped()?.hasAttribute("data-disabled") === true)
+      await act(async () => refresh())
+      await act(async () => {
+        send(1, 0, batch(0, 12))
+        send(1, 1, done)
+      })
+      await waitUntil(() => shipped()?.hasAttribute("data-disabled") === false)
+      assert.ok(
+        predictionRequests.some(({ command, args }) => {
+          const { base, tip, onto } = args as {
+            base: string
+            tip: string
+            onto: string
+          }
+          return (
+            command === "predict_revert_conflicts" &&
+            base === "commit-10" &&
+            tip === "commit-9" &&
+            onto === "shipped-tip"
+          )
+        }),
+      )
+      return
+    }
     await testOverflowMenu(row(5)!)
     const branchChip =
       row(10)!.querySelector<TestElement>(".commit-ref-branch")!
-    return testMenus(branchChip, [row(0)!, row(1)!, row(2)!])
+    return testMenus(branchChip, [row(0)!, row(1)!, row(2)!], refresh)
   }
   if (filtered) {
     const button = (label: string) =>
@@ -792,7 +996,13 @@ async function testBrowserWindows() {
     })
   }
 
-  await act(async () => root.render(<BrowserHarness />))
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <BrowserHarness />
+      </QueryClientProvider>,
+    ),
+  )
   await complete(0, 0)
   await act(async () => graph.setGraphOffset(2000))
   await complete(2000, 2000)
@@ -1145,7 +1355,10 @@ async function testComparePicker() {
   })
   assert.equal(field.value, "")
   assert.equal(window.document.activeElement, field)
-  await act(async () => search()!.dispatchEvent(press("Enter")))
+  await act(async () => field.dispatchEvent(press("ArrowDown")))
+  await act(async () =>
+    window.document.activeElement!.dispatchEvent(press(" ")),
+  )
   await waitUntil(() => !window.document.querySelector('[role="menu"]'))
   assert.deepEqual(actions, ["main"])
 

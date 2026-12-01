@@ -6,6 +6,7 @@ use crate::git::{
 
 const MINIMUM_MERGE_TREE_VERSION: (u32, u32) = (2, 38);
 const MINIMUM_MERGE_TREE_WITH_BASE_VERSION: (u32, u32) = (2, 40);
+const MINIMUM_MERGE_TREE_WITH_TREE_INPUTS_VERSION: (u32, u32) = (2, 45);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +21,7 @@ pub(crate) struct PredictedConflict {
 pub(crate) enum ConflictPrediction {
     Clean,
     Conflicts(PredictedConflict),
+    Empty { commit: String, subject: String },
     Unknown { reason: String },
 }
 
@@ -52,10 +54,58 @@ fn merge_tree_unavailable(
     None
 }
 
+fn empty_step(repo_path: &str, commit: &str) -> ConflictPrediction {
+    ConflictPrediction::Empty { commit: commit.to_string(), subject: conflict_subject(repo_path, commit) }
+}
+
 fn conflict_subject(repo_path: &str, commit: &str) -> String {
     git_display_text(repo_path, &["log", "-1", "--encoding=UTF-8", "--format=%s", commit])
         .map(|subject| subject.trim().to_string())
         .unwrap_or_default()
+}
+
+fn replay_step(
+    repo_path: &str,
+    accumulated: &mut String,
+    commit: &str,
+    merge_base: &str,
+    theirs: &str,
+    as_cherry_pick: bool,
+) -> Result<Option<ConflictPrediction>, String> {
+    let attr_source = format!("--attr-source={accumulated}");
+    let merge_base = format!("--merge-base={merge_base}");
+    let mut arguments = vec!["merge-tree", "-z", "--write-tree", "--name-only", &merge_base, accumulated.as_str(), theirs];
+    if as_cherry_pick {
+        // Cherry-pick and revert use the destination checkout's attributes to choose merge drivers.
+        arguments.insert(0, &attr_source);
+    }
+    let output = git_result(repo_path, &arguments)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    match output.status.code() {
+        Some(0) => {
+            let tree = parse_merge_tree_output(&stdout)?.0;
+            if as_cherry_pick && tree == *accumulated {
+                return Ok(Some(empty_step(repo_path, commit)));
+            }
+            *accumulated = tree;
+            Ok(None)
+        }
+        Some(1) => Ok(Some(ConflictPrediction::Conflicts(PredictedConflict {
+            commit: commit.to_string(),
+            subject: conflict_subject(repo_path, commit),
+            files: parse_merge_tree_output(&stdout)?.1,
+        }))),
+        _ => Ok(Some(ConflictPrediction::Unknown { reason: git_error_message(&output) })),
+    }
+}
+
+fn tree_of(repo_path: &str, commit: &str, label: &str) -> Result<String, String> {
+    git_output(repo_path, &["rev-parse", "--verify", &format!("{commit}^{{tree}}")])
+        .ok_or_else(|| format!("Could not resolve the tree of {label}."))
+}
+
+fn short(commit: &str) -> &str {
+    &commit[..8.min(commit.len())]
 }
 
 fn predicted_conflicts(repo_path: &str, onto: &str, upstream: &str, branch: &str) -> Result<ConflictPrediction, String> {
@@ -75,40 +125,14 @@ fn predicted_conflicts(repo_path: &str, onto: &str, upstream: &str, branch: &str
         repo_path,
         &["rev-list", "--reverse", "--topo-order", "--no-merges", "--cherry-pick", "--right-only", &range],
     )?;
-    let mut accumulated = git_output(repo_path, &["rev-parse", "--verify", &format!("{onto_sha}^{{tree}}")])
-        .ok_or_else(|| format!("Could not resolve the tree of {}.", ref_label(onto)))?;
+    let mut accumulated = tree_of(repo_path, &onto_sha, ref_label(onto))?;
 
     for commit in commits.lines() {
         let Some(parent) = git_output(repo_path, &["rev-parse", "--verify", "--quiet", &format!("{commit}^1")]) else {
             return Ok(ConflictPrediction::Unknown { reason: format!("{commit} has no parent to replay against.") });
         };
-        let output = git_result(
-            repo_path,
-            &[
-                "merge-tree",
-                "-z",
-                "--write-tree",
-                "--name-only",
-                &format!("--merge-base={parent}"),
-                &accumulated,
-                commit,
-            ],
-        )?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        match output.status.code() {
-            Some(0) => accumulated = parse_merge_tree_output(&stdout)?.0,
-            Some(1) => {
-                return Ok(ConflictPrediction::Conflicts(PredictedConflict {
-                    commit: commit.to_string(),
-                    subject: conflict_subject(repo_path, commit),
-                    files: parse_merge_tree_output(&stdout)?.1,
-                }))
-            }
-            _ => {
-                return Ok(ConflictPrediction::Unknown {
-                    reason: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-                })
-            }
+        if let Some(prediction) = replay_step(repo_path, &mut accumulated, commit, &parent, commit, false)? {
+            return Ok(prediction);
         }
     }
 
@@ -124,6 +148,52 @@ pub(crate) async fn predict_rebase_conflicts(
     branch: String,
 ) -> Result<ConflictPrediction, String> {
     tauri::async_runtime::spawn_blocking(move || predicted_conflicts(&repo_path, &onto, &upstream, &branch))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+// git cherry-pick replays every commit in the range, merges included, and refuses a merge without a mainline.
+fn predicted_cherry_pick_conflicts(repo_path: &str, base: &str, tip: &str, onto: &str) -> Result<ConflictPrediction, String> {
+    if let Some(prediction) = merge_tree_unavailable(
+        git_version(repo_path),
+        MINIMUM_MERGE_TREE_WITH_TREE_INPUTS_VERSION,
+        "Predicting cherry-pick conflicts",
+    ) {
+        return Ok(prediction);
+    }
+    let onto_sha = resolve_commit(repo_path, onto)?;
+    let base_sha = resolve_commit(repo_path, base)?;
+    let tip_sha = resolve_commit(repo_path, tip)?;
+    let commits =
+        git_output_allow_empty(repo_path, &["rev-list", "--reverse", "--topo-order", &format!("{base_sha}..{tip_sha}")])?;
+    let mut accumulated = tree_of(repo_path, &onto_sha, ref_label(onto))?;
+
+    for commit in commits.lines() {
+        if git_output(repo_path, &["rev-parse", "--verify", "--quiet", &format!("{commit}^2")]).is_some() {
+            return Ok(ConflictPrediction::Unknown {
+                reason: format!("{} is a merge commit, and cherry-picking one needs a mainline to keep.", short(commit)),
+            });
+        }
+        let Some(parent) = git_output(repo_path, &["rev-parse", "--verify", "--quiet", &format!("{commit}^1")]) else {
+            return Ok(ConflictPrediction::Unknown { reason: format!("{} has no parent to replay against.", short(commit)) });
+        };
+        if let Some(prediction) = replay_step(repo_path, &mut accumulated, commit, &parent, commit, true)? {
+            return Ok(prediction);
+        }
+    }
+
+    Ok(ConflictPrediction::Clean)
+}
+
+#[git_nav_macros::http_command]
+#[tauri::command]
+pub(crate) async fn predict_cherry_pick_conflicts(
+    repo_path: String,
+    base: String,
+    tip: String,
+    onto: String,
+) -> Result<ConflictPrediction, String> {
+    tauri::async_runtime::spawn_blocking(move || predicted_cherry_pick_conflicts(&repo_path, &base, &tip, &onto))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -167,8 +237,8 @@ pub(crate) async fn predict_merge_conflicts(repo_path: String, source: String, i
 fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str, onto: &str) -> Result<ConflictPrediction, String> {
     if let Some(prediction) = merge_tree_unavailable(
         git_version(repo_path),
-        MINIMUM_MERGE_TREE_WITH_BASE_VERSION,
-        "Predicting revert conflicts with git merge-tree --merge-base",
+        MINIMUM_MERGE_TREE_WITH_TREE_INPUTS_VERSION,
+        "Predicting revert conflicts",
     ) {
         return Ok(prediction);
     }
@@ -176,42 +246,20 @@ fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str, onto: &str
     let base_sha = resolve_commit(repo_path, base)?;
     let tip_sha = resolve_commit(repo_path, tip)?;
     let commits = git_output_allow_empty(repo_path, &["rev-list", &format!("{base_sha}..{tip_sha}")])?;
-    let mut accumulated = git_output(repo_path, &["rev-parse", "--verify", &format!("{head_sha}^{{tree}}")])
-        .ok_or_else(|| "Could not resolve the tree of HEAD.".to_string())?;
+    let mut accumulated = tree_of(repo_path, &head_sha, "HEAD")?;
 
     for commit in commits.lines() {
         if git_output(repo_path, &["rev-parse", "--verify", "--quiet", &format!("{commit}^2")]).is_some() {
             return Ok(ConflictPrediction::Unknown {
-                reason: format!("{} is a merge commit, and reverting one needs a mainline to keep.", &commit[..8.min(commit.len())]),
+                reason: format!("{} is a merge commit, and reverting one needs a mainline to keep.", short(commit)),
             });
         }
         let Some(parent) = git_output(repo_path, &["rev-parse", "--verify", "--quiet", &format!("{commit}^1")]) else {
-            return Ok(ConflictPrediction::Unknown { reason: format!("{} has no parent to undo against.", &commit[..8.min(commit.len())]) });
+            return Ok(ConflictPrediction::Unknown { reason: format!("{} has no parent to undo against.", short(commit)) });
         };
         // Undoing a commit is the change from it back to its parent, so the commit itself is what both sides start from.
-        let output = git_result(
-            repo_path,
-            &[
-                "merge-tree",
-                "-z",
-                "--write-tree",
-                "--name-only",
-                &format!("--merge-base={commit}"),
-                &accumulated,
-                &parent,
-            ],
-        )?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        match output.status.code() {
-            Some(0) => accumulated = parse_merge_tree_output(&stdout)?.0,
-            Some(1) => {
-                return Ok(ConflictPrediction::Conflicts(PredictedConflict {
-                    commit: commit.to_string(),
-                    subject: conflict_subject(repo_path, commit),
-                    files: parse_merge_tree_output(&stdout)?.1,
-                }))
-            }
-            _ => return Ok(ConflictPrediction::Unknown { reason: git_error_message(&output) }),
+        if let Some(prediction) = replay_step(repo_path, &mut accumulated, commit, commit, &parent, true)? {
+            return Ok(prediction);
         }
     }
 
@@ -264,6 +312,9 @@ mod tests {
             "Predicting conflicts",
         )
         .is_none());
+
+        assert!(merge_tree_unavailable(Some((2, 44)), MINIMUM_MERGE_TREE_WITH_TREE_INPUTS_VERSION, "Predicting").is_some());
+        assert!(merge_tree_unavailable(Some((2, 45)), MINIMUM_MERGE_TREE_WITH_TREE_INPUTS_VERSION, "Predicting").is_none());
     }
 
     #[test]
@@ -399,5 +450,108 @@ mod tests {
         assert_eq!(conflict.subject, "second");
         assert_eq!(conflict.files, vec!["shared.txt".to_string()]);
         assert!(matches!(clean, ConflictPrediction::Clean));
+    }
+
+    #[test]
+    fn predicts_a_step_that_changes_nothing_only_for_cherry_pick_and_revert() {
+        let (path, run) = scratch_repository("empty-prediction");
+        let write = |name: &str, contents: &str| fs::write(Path::new(&path).join(name), contents).unwrap();
+        write("shared.txt", "base\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "base"]);
+        run(&["branch", "absent"]);
+        run(&["checkout", "--quiet", "-b", "independent"]);
+        write("shared.txt", "change\n");
+        write("other.txt", "other\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "make the same change and more"]);
+        run(&["checkout", "--quiet", "main"]);
+        write("shared.txt", "change\n");
+        run(&["commit", "--quiet", "--all", "--message", "change"]);
+        run(&["checkout", "--quiet", "-b", "reverted"]);
+        run(&["revert", "--no-edit", "HEAD"]);
+        let base = resolve_commit(&path, "main~1").unwrap();
+        let tip = resolve_commit(&path, "main").unwrap();
+
+        let cherry_pick_applied = predicted_cherry_pick_conflicts(&path, &base, &tip, "independent").unwrap();
+        let rebase_applied = predicted_conflicts(&path, "independent", &base, &tip).unwrap();
+        let cherry_pick_reverted = predicted_cherry_pick_conflicts(&path, &base, &tip, "reverted").unwrap();
+        let revert_applied = predicted_revert_conflicts(&path, &base, &tip, "independent").unwrap();
+        let revert_absent = predicted_revert_conflicts(&path, &base, &tip, "absent").unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        let ConflictPrediction::Empty { commit, subject } = cherry_pick_applied else {
+            panic!("cherry-picking a change the branch already has should stop as empty");
+        };
+        assert_eq!((commit, subject.as_str()), (tip.clone(), "change"));
+        assert!(matches!(rebase_applied, ConflictPrediction::Clean));
+        assert!(matches!(cherry_pick_reverted, ConflictPrediction::Clean));
+        assert!(matches!(revert_applied, ConflictPrediction::Clean));
+        assert!(matches!(revert_absent, ConflictPrediction::Empty { .. }));
+    }
+
+    #[test]
+    fn predicts_with_the_attributes_of_the_branch_it_applies_to() {
+        let (path, run) = scratch_repository("attribute-prediction");
+        let write = |name: &str, contents: &str| fs::write(Path::new(&path).join(name), contents).unwrap();
+        write("shared.txt", "a\nb\nx\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "base"]);
+        write("shared.txt", "a\nb\ny\n");
+        run(&["commit", "--quiet", "--all", "--message", "change"]);
+        let base = resolve_commit(&path, "main~1").unwrap();
+        let tip = resolve_commit(&path, "main").unwrap();
+        for (branch, start, contents) in [("pick-onto", "main~1", "a\nb\nx\nw\n"), ("revert-on", "main", "a\nb\ny\nz\n")] {
+            run(&["checkout", "--quiet", "-b", branch, start]);
+            write(".gitattributes", "shared.txt merge=union\n");
+            write("shared.txt", contents);
+            run(&["add", "."]);
+            run(&["commit", "--quiet", "--message", branch]);
+        }
+        run(&["checkout", "--quiet", "main"]);
+
+        let cherry_pick = predicted_cherry_pick_conflicts(&path, &base, &tip, "pick-onto").unwrap();
+        let revert = predicted_revert_conflicts(&path, &base, &tip, "revert-on").unwrap();
+        run(&["checkout", "--quiet", "pick-onto"]);
+        run(&["cherry-pick", &tip]);
+        run(&["checkout", "--quiet", "revert-on"]);
+        run(&["revert", "--no-edit", &tip]);
+        fs::remove_dir_all(&path).unwrap();
+
+        assert!(matches!(cherry_pick, ConflictPrediction::Clean));
+        assert!(matches!(revert, ConflictPrediction::Clean));
+    }
+
+    #[test]
+    fn stops_a_cherry_pick_prediction_at_a_merge_commit() {
+        let (path, run) = scratch_repository("cherry-pick-merge-prediction");
+        let write = |name: &str, contents: &str| fs::write(Path::new(&path).join(name), contents).unwrap();
+        write("shared.txt", "base\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "base"]);
+        run(&["branch", "onto"]);
+        run(&["branch", "side"]);
+        write("main.txt", "main\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "main"]);
+        run(&["checkout", "--quiet", "side"]);
+        write("side.txt", "side\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "side"]);
+        run(&["checkout", "--quiet", "main"]);
+        run(&["merge", "--quiet", "--no-ff", "--no-edit", "side"]);
+        let base = resolve_commit(&path, "main~2").unwrap();
+        let tip = resolve_commit(&path, "main").unwrap();
+
+        let prediction = predicted_cherry_pick_conflicts(&path, &base, &tip, "onto").unwrap();
+        run(&["checkout", "--quiet", "onto"]);
+        let cherry_pick = git_result(&path, &["cherry-pick", &format!("{base}..{tip}")]).unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        let ConflictPrediction::Unknown { reason } = prediction else {
+            panic!("a range with a merge commit should not be predicted to apply");
+        };
+        assert_eq!(reason, format!("{} is a merge commit, and cherry-picking one needs a mainline to keep.", &tip[..8]));
+        assert!(!cherry_pick.status.success());
     }
 }
