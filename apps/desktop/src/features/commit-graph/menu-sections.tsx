@@ -32,12 +32,10 @@ import {
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Fragment, type ReactNode } from "react"
 
-import { refLabel } from "../diff/diff-title"
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 import {
   chipKey,
   refName,
-  refRevision,
   refSelection,
   sameRef,
   syncDescription,
@@ -52,6 +50,7 @@ import {
   type StashEntry,
 } from "./commit-graph"
 import { LabelText } from "./commit-operation-menu"
+import { ComparePicker } from "./ref-picker"
 import {
   applicableOperations,
   CHIP_ICONS,
@@ -321,13 +320,10 @@ function refSection(
   components: RefMenuComponents,
   inSheet: boolean,
 ) {
-  const { Item } = components
+  const { Item, Sub, SubContent, SubTrigger } = components
   const Icon = CHIP_ICONS[ref.kind]
   const entries = operations(menus, refSelection(ref, sha))
   const { danger, safe } = sectionOperations(entries)
-  const defaultBranch = menus.repository?.defaultBranch
-  const stackParent =
-    ref.kind === "branch" ? menus.stackParent(refName(ref), sha) : null
   const selected =
     menus.selectedRef !== null &&
     sameRef(menus.selectedRef.ref, ref) &&
@@ -349,32 +345,20 @@ function refSection(
               {selected ? "Clear selection" : "Select"}
             </Item>
           )}
-          {choiceItems(components, <GitCompareArrows />, "Compare with", [
-            stackParent !== null && {
-              key: "stack",
-              label: { kind: "branch", name: stackParent },
-              onSelect: () =>
-                menus.openRefDiff(
-                  ref,
-                  refRevision({ kind: "branch", label: stackParent }),
-                ),
-            },
-            !inSheet &&
-              refRevision(ref) !== defaultBranch && {
-                key: "default",
-                label:
-                  defaultBranch ?
-                    {
-                      kind:
-                        defaultBranch.startsWith("refs/remotes/") ? "remote" : (
-                          "branch"
-                        ),
-                      name: refLabel(defaultBranch),
-                    }
-                  : "the default branch",
-                onSelect: () => menus.openRefDiff(ref),
-              },
-          ])}
+          <Sub>
+            <SubTrigger>
+              <GitCompareArrows />
+              Compare with
+            </SubTrigger>
+            <SubContent>
+              <ComparePicker
+                components={components}
+                menus={menus}
+                sha={sha}
+                target={ref}
+              />
+            </SubContent>
+          </Sub>
           {ref.pullRequests.map((pullRequest) => (
             <Item
               key={pullRequest.url}

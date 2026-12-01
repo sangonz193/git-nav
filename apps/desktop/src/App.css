@@ -689,22 +689,6 @@ body {
   width: 14px;
 }
 
-.commit-graph-details-action-label {
-  align-items: center;
-  color: var(--muted-foreground);
-  display: flex;
-  font-size: 0.6875rem;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 8px 2px;
-}
-
-.commit-graph-details-action-label svg {
-  flex: 0 0 auto;
-  height: 14px;
-  width: 14px;
-}
-
 .commit-graph-details-action-heading {
   color: var(--muted-foreground);
   font-size: 0.6875rem;
@@ -714,12 +698,6 @@ body {
 
 .commit-graph-details-action.text-destructive {
   color: var(--destructive);
-}
-
-.commit-graph-details-sub {
-  display: flex;
-  flex-direction: column;
-  padding-left: 12px;
 }
 
 .commit-graph-details-separator {

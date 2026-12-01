@@ -5,8 +5,13 @@ import { invoke } from "@/lib/ipc"
 import { EMPTY_TREE_REF } from "@/lib/repository-constants"
 import { Button } from "@workspace/shadcn/components/button"
 import { cn } from "@workspace/shadcn/lib/utils"
-import { AppWindow, Copy } from "lucide-react"
-import { memo, type ReactNode } from "react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@workspace/shadcn/components/dropdown-menu"
+import { AppWindow, ChevronRight, Copy } from "lucide-react"
+import { createContext, memo, useContext, type ReactNode } from "react"
 
 import {
   pullRequestDescription,
@@ -22,7 +27,7 @@ import {
 } from "./commit-graph"
 import { divergenceTargets, rangeBaseHash } from "./selection-diff"
 import type { RefMenuComponents } from "./commit-operations"
-import { selectionSections } from "./menu-sections"
+import { dropdownMenuComponents, selectionSections } from "./menu-sections"
 import type { ChipMenuContext } from "./row-chips"
 
 type CommitDetails = {
@@ -65,29 +70,58 @@ type TagDetails = {
   body: string
 }
 
+// A submenu in the sheet opens as a dropdown beside its row, and everything inside it is a menu item.
+const InDropdown = createContext(false)
+
 const listComponents: RefMenuComponents = {
-  Item: ({ children, className, disabled, onSelect, title }) => (
-    <button
-      className={cn("commit-graph-details-action", className)}
-      disabled={disabled}
-      onClick={onSelect}
-      title={title}
-      type="button"
-    >
-      {children}
-    </button>
-  ),
-  Label: ({ children }) => (
-    <div className="commit-graph-details-action-heading">{children}</div>
-  ),
-  Separator: () => <hr className="commit-graph-details-separator" />,
-  Sub: ({ children }) => <div>{children}</div>,
-  SubContent: ({ children }) => (
-    <div className="commit-graph-details-sub">{children}</div>
-  ),
-  SubTrigger: ({ children }) => (
-    <div className="commit-graph-details-action-label">{children}</div>
-  ),
+  Item: (props) => {
+    const { children, className, disabled, onSelect, title } = props
+    if (useContext(InDropdown)) {
+      return <dropdownMenuComponents.Item {...props} />
+    }
+    return (
+      <button
+        className={cn("commit-graph-details-action", className)}
+        disabled={disabled}
+        onClick={onSelect}
+        title={title}
+        type="button"
+      >
+        {children}
+      </button>
+    )
+  },
+  Label: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.Label>{children}</dropdownMenuComponents.Label>
+    : <div className="commit-graph-details-action-heading">{children}</div>,
+  Separator: () =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.Separator />
+    : <hr className="commit-graph-details-separator" />,
+  Sub: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.Sub>{children}</dropdownMenuComponents.Sub>
+    : <DropdownMenu>{children}</DropdownMenu>,
+  SubContent: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.SubContent>
+        {children}
+      </dropdownMenuComponents.SubContent>
+    : <DropdownMenuContent align="start" side="left">
+        <InDropdown.Provider value>{children}</InDropdown.Provider>
+      </DropdownMenuContent>,
+  SubTrigger: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.SubTrigger>
+        {children}
+      </dropdownMenuComponents.SubTrigger>
+    : <DropdownMenuTrigger asChild>
+        <button className="commit-graph-details-action" type="button">
+          {children}
+          <ChevronRight className="ml-auto" />
+        </button>
+      </DropdownMenuTrigger>,
 }
 
 function absoluteDate(value: string) {

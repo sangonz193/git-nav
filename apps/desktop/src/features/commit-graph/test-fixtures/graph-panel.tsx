@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { CommitBatch } from "../commit-graph"
+import type { PickerCandidate } from "../ref-picker-search"
 
 const mode = process.argv[2]
 const linked = mode === "linked"
@@ -911,8 +912,134 @@ async function testFirstUndoAfterWorktreeSwitch() {
   ])
 }
 
+async function testComparePicker() {
+  const {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuSub,
+    ContextMenuSubContent,
+    ContextMenuSubTrigger,
+    ContextMenuTrigger,
+  } = await import("@workspace/shadcn/components/context-menu")
+  const { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } =
+    await import("@workspace/shadcn/components/dropdown-menu")
+  const { contextMenuComponents, dropdownMenuComponents } =
+    await import("../menu-sections")
+  const { RefPicker } = await import("../ref-picker")
+
+  const action = (name: string) => () => actions.push(name)
+  const candidates: PickerCandidate[] = [
+    {
+      disabled: "Unavailable",
+      key: "disabled",
+      kind: "branch",
+      name: "disabled",
+      onSelect: action("disabled"),
+    },
+    { key: "main", kind: "branch", name: "main", onSelect: action("main") },
+    {
+      key: "release",
+      kind: "branch",
+      name: "release",
+      onSelect: action("release"),
+    },
+  ]
+  const search = () =>
+    window.document.querySelector<typeof window.HTMLInputElement.prototype>(
+      "input[aria-label=Search]",
+    )
+  const press = (key: string) =>
+    new window.KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key,
+    })
+
+  await act(async () =>
+    root.render(
+      <ContextMenu>
+        <ContextMenuTrigger id="context-trigger">
+          Context trigger
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger id="compare-trigger">
+              Compare with
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <RefPicker
+                candidates={candidates}
+                components={contextMenuComponents}
+                loading={false}
+              />
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        </ContextMenuContent>
+      </ContextMenu>,
+    ),
+  )
+  await act(async () =>
+    window.document.getElementById("context-trigger")!.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  )
+  await act(async () =>
+    window.document
+      .getElementById("compare-trigger")!
+      .dispatchEvent(press("ArrowRight")),
+  )
+  await waitUntil(() => Boolean(search()))
+  const field = search()!
+  const content = field.closest('[role="menu"]') as TestElement
+  await act(async () => field.dispatchEvent(press("ArrowDown")))
+  const item = window.document.activeElement!
+  assert.equal(item.getAttribute("role"), "menuitem")
+  await act(async () => item.dispatchEvent(press("r")))
+  assert.equal(field.value, "r")
+  assert.equal(window.document.activeElement, field)
+  await act(async () => {
+    content.focus()
+    content.dispatchEvent(press("Backspace"))
+  })
+  assert.equal(field.value, "")
+  assert.equal(window.document.activeElement, field)
+  await act(async () => search()!.dispatchEvent(press("Enter")))
+  await waitUntil(() => !window.document.querySelector('[role="menu"]'))
+  assert.deepEqual(actions, ["main"])
+
+  await act(async () =>
+    root.render(
+      <DropdownMenu>
+        <DropdownMenuTrigger data-testid="sheet-trigger">
+          Sheet dropdown trigger
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <RefPicker
+            candidates={candidates}
+            components={dropdownMenuComponents}
+            loading={false}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    ),
+  )
+  await act(async () =>
+    window.document
+      .querySelector('[data-testid="sheet-trigger"]')!
+      .dispatchEvent(press("Enter")),
+  )
+  await waitUntil(() => Boolean(search()))
+  await act(async () => search()!.dispatchEvent(press("Enter")))
+  await waitUntil(() => !window.document.querySelector('[role="menu"]'))
+  assert.deepEqual(actions, ["main", "main"])
+}
+
 try {
-  if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
+  if (mode === "compare-picker") await testComparePicker()
+  else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
   else if (testingRefresh || testingStash) await testRefresh()
   else if (browser) await testBrowserWindows()

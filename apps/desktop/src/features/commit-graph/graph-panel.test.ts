@@ -15,6 +15,7 @@ const modes = [
   "worktree",
   "undo",
   "undo-late",
+  "compare-picker",
 ]
 
 test.each([...modes, ...renameModes])(
