@@ -13,11 +13,18 @@ import {
 } from "@workspace/shadcn/components/tooltip"
 import { AppWindow, Archive, Cloud, CloudOff } from "lucide-react"
 
-import { worktreeTooltip } from "../working-tree/working-tree-state"
-import { chipBody, chipClassName, pullRequestIcon } from "./chip-body"
 import {
+  worktreeBranch,
+  worktreeName,
+} from "../working-tree/working-tree-state"
+import { chipBody, chipClassName, pullRequestIcon } from "./chip-body"
+import { ChipButton } from "./chip-button"
+import {
+  chipAriaLabel,
   chipKey,
   chipLabel,
+  chipStatus,
+  otherWorktree,
   pullRequestStatus,
   sameRef,
   syncDescription,
@@ -62,24 +69,6 @@ export type ChipMenuContext = {
   worktrees: RowWorktree[]
 }
 
-function chipAriaLabel(chip: RowChip) {
-  if (chip.kind === "stash") {
-    return `Show the changes in ${chip.entry.name}`
-  }
-  if (chip.kind === "worktree") {
-    const changes = worktreeChanges(chip.worktree)
-    return changes > 0 ?
-        `Show ${changes} uncommitted change${changes === 1 ? "" : "s"} in ${chipLabel(chip)}`
-      : `The ${chipLabel(chip)} worktree`
-  }
-  return (
-    chip.ref.checkedOut ? "Currently checked out"
-    : chip.ref.worktrees.length > 0 ?
-      `Checked out in the ${chip.ref.worktrees[0].name} worktree`
-    : undefined
-  )
-}
-
 function tooltipFact(icon: ReactNode, children: ReactNode, key?: string) {
   return (
     <div
@@ -92,30 +81,43 @@ function tooltipFact(icon: ReactNode, children: ReactNode, key?: string) {
   )
 }
 
-function worktreeFact(worktree: RowWorktree) {
+function worktreeFact(worktree: RowWorktree, ref: DisplayRef) {
   const [status, ...details] = worktreeDescription(worktree).split("\n")
   return tooltipFact(
     <AppWindow />,
     <>
-      <span>{status}</span>
-      {details.length > 0 && <span>{details.join(" · ")}</span>}
+      <span aria-hidden={worktree === otherWorktree(ref)}>{status}</span>
+      {details.length > 0 && (
+        <span>
+          {ref.worktrees.length > 1 && (
+            <span className="sr-only">{`${worktree.name}: `}</span>
+          )}
+          {details.join(" · ")}
+        </span>
+      )}
     </>,
     worktree.path,
   )
 }
 
+// A focused chip is described by its tooltip, which hides what the chip's name already says and spells out its other badges.
 function chipTooltip(chip: RowChip) {
   if (chip.kind === "stash") {
+    const { entry } = chip
     return (
       <div className="flex flex-col gap-1">
-        <div className="font-medium break-words">
-          {chip.entry.message || chip.entry.name}
+        <div aria-hidden className="font-medium break-words">
+          {entry.message || entry.name}
         </div>
         {tooltipFact(
           <Archive />,
-          [chip.entry.name, chip.entry.branch && `on ${chip.entry.branch}`]
-            .filter(Boolean)
-            .join(" · "),
+          <span>
+            <span aria-hidden>
+              {entry.name}
+              {entry.branch && " · "}
+            </span>
+            {entry.branch && `on ${entry.branch}`}
+          </span>,
         )}
       </div>
     )
@@ -123,10 +125,13 @@ function chipTooltip(chip: RowChip) {
   if (chip.kind === "worktree") {
     const { worktree } = chip
     const facts = worktreeTooltipFacts(worktree)
+    const folder = worktreeName(worktree.path)
+    const branch = worktreeBranch(worktree)
     return (
       <div className="flex flex-col gap-1">
         <div className="font-medium break-words">
-          {worktreeTooltip(worktree)}
+          <span aria-hidden={folder === chipLabel(chip)}>{folder}</span>
+          {branch && <span aria-hidden>{` · ${branch}`}</span>}
         </div>
         {facts.length > 0 &&
           tooltipFact(<AppWindow />, <span>{facts.join(" · ")}</span>)}
@@ -137,7 +142,9 @@ function chipTooltip(chip: RowChip) {
   const sync = syncDescription(ref)
   return (
     <div className="flex flex-col gap-1">
-      <div className="font-medium break-words">{ref.label}</div>
+      <div aria-hidden className="font-medium break-words">
+        {ref.label}
+      </div>
       {sync &&
         tooltipFact(
           ref.sync?.upstream && !ref.sync.isGone ? <Cloud /> : <CloudOff />,
@@ -148,6 +155,7 @@ function chipTooltip(chip: RowChip) {
           pullRequestIcon(pullRequest.state),
           <>
             <span className="text-popover-foreground">
+              <span className="sr-only">Pull request </span>
               {pullRequestStatus(pullRequest, ref)}
             </span>
             <span className="line-clamp-2">{pullRequest.title}</span>
@@ -155,7 +163,7 @@ function chipTooltip(chip: RowChip) {
           pullRequest.url,
         ),
       )}
-      {ref.worktrees.map(worktreeFact)}
+      {ref.worktrees.map((worktree) => worktreeFact(worktree, ref))}
     </div>
   )
 }
@@ -219,7 +227,7 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
           onContextMenu={(event) => event.stopPropagation()}
         >
           <TooltipTrigger asChild>
-            <button
+            <ChipButton
               aria-label={chipAriaLabel(chip)}
               aria-pressed={ref === null ? undefined : selected}
               className={cn(
@@ -235,10 +243,11 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
                   activate()
                 }
               }}
+              status={chipStatus(chip)}
               type="button"
             >
               {chipBody(chip)}
-            </button>
+            </ChipButton>
           </TooltipTrigger>
         </ContextMenuTrigger>
         <TooltipContent>{chipTooltip(chip)}</TooltipContent>
