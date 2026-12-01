@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { CommitBatch } from "../commit-graph"
+import type { ConflictPrediction } from "../commit-operations"
 import type { PickerCandidate } from "../ref-picker-search"
 
 const mode = process.argv[2]
@@ -15,7 +16,9 @@ const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
 const testingStash = mode === "stash"
 const movingSelection = mode === "moving-selection"
-const testingMenus = mode === "menus" || movingSelection
+const testingPredictionQueue = mode === "picker-prediction-queue"
+const testingMenus =
+  mode === "menus" || movingSelection || testingPredictionQueue
 const filtered = mode === "filtered" || linked || rename
 const testingRefresh = mode === "refresh" || filtered || testingMenus
 const browser = mode === "browser"
@@ -84,6 +87,7 @@ const idle = {
 }
 const actions: string[] = []
 const predictionRequests: { command: string; args: unknown }[] = []
+const pendingPredictions = new Map<string, () => void>()
 const tracked = {
   branch: "feature",
   upstream: "origin/feature",
@@ -266,8 +270,21 @@ const mockCommands = {
       case "predict_revert_conflicts": {
         const step = { commit: "commit-1", subject: "Subject 1" }
         const { onto, tip } = args as { onto: string; tip: string }
+        if (testingPredictionQueue) {
+          const pending = Promise.withResolvers<ConflictPrediction>()
+          pendingPredictions.set(onto, () =>
+            pending.resolve(
+              onto === "shipped-tip" ?
+                { ...step, outcome: "empty" }
+              : { outcome: "clean" },
+            ),
+          )
+          return pending.promise
+        }
         if (movingSelection && tip === "commit-9") return { outcome: "clean" }
         switch (onto) {
+          case "moving-tip":
+            return { outcome: "clean" }
           case "shipped-tip":
             return { ...step, outcome: "empty" }
           case "tangled-tip":
@@ -639,6 +656,41 @@ async function testMenus(
   )
   await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
   await expand(0, "Revert on")
+  if (testingPredictionQueue) {
+    await waitUntil(() => Boolean(branch("moving")))
+    assert.equal(items(1).length, 4)
+    assert.deepEqual(
+      [...pendingPredictions.keys()],
+      ["release-tip", "shipped-tip"],
+    )
+    assert.ok(items(1).every((item) => !item.hasAttribute("data-disabled")))
+
+    await act(async () => menu(1).dispatchEvent(key("m")))
+    assert.equal(items(1).length, 1)
+    assert.ok(branch("moving"))
+    await act(async () => pendingPredictions.get("release-tip")!())
+    assert.deepEqual(
+      [...pendingPredictions.keys()],
+      ["release-tip", "shipped-tip", "moving-tip"],
+    )
+
+    await act(async () => menu(1).dispatchEvent(key("Backspace")))
+    assert.ok(branch("tangled"))
+    await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+    await waitUntil(() => !menu(1))
+    await act(async () => pendingPredictions.get("moving-tip")!())
+    assert.equal(predictionRequests.length, 3)
+
+    await expand(0, "Revert on")
+    await waitUntil(() => pendingPredictions.has("tangled-tip"))
+    assert.equal(predictionRequests.length, 4)
+    await act(async () => {
+      pendingPredictions.get("shipped-tip")!()
+      pendingPredictions.get("tangled-tip")!()
+    })
+    assert.ok(branch("shipped")?.hasAttribute("data-disabled"))
+    return
+  }
   await waitUntil(
     () => branch("tangled")?.hasAttribute("data-disabled") ?? false,
   )

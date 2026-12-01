@@ -4,6 +4,7 @@ import { Search } from "lucide-react"
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -39,18 +40,16 @@ export function RefPicker({
   candidates: PickerCandidate[]
   components: RefMenuComponents
   loading: boolean
-  onShow?: (keys: string[]) => void
+  onShow?: (keys: string) => void
 }) {
   const [query, setQuery] = useState("")
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const { hits, more } = rankCandidates(candidates, query)
   const shownKeys = hits.map((hit) => hit.key).join("\n")
-  const show = useEffectEvent((keys: string[]) => onShow?.(keys))
-
-  useEffect(() => {
-    show(shownKeys.split("\n"))
-  }, [shownKeys])
+  useLayoutEffect(() => {
+    onShow?.(shownKeys)
+  }, [onShow, shownKeys])
 
   useEffect(() => {
     // The menu focuses a submenu as it opens, after its children mount, so the field takes the focus a frame later.
@@ -213,6 +212,17 @@ export function ComparePicker({
   )
 }
 
+const queuedPredictions = new Set<() => void>()
+const runningPredictions = new Map<string, Promise<ConflictPrediction>>()
+
+function runPickerPredictions() {
+  for (const start of queuedPredictions) {
+    if (runningPredictions.size >= 2) break
+    queuedPredictions.delete(start)
+    start()
+  }
+}
+
 export function BranchPicker({
   components,
   menus,
@@ -229,7 +239,7 @@ export function BranchPicker({
   const [predictions, setPredictions] = useState(
     () => new Map<string, ConflictPrediction>(),
   )
-  const [shown, setShown] = useState<string[]>([])
+  const [shownKeys, setShownKeys] = useState("")
   const predictable = new Map<
     string,
     { prediction: PredictionRequest; key: string }
@@ -292,21 +302,44 @@ export function BranchPicker({
         pinned: pin === -1 ? undefined : pin,
       }
     })
-  const wanted = shown.flatMap((key) => predictable.get(key) ?? [])
+  const wanted = shownKeys
+    .split("\n")
+    .flatMap((key) => predictable.get(key) ?? [])
   const requestPredictions = useEffectEvent(() => {
-    for (const entry of wanted) {
-      if (predictions.has(entry.key)) continue
-      predictConflicts(menus.repoPath, entry.prediction)
-        .then((result) =>
-          setPredictions((current) => new Map(current).set(entry.key, result)),
-        )
-        .catch(() => undefined)
+    const starts: (() => void)[] = []
+    for (const { key, prediction } of wanted) {
+      if (predictions.has(key)) continue
+      const start = () => {
+        let running = runningPredictions.get(key)
+        if (!running) {
+          running = predictConflicts(menus.repoPath, prediction).finally(() => {
+            runningPredictions.delete(key)
+            runPickerPredictions()
+          })
+          runningPredictions.set(key, running)
+        }
+        void running
+          .then((result) =>
+            setPredictions((current) => new Map(current).set(key, result)),
+          )
+          .catch(() => undefined)
+      }
+      if (runningPredictions.has(key)) {
+        start()
+      } else {
+        starts.push(start)
+        queuedPredictions.add(start)
+      }
+    }
+    runPickerPredictions()
+    return () => {
+      for (const start of starts) queuedPredictions.delete(start)
     }
   })
   const wantedKeys = wanted.map((entry) => entry.key).join("\n")
 
-  useEffect(() => {
-    requestPredictions()
+  useLayoutEffect(() => {
+    return requestPredictions()
   }, [wantedKeys])
 
   return (
@@ -314,7 +347,7 @@ export function BranchPicker({
       candidates={candidates}
       components={components}
       loading={references.isPending}
-      onShow={setShown}
+      onShow={setShownKeys}
     />
   )
 }
