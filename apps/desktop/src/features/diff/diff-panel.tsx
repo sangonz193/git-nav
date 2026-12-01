@@ -973,11 +973,8 @@ export function DiffPanel({
   )
   const diffScroll = (
     <VirtualizerContext.Provider value={virtualizer}>
-      <div
-        className="diff-view-container [container-type:size]"
-        ref={setScroller}
-      >
-        <div className="diff-file-stack [&>.diff-file-slot:last-child]:min-h-[50cqh]">
+      <div className="diff-view-container" ref={setScroller}>
+        <div className="diff-file-stack [&>.diff-file-slot:last-child]:min-h-[calc(var(--diff-view-height)/2)]">
           {error && <p className="diff-empty text-destructive">{error}</p>}
           {!comparison && !error && (
             <p className="diff-empty">Loading comparison…</p>
