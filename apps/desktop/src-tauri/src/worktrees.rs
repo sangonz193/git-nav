@@ -230,7 +230,7 @@ fn branch_operability(repo_path: &str, branch: &str) -> Result<BranchOperability
 }
 
 #[git_nav_macros::http_command]
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn branch_operation_state(repo_path: String, branch: String) -> Result<BranchOperability, String> {
     branch_operability(&repo_path, &branch)
 }

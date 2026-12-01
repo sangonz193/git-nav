@@ -38,7 +38,7 @@ fn picker_commits(repo_path: &str) -> Result<Vec<Vec<serde_json::Value>>, String
 }
 
 #[git_nav_macros::http_command]
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn reference_picker_commits(repo_path: String) -> Result<Vec<Vec<serde_json::Value>>, String> {
     picker_commits(&repo_path)
 }
