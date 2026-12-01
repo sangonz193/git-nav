@@ -71,6 +71,11 @@ pub(crate) fn git_output_allow_empty(path: &str, arguments: &[&str]) -> Result<S
     String::from_utf8(git_output_bytes_allow_empty(path, arguments)?).map_err(|error| error.to_string())
 }
 
+pub(crate) fn git_display_text(path: &str, arguments: &[&str]) -> Result<String, String> {
+    Ok(String::from_utf8(git_output_bytes_allow_empty(path, arguments)?)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
 pub(crate) fn git_output_bytes_allow_empty(path: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let output = external_command("git")
         .arg("-C")
@@ -272,38 +277,53 @@ pub(crate) fn git_version(path: &str) -> Option<(u32, u32)> {
     git_output(path, &["--version"]).as_deref().and_then(parse_git_version)
 }
 
-fn parse_ref_shas(output: &str) -> HashMap<String, String> {
+pub(crate) fn git_ref_lines(output: &[u8]) -> impl Iterator<Item = &str> {
     output
-        .lines()
-        .filter_map(|line| line.split_once('\0'))
-        .map(|(reference, sha)| (reference.to_string(), sha.to_string()))
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| std::str::from_utf8(line).ok())
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .filter(|line| !line.is_empty())
+}
+
+pub(crate) type RefSnapshot = HashMap<Vec<u8>, String>;
+
+fn parse_ref_shas(output: &[u8]) -> RefSnapshot {
+    output
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| {
+            let mut fields = line.splitn(2, |&byte| byte == 0);
+            let reference = fields.next()?;
+            let sha = std::str::from_utf8(fields.next()?).ok()?;
+            Some((reference.to_vec(), sha.strip_suffix('\r').unwrap_or(sha).to_string()))
+        })
         .collect()
 }
 
-pub(crate) fn ref_shas(repo_path: &str) -> Result<HashMap<String, String>, String> {
-    git_output_allow_empty(
+pub(crate) fn ref_shas(repo_path: &str) -> Result<RefSnapshot, String> {
+    git_output_bytes_allow_empty(
         repo_path,
         &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/tags", "refs/remotes"],
     )
     .map(|output| parse_ref_shas(&output))
 }
 
-pub(crate) fn changed_refs(before: &HashMap<String, String>, after: &HashMap<String, String>) -> Vec<RefUpdate> {
-    let mut updates: Vec<_> = before
-        .keys()
-        .chain(after.keys())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .filter_map(|reference| {
-            let was = before.get(reference).cloned().unwrap_or_default();
-            let now = after.get(reference).cloned().unwrap_or_default();
-            (was != now).then(|| RefUpdate {
-                reference: reference.clone(),
-                before: was,
-                after: now,
-            })
-        })
-        .collect();
+pub(crate) fn changed_refs(before: &RefSnapshot, after: &RefSnapshot) -> Vec<RefUpdate> {
+    let mut updates = Vec::new();
+    for name in before.keys().chain(after.keys()).collect::<HashSet<_>>() {
+        let was = before.get(name);
+        let now = after.get(name);
+        if was == now {
+            continue;
+        }
+        let Ok(reference) = std::str::from_utf8(name) else {
+            return Vec::new();
+        };
+        updates.push(RefUpdate {
+            reference: reference.to_string(),
+            before: was.cloned().unwrap_or_default(),
+            after: now.cloned().unwrap_or_default(),
+        });
+    }
     updates.sort_by(|left, right| left.reference.cmp(&right.reference));
     updates
 }
@@ -329,7 +349,7 @@ pub(crate) fn undone_operation(output: &Output, files: Vec<String>) -> Operation
     })
 }
 
-pub(crate) fn completed_operation(repo_path: &str, summary: String, before: &HashMap<String, String>) -> Result<OperationResult, String> {
+pub(crate) fn completed_operation(repo_path: &str, summary: String, before: &RefSnapshot) -> Result<OperationResult, String> {
     Ok(OperationResult::Completed(CompletedOperation {
         summary,
         updates: changed_refs(before, &ref_shas(repo_path)?),
@@ -413,8 +433,8 @@ mod tests {
 
     #[test]
     fn reports_the_refs_an_operation_moved_created_and_deleted() {
-        let before = parse_ref_shas("refs/heads/main\0aaa\nrefs/heads/topic\0bbb\nrefs/heads/other\0ccc");
-        let after = parse_ref_shas("refs/heads/main\0aaa\nrefs/heads/topic\0ddd\nrefs/tags/v1\0eee");
+        let before = parse_ref_shas(b"refs/heads/main\0aaa\nrefs/heads/topic\0bbb\nrefs/heads/other\0ccc");
+        let after = parse_ref_shas(b"refs/heads/main\0aaa\nrefs/heads/topic\0ddd\nrefs/tags/v1\0eee");
 
         let updates = changed_refs(&before, &after);
 
@@ -425,6 +445,23 @@ mod tests {
         assert_eq!((updates[1].before.as_str(), updates[1].after.as_str()), ("bbb", "ddd"));
         assert_eq!(updates[2].reference, "refs/tags/v1");
         assert_eq!((updates[2].before.as_str(), updates[2].after.as_str()), ("", "eee"));
+    }
+
+    #[test]
+    fn withholds_all_updates_only_when_an_invalid_ref_changes() {
+        let before = parse_ref_shas(b"refs/heads/main\0aaa\nrefs/heads/raw-\xff\0bbb");
+        let unchanged = parse_ref_shas(b"refs/heads/main\0ddd\nrefs/heads/raw-\xff\0bbb");
+        let moved = parse_ref_shas(b"refs/heads/main\0ddd\nrefs/heads/raw-\xff\0ccc");
+        let renamed = parse_ref_shas(b"refs/heads/main\0ddd\nrefs/heads/raw-\xfe\0bbb");
+        let removed = parse_ref_shas(b"refs/heads/main\0ddd");
+
+        let updates = changed_refs(&before, &unchanged);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].reference, "refs/heads/main");
+        assert!(changed_refs(&before, &moved).is_empty());
+        assert!(changed_refs(&before, &renamed).is_empty());
+        assert!(changed_refs(&before, &removed).is_empty());
+        assert!(changed_refs(&removed, &before).is_empty());
     }
 
     #[cfg(not(target_os = "windows"))]

@@ -1,6 +1,7 @@
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use crate::git::{
-    WORKTREE_REF, git_output_allow_empty, git_output_bytes_allow_empty, ref_label, resolve_commit, worktree_path,
+    WORKTREE_REF, git_display_text, git_output_bytes_allow_empty, git_result_with_stdin, ref_label, resolve_commit, worktree_path,
 };
 use crate::graph::{graph_revisions, parse_commit};
 
@@ -56,13 +57,14 @@ pub(crate) fn reference_picker_commits(repo_path: String) -> Result<Vec<Vec<serd
     picker_commits(&repo_path)
 }
 
-fn parse_references(output: &str) -> Vec<Reference> {
+fn parse_references(output: &[u8]) -> Vec<Reference> {
     output
-        .lines()
+        .split(|&byte| byte == b'\n')
         .filter_map(|line| {
-            let [full_name, object, dereferenced, subject, tagged_subject, date] = line.split('\0').collect::<Vec<_>>()[..] else {
+            let [full_name, object, dereferenced, subject, tagged_subject, date] = line.split(|&byte| byte == 0).collect::<Vec<_>>()[..] else {
                 return None;
             };
+            let full_name = std::str::from_utf8(full_name).ok()?;
             let kind = if full_name.starts_with("refs/heads/") {
                 "branch"
             } else if full_name.starts_with("refs/remotes/") {
@@ -84,18 +86,47 @@ fn parse_references(output: &str) -> Vec<Reference> {
                 kind: kind.to_string(),
                 name: ref_label(full_name).to_string(),
                 revision: full_name.to_string(),
-                sha: sha.to_string(),
-                subject: subject.to_string(),
-                date: date.to_string(),
+                sha: std::str::from_utf8(sha).ok()?.to_string(),
+                subject: String::from_utf8_lossy(subject).into_owned(),
+                date: std::str::from_utf8(date.strip_suffix(b"\r").unwrap_or(date)).ok()?.to_string(),
             })
         })
         .collect()
 }
 
+fn recode_subjects(repo_path: &str, references: &mut [Reference]) {
+    // Legacy extended ASCII can also produce byte sequences that look like valid UTF-8.
+    let shas: HashSet<_> = references.iter()
+        .filter(|reference| !reference.subject.is_ascii())
+        .map(|reference| reference.sha.as_str())
+        .collect();
+    if shas.is_empty() {
+        return;
+    }
+    let input = shas.into_iter().collect::<Vec<_>>().join("\n");
+    let arguments = ["log", "--no-walk", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%s", "-z", "--stdin"];
+    let Ok(output) = git_result_with_stdin(repo_path, &arguments, input.as_bytes()) else {
+        return;
+    };
+    if !output.status.success() {
+        return;
+    }
+    let mut fields = output.stdout.split(|&byte| byte == 0);
+    let mut subjects = HashMap::new();
+    while let (Some(sha), Some(subject)) = (fields.next(), fields.next()) {
+        subjects.insert(sha, String::from_utf8_lossy(subject));
+    }
+    for reference in references {
+        if let Some(subject) = subjects.get(reference.sha.as_bytes()) {
+            reference.subject = subject.to_string();
+        }
+    }
+}
+
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
 pub(crate) fn repository_references(repo_path: String) -> Result<Vec<Reference>, String> {
-    let output = git_output_allow_empty(
+    let output = git_output_bytes_allow_empty(
         &repo_path,
         &[
             "for-each-ref",
@@ -106,7 +137,9 @@ pub(crate) fn repository_references(repo_path: String) -> Result<Vec<Reference>,
             "refs/tags",
         ],
     )?;
-    Ok(parse_references(&output))
+    let mut references = parse_references(&output);
+    recode_subjects(&repo_path, &mut references);
+    Ok(references)
 }
 
 #[git_nav_macros::http_command]
@@ -117,19 +150,19 @@ pub(crate) fn resolve_revision(repo_path: String, revision: String) -> Result<Re
         return Ok(ResolvedRevision { sha: String::new(), subject: String::new() });
     }
     let sha = resolve_commit(&repo_path, &revision)?;
-    let subject = git_output_allow_empty(&repo_path, &["log", "-1", "--format=%s", &sha])?;
+    let subject = git_display_text(&repo_path, &["log", "-1", "--encoding=UTF-8", "--format=%s", &sha])?;
     Ok(ResolvedRevision { sha, subject: subject.trim().to_string() })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::git_result_with_stdin;
+    use crate::git::{git_output_allow_empty, git_result_with_stdin};
     use crate::test_support::{remove_scratch_repository, scratch_repository};
     use std::fs;
 
     #[test]
-    fn picker_keeps_commits_around_invalid_utf8() {
+    fn reads_picker_and_references_with_invalid_utf8() {
         let (path, run) = scratch_repository("picker-invalid-utf8");
         run(&["config", "i18n.commitEncoding", "UTF-8"]);
         run(&["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
@@ -151,9 +184,23 @@ mod tests {
         assert!(output.status.success());
         let hash = std::str::from_utf8(&output.stdout).unwrap().trim();
         run(&["update-ref", "HEAD", hash]);
+        run(&["branch", "malformed", hash]);
         run(&["commit", "--quiet", "--allow-empty", "-m", "newer"]);
 
         let commits = reference_picker_commits(path.clone());
+        let resolved = resolve_revision(path.clone(), "refs/heads/malformed".to_string());
+        for (name, message) in [("legacy", &b"caf\xe9\n"[..]), ("looks-utf8", &b"caf\xc3\xa9\n"[..])] {
+            let output = git_result_with_stdin(
+                &path,
+                &["-c", "i18n.commitEncoding=ISO-8859-1", "commit-tree", tree.trim(), "-F", "-"],
+                message,
+            ).unwrap();
+            assert!(output.status.success());
+            let sha = std::str::from_utf8(&output.stdout).unwrap().trim();
+            run(&["branch", name, sha]);
+        }
+        run(&["tag", "-a", "legacy-tag", "legacy", "-m", "tag annotation"]);
+        let references = repository_references(path.clone());
         remove_scratch_repository(&path);
         let commits = commits.unwrap();
 
@@ -163,17 +210,33 @@ mod tests {
         assert_eq!(commits[1][2], "Invalid \u{fffd}");
         assert_eq!(commits[1][5], "subject \u{fffd}");
         assert_eq!(commits[2][5], "older café");
+
+        let references = references.unwrap();
+        assert_eq!(references.len(), 5);
+        let malformed = references.iter().find(|reference| reference.name == "malformed").unwrap();
+        assert_eq!(malformed.revision, "refs/heads/malformed");
+        assert_eq!(malformed.sha, hash);
+        assert_eq!(malformed.subject, "subject \u{fffd}");
+        let reference = |name| references.iter().find(|reference| reference.name == name).unwrap();
+        assert_eq!(reference("legacy").subject, "café");
+        assert_eq!(reference("legacy-tag").subject, "café");
+        assert_eq!(reference("legacy-tag").sha, reference("legacy").sha);
+        assert_eq!(reference("looks-utf8").subject, "cafÃ©");
+        assert_eq!(reference("main").subject, "newer");
+        let resolved = resolved.unwrap();
+        assert_eq!(resolved.sha, hash);
+        assert_eq!(resolved.subject, "subject \u{fffd}");
     }
 
     #[test]
     fn reads_annotated_tags_through_their_dereference_and_drops_remote_heads() {
-        let references = parse_references(&[
-            "refs/heads/v1\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00",
-            "refs/remotes/origin/HEAD\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00",
-            "refs/remotes/origin/main\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00",
-            "refs/tags/v1\0tag-sha\0commit-sha\0Tag message\0Tagged commit\02026-08-28T12:00:00+00:00",
-        ]
-        .join("\n"));
+        let references = parse_references(
+            b"refs/heads/v1\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00\n\
+              refs/remotes/origin/HEAD\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00\n\
+              refs/heads/bad\xff\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00\n\
+              refs/remotes/origin/main\0branch-sha\0\0Ship it\0\02026-08-29T12:00:00+00:00\r\n\
+              refs/tags/v1\0tag-sha\0commit-sha\0Tag message\0Tagged commit\02026-08-28T12:00:00+00:00"
+        );
 
         let described: Vec<_> = references
             .iter()

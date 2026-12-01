@@ -1,5 +1,5 @@
 use serde::Serialize;
-use crate::git::{OperationResult, git_output_allow_empty, resolve_commit};
+use crate::git::{OperationResult, git_display_text, resolve_commit};
 use crate::worktrees::idle_worktree;
 use crate::operations::run_worktree_operation;
 
@@ -48,9 +48,9 @@ fn parse_stash_entries(output: &str) -> Vec<StashEntry> {
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
 pub(crate) fn stash_list(repo_path: String) -> Result<Vec<StashEntry>, String> {
-    let output = git_output_allow_empty(
+    let output = git_display_text(
         &repo_path,
-        &["stash", "list", "-z", "--format=%gd%x1f%H%x1f%gs%x1f%aI%x1f%P"],
+        &["stash", "list", "-z", "--encoding=UTF-8", "--format=%gd%x1f%H%x1f%gs%x1f%aI%x1f%P"],
     )?;
     Ok(parse_stash_entries(&output))
 }

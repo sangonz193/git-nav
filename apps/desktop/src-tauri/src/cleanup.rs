@@ -4,7 +4,7 @@ use std::{collections::HashMap, collections::HashSet, path::PathBuf, sync::Arc, 
 use crate::process::{parallel_map, PARALLEL_MAP_WORKERS};
 use crate::projects::parse_worktree_records;
 use crate::git::{
-    git_output, git_output_allow_empty, git_result, git_succeeds, patch_id, primary_local_branch,
+    git_output, git_output_allow_empty, git_output_bytes_allow_empty, git_ref_lines, git_result, git_succeeds, patch_id, primary_local_branch,
     primary_revision, ref_label, resolve_commit,
 };
 use crate::pull_requests::{
@@ -573,7 +573,7 @@ fn merged_branch_candidates(
     if repositories.is_empty() {
         return Err("Only GitHub remotes are supported.".to_string());
     }
-    let refs = git_output_allow_empty(repo_path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])?;
+    let refs = git_output_bytes_allow_empty(repo_path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])?;
     let mut statement = connection
         .prepare(
             "
@@ -598,8 +598,7 @@ fn merged_branch_candidates(
         .chain(primary.as_deref().map(primary_local_branch))
         .collect::<HashSet<_>>();
 
-    Ok(refs
-        .split('\n')
+    Ok(git_ref_lines(&refs)
         .filter_map(|line| line.split_once('\0'))
         .map(|(reference, hash)| (ref_label(reference), hash))
         .filter(|(branch, hash)| !protected.contains(branch) && !checked_out.contains(*branch) && merged_heads.contains(*hash))
@@ -615,7 +614,7 @@ fn merged_local_branch_candidates(repo_path: &str, checked_out: &HashSet<String>
         .collect::<HashSet<_>>();
     // Reachability is asked of git once for every branch at a time, since this runs on every repository
     // change rather than only when the cleanup dialog is opened.
-    let refs = git_output_allow_empty(
+    let refs = git_output_bytes_allow_empty(
         repo_path,
         &[
             "for-each-ref",
@@ -626,8 +625,7 @@ fn merged_local_branch_candidates(repo_path: &str, checked_out: &HashSet<String>
         ],
     )?;
 
-    Ok(refs
-        .lines()
+    Ok(git_ref_lines(&refs)
         .map(ref_label)
         .filter(|branch| !protected.contains(branch) && !checked_out.contains(*branch))
         .map(str::to_string)
@@ -642,10 +640,9 @@ fn squash_merged_branch_candidates(repo_path: &str, checked_out: &HashSet<String
     let primary_branch = primary_local_branch(&primary);
     let protected = ["main", "master", primary_branch].into_iter().collect::<HashSet<_>>();
     let squashed = local_squash_merges(repo_path).into_iter().map(|(tip, _)| tip).collect::<HashSet<_>>();
-    let refs = git_output_allow_empty(repo_path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])?;
+    let refs = git_output_bytes_allow_empty(repo_path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])?;
 
-    Ok(refs
-        .split('\n')
+    Ok(git_ref_lines(&refs)
         .filter_map(|line| line.split_once('\0'))
         .map(|(reference, hash)| (ref_label(reference), hash))
         .filter(|(branch, hash)| !protected.contains(branch) && !checked_out.contains(*branch) && squashed.contains(*hash))

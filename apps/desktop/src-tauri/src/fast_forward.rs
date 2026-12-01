@@ -1,7 +1,7 @@
 use crate::process::parallel_map;
 use crate::cleanup::{cleanup_candidates, cleanup_database_path, CleanupOptions};
 use crate::git::{
-    changed_refs, git_error_message, git_output_allow_empty, git_result, primary_revision, ref_label,
+    changed_refs, git_error_message, git_output_bytes_allow_empty, git_ref_lines, git_result, primary_revision, ref_label,
     ref_shas, resolve_commit, RefUpdate,
 };
 use crate::worktrees::{
@@ -103,7 +103,7 @@ pub(crate) fn fast_forward_candidates(
     let primary = primary_revision(repo_path)?;
     let primary_sha = resolve_commit(repo_path, &primary)?;
     let excluded = cleanup_exclusions(repo_path, options, database_path)?;
-    let refs = git_output_allow_empty(
+    let refs = git_output_bytes_allow_empty(
         repo_path,
         &[
             "for-each-ref",
@@ -115,7 +115,7 @@ pub(crate) fn fast_forward_candidates(
     )?;
     let worktrees = worktree_paths_by_branch(repo_path)?;
     let mut candidates = Vec::new();
-    for (reference, sha) in refs.lines().filter_map(|line| line.split_once('\0')) {
+    for (reference, sha) in git_ref_lines(&refs).filter_map(|line| line.split_once('\0')) {
         let Some(branch) = reference.strip_prefix("refs/heads/") else {
             continue;
         };
@@ -514,7 +514,7 @@ mod tests {
             .iter()
             .any(|candidate| candidate.branch == "trailing"));
         assert_eq!(trailing, primary);
-        assert!(!refs.contains_key("refs/heads/heads/trailing"));
+        assert!(!refs.contains_key(b"refs/heads/heads/trailing".as_slice()));
         assert!(result.moved.iter().any(|branch| branch == "trailing"));
     }
 

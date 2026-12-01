@@ -3,7 +3,8 @@ use std::{collections::HashMap, fs, path::Path, path::PathBuf};
 use crate::process::parallel_map;
 use crate::projects::parse_worktree_records;
 use crate::git::{
-    current_branch, git_output, git_output_allow_empty, primary_revision, resolve_commit, worktree_path,
+    current_branch, git_output, git_output_allow_empty, git_output_bytes_allow_empty, git_ref_lines,
+    primary_revision, resolve_commit, worktree_path,
 };
 
 #[derive(Clone, Copy, Serialize)]
@@ -48,9 +49,8 @@ pub(crate) struct WorktreeStatus {
     pending_operation: Option<PendingOperation>,
 }
 
-fn parse_branch_sync(output: &str) -> Vec<BranchSync> {
-    output
-        .lines()
+fn parse_branch_sync(output: &[u8]) -> Vec<BranchSync> {
+    git_ref_lines(output)
         .filter_map(|line| {
             let mut fields = line.split('\0');
             let branch = fields.next()?;
@@ -80,7 +80,7 @@ fn parse_branch_sync(output: &str) -> Vec<BranchSync> {
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
 pub(crate) fn branch_sync(repo_path: String) -> Result<Vec<BranchSync>, String> {
-    let output = git_output_allow_empty(
+    let output = git_output_bytes_allow_empty(
         &repo_path,
         &[
             "for-each-ref",
@@ -363,12 +363,13 @@ mod tests {
 
     #[test]
     fn reads_the_upstream_state_of_each_branch() {
-        let branches = parse_branch_sync(concat!(
-            "ahead\0refs/remotes/origin/ahead\0origin/ahead\0ahead 1, behind 2\n",
-            "gone\0refs/remotes/origin/gone\0origin/gone\0gone\n",
-            "synced\0refs/remotes/origin/synced\0origin/synced\0\n",
-            "local\0\0\0",
-        ));
+        let branches = parse_branch_sync(
+            b"ahead\0refs/remotes/origin/ahead\0origin/ahead\0ahead 1, behind 2\n\
+              invalid-\xff\0\0\0\n\
+              gone\0refs/remotes/origin/gone\0origin/gone\0gone\n\
+              synced\0refs/remotes/origin/synced\0origin/synced\0\n\
+              local\0\0\0",
+        );
 
         assert_eq!(branches.len(), 4);
         assert_eq!(branches[0].upstream.as_deref(), Some("origin/ahead"));

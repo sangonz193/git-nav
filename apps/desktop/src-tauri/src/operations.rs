@@ -656,8 +656,8 @@ mod tests {
         let OperationResult::Completed(completed) = result.unwrap() else {
             panic!("deleting an orphaned remote-tracking ref should complete");
         };
-        assert!(!refs.contains_key(reference));
-        assert_eq!(refs.get("refs/heads/pr/110"), Some(&before));
+        assert!(!refs.contains_key(reference.as_bytes()));
+        assert_eq!(refs.get(b"refs/heads/pr/110".as_slice()), Some(&before));
         assert_eq!(completed.updates.len(), 1);
         assert_eq!(completed.updates[0].reference, reference);
         assert_eq!(completed.updates[0].before, before);
@@ -1051,8 +1051,8 @@ mod tests {
         remove_scratch_repository(&remote);
 
         assert!(matches!(result, OperationResult::Completed(result) if result.summary == "Pushed v1 to origin."));
-        assert_eq!(remote_refs.get(source), Some(&tip));
-        assert!(!remote_refs.contains_key("refs/tags/v1"));
+        assert_eq!(remote_refs.get(source.as_bytes()), Some(&tip));
+        assert!(!remote_refs.contains_key(b"refs/tags/v1".as_slice()));
         assert_eq!(upstream.as_deref(), Some("refs/remotes/origin/v1"));
     }
 
@@ -1076,8 +1076,8 @@ mod tests {
         remove_scratch_repository(&remote);
 
         assert!(matches!(result, OperationResult::Completed(result) if result.summary == "Deleted v1 from origin."));
-        assert!(!remote_refs.contains_key(branch));
-        assert_eq!(remote_refs.get(tag), Some(&tag_tip));
+        assert!(!remote_refs.contains_key(branch.as_bytes()));
+        assert_eq!(remote_refs.get(tag.as_bytes()), Some(&tag_tip));
     }
 
     #[test]
