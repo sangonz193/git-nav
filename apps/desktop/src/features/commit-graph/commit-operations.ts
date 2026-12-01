@@ -1090,9 +1090,9 @@ const cherryPick: BranchOperation = {
   group: "integrate",
   picksBranch: true,
   applicable: ({ target }) => isCommits(target) && Boolean(target.base),
-  label: () => "Copy onto",
+  label: () => "Cherry-pick onto",
   title: (request) =>
-    `Copy ${commitCount((request.target as CommitSelection).commits)} onto ${intoBranch(request)}`,
+    `Cherry-pick ${commitCount((request.target as CommitSelection).commits)} onto ${intoBranch(request)}`,
   description: (request) =>
     `This replays the selected ${commitCount((request.target as CommitSelection).commits)} as new commits on ${intoBranch(request)}.`,
   blocks: (request, state) => [
@@ -1119,10 +1119,10 @@ const cherryPick: BranchOperation = {
   warnings: (request, state) =>
     predictionWarnings(
       state,
-      "Copying",
-      `The copy is undone when that happens, so nothing lands on ${intoBranch(request)}.`,
+      "Cherry-picking",
+      `The cherry-pick is undone when that happens, so nothing lands on ${intoBranch(request)}.`,
     ),
-  action: () => "Copy commits",
+  action: () => "Cherry-pick",
   plan: (request) => {
     const selection = request.target as CommitSelection
     return {
