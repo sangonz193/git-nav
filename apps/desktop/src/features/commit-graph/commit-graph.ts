@@ -970,7 +970,7 @@ export function chipDescription(chip: RowChip) {
     return null
   }
   if (chip.kind === "worktree") {
-    return worktreeDescription(chip.worktree).split("\n").join(". ")
+    return worktreeChipStatus(chip.worktree) ?? "Checked-out worktree"
   }
   const { ref } = chip
   const facts = [
@@ -978,13 +978,77 @@ export function chipDescription(chip: RowChip) {
     ...ref.worktrees.flatMap((worktree) =>
       worktreeDescription(worktree).split("\n"),
     ),
-    ...ref.pullRequests.map((pullRequest) =>
-      pullRequestStatus(pullRequest, ref),
+    ...ref.pullRequests.map(
+      (pullRequest) => `Pull request ${pullRequestStatus(pullRequest, ref)}`,
     ),
     // A branch level with its upstream draws no sync marker, so it is not described either.
     refSyncLabel(ref) && syncDescription(ref),
   ].filter(Boolean)
   return facts.length > 0 ? facts.join(". ") : null
+}
+
+function worktreeChipStatus(worktree: RowWorktree) {
+  const facts =
+    worktree.name === worktreeDisplayName(worktree) ?
+      worktreeTooltipFacts(worktree)
+    : worktreeDescription(worktree).split("\n")
+  return facts.join(". ") || null
+}
+
+export function otherWorktree(ref: DisplayRef) {
+  return ref.worktrees.find((worktree) => !worktree.isCurrent)
+}
+
+export function chipAriaLabel(chip: RowChip) {
+  if (chip.kind === "stash") {
+    const { message, name } = chip.entry
+    return `Show the changes in ${message ? `${message}, ${name}` : name}`
+  }
+  if (chip.kind === "worktree") {
+    return worktreeChanges(chip.worktree) > 0 ?
+        `Show uncommitted changes in ${chipLabel(chip)}`
+      : `The ${chipLabel(chip)} worktree`
+  }
+  const label = chipLabel(chip)
+  const elsewhere = otherWorktree(chip.ref)
+  if (!elsewhere) {
+    return chip.ref.checkedOut ? `${label}, checked out` : label
+  }
+  const place = `in the ${elsewhere.name} worktree`
+  return `${label}, checked out ${chip.ref.checkedOut ? `here and ${place}` : place}`
+}
+
+// Says all a chip's tooltip says, so it is heard without focus too, except what the chip's name already says.
+export function chipStatus(chip: RowChip) {
+  if (chip.kind === "stash") {
+    return chip.entry.branch ? `On ${chip.entry.branch}` : null
+  }
+  if (chip.kind === "worktree") {
+    return worktreeChipStatus(chip.worktree)
+  }
+  const { ref } = chip
+  const named = otherWorktree(ref)
+  return (
+    [
+      ...ref.worktrees.flatMap((worktree) => {
+        const [place, ...details] = worktreeDescription(worktree).split("\n")
+        return [
+          worktree !== named && place,
+          // Read in a row, one worktree's pending operation and changes would run into the next one's.
+          ...(ref.worktrees.length > 1 && details.length > 0 ?
+            [`${worktree.name}: ${details.join(", ")}`]
+          : details),
+        ]
+      }),
+      ...ref.pullRequests.map(
+        (pullRequest) =>
+          `Pull request ${pullRequestStatus(pullRequest, ref)}: ${pullRequest.title}`,
+      ),
+      syncDescription(ref),
+    ]
+      .filter(Boolean)
+      .join(". ") || null
+  )
 }
 
 function branchPullRequests(

@@ -59,13 +59,21 @@ onlineManager.setOnline(mode !== "offline" && !undoingOffline)
 const repoPath = "/code/app"
 const worktree = { branch: "feature", head: "abc123", path: "/code/feature" }
 const mainWorktree = { branch: "main", head: "def456", path: repoPath }
+const graphPath = "/app"
 // The wide branch fills the ref budget on its own, which folds the dirty worktree's branch into the overflow.
 const wideWorktree = {
   branch: "feature/a-branch-name-long-enough-to-fill-the-row-alone",
   head: "commit-5",
   name: "wide",
-  path: "/code/wide",
+  path: graphPath,
 }
+// git worktree add --force checks out a branch that is already checked out elsewhere.
+const copyWorktree = { ...wideWorktree, name: "copy", path: "/code/copy" }
+// Their branches have no ref on the commits they sit on, so each gets a worktree chip.
+const strayWorktrees = [
+  { branch: "stray", head: "commit-7", name: "out", path: "/code/out" },
+  { branch: "loose", head: "commit-8", name: "loose", path: "/code/loose" },
+]
 const foldedWorktree = {
   branch: "folded",
   head: "commit-5",
@@ -96,7 +104,20 @@ const tracked = {
   behind: 0,
 }
 const gone = (branch: string) => ({ ...tracked, branch, isGone: true })
-let branchStatus: Promise<unknown[]> | unknown[] = [tracked, gone("old")]
+let branchStatus: Promise<unknown[]> | unknown[] = [
+  tracked,
+  gone("old"),
+  ...(testingMenus ?
+    [
+      {
+        ...tracked,
+        branch: wideWorktree.branch,
+        upstream: `origin/${wideWorktree.branch}`,
+        ahead: 2,
+      },
+    ]
+  : []),
+]
 const pullRequest = {
   branch: "feature",
   remote: "origin",
@@ -108,7 +129,9 @@ const pullRequest = {
   url: "https://github.com/org/app/pull/1",
 }
 let pullRequests: Promise<unknown[]> | unknown[] =
-  linked ? [{ ...pullRequest, branch: "other" }] : []
+  linked ? [{ ...pullRequest, branch: "other" }]
+  : testingMenus ? [{ ...pullRequest, branch: wideWorktree.branch }]
+  : []
 let changedFiles = 0
 const branchTips = new Map(
   ["release", "shipped", "tangled", "moving"].map((name) => [
@@ -139,6 +162,7 @@ let stashes =
         sha: "unnamed",
       },
     ]
+  : testingMenus ? [{ ...stash, base: "commit-3", branch: "feature" }]
   : []
 
 const streams: { id: number; reject: (error: string) => void }[] = []
@@ -166,6 +190,8 @@ const mockCommands = {
                 { ...worktree, head: "commit-10", name: "feature" },
                 wideWorktree,
                 foldedWorktree,
+                copyWorktree,
+                ...strayWorktrees,
               ]
             : choosingWorktree ? [mainWorktree, worktree]
             : testingRefresh || testingStash || browser ? []
@@ -182,6 +208,13 @@ const mockCommands = {
               changedFiles: 2,
               untrackedFiles: 1,
               pendingOperation: null,
+            },
+            {
+              ...copyWorktree,
+              isDetached: false,
+              changedFiles: 1,
+              untrackedFiles: 0,
+              pendingOperation: "rebase",
             },
           ]
         return testingRefresh || testingStash || browser ? [] : status.promise
@@ -439,9 +472,10 @@ async function testBadges() {
 
 function refs(n: number) {
   if (testingMenus && n === 5)
-    return [wideWorktree, foldedWorktree].map(
-      ({ branch }) => `refs/heads/${branch}`,
-    )
+    return [
+      `HEAD -> refs/heads/${wideWorktree.branch}`,
+      `refs/heads/${foldedWorktree.branch}`,
+    ]
   if (movingSelection)
     return n === (streams.length === 1 ? 10 : 9) ? ["refs/heads/feature"] : []
   if (testingMenus) return n === 10 ? ["refs/heads/feature"] : []
@@ -567,6 +601,80 @@ async function testOverflowMenu(row: TestElement) {
   await act(async () =>
     entry()!.closest('[role="menu"]')!.dispatchEvent(key("Escape")),
   )
+  assert.ok(!window.document.querySelector('[role="menu"]'))
+  await waitUntil(() => window.document.activeElement === more)
+}
+
+function spoken(node: TestElement["childNodes"][number]) {
+  if (!(node instanceof window.Element)) return node.textContent ?? ""
+  if (node.getAttribute("aria-hidden") === "true") return ""
+  return [...node.childNodes].map<string>(spoken).join(" ")
+}
+
+function heard(element: TestElement) {
+  const description = window.document.getElementById(
+    element.getAttribute("aria-describedby") ?? "",
+  )
+  return [
+    element.getAttribute("aria-label"),
+    description && spoken(description).replace(/\s+/g, " ").trim(),
+  ]
+}
+
+async function testChipTypeahead(row: TestElement) {
+  const key = (value: string) =>
+    new window.KeyboardEvent("keydown", { bubbles: true, key: value })
+  const name = `${wideWorktree.branch}, checked out here and in the ${copyWorktree.name} worktree`
+  const chip = row.querySelector<TestElement>(`button[aria-label="${name}"]`)!
+  await waitUntil(() => Boolean(chip.querySelector(".commit-ref-pull-request")))
+  const status = [
+    `${wideWorktree.name} is the worktree shown here`,
+    `${copyWorktree.name}: Currently rebasing, 1 changed`,
+    `Pull request #1 Open: ${pullRequest.title}`,
+    `origin/${wideWorktree.branch}: 2 ahead`,
+  ].join(". ")
+  assert.deepEqual(heard(chip), [name, status], "status before focus")
+  await act(async () => chip.focus())
+  assert.ok(window.document.querySelector('[role="tooltip"]'))
+  const tooltip = [
+    `origin/${wideWorktree.branch}: 2 ahead`,
+    "Pull request #1 Open",
+    pullRequest.title,
+    `${wideWorktree.name} is the worktree shown here`,
+    `${copyWorktree.name}: Currently rebasing · 1 changed`,
+  ].join(" ")
+  assert.deepEqual(heard(chip), [name, tooltip], "tooltip alone on focus")
+  await act(async () => chip.dispatchEvent(key("Escape")))
+  assert.ok(!window.document.querySelector('[role="tooltip"]'))
+  assert.equal(window.document.activeElement, chip)
+  assert.deepEqual(heard(chip), [name, status], "status after Escape")
+  await act(async () => chip.blur())
+  for (const [label, tooltip] of [
+    [`Show the changes in ${stash.message}, ${stash.name}`, "on feature"],
+    ["The stray worktree", "out"],
+    ["The loose worktree", ""],
+  ]) {
+    const other = window.document.querySelector<TestElement>(
+      `button[aria-label="${label}"]`,
+    )!
+    await act(async () => other.focus())
+    assert.equal(heard(other)[1], tooltip, label)
+    await act(async () => other.blur())
+  }
+  await act(async () =>
+    row.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
+  )
+  const menu = window.document.querySelector<TestElement>('[role="menu"]')!
+  for (const character of "fo") {
+    await act(async () =>
+      window.document.activeElement!.dispatchEvent(key(character)),
+    )
+  }
+  await waitUntil(
+    () =>
+      window.document.activeElement?.getAttribute("aria-label") === "folded",
+  )
+  await act(async () => menu.dispatchEvent(key("Escape")))
   assert.ok(!window.document.querySelector('[role="menu"]'))
 }
 
@@ -738,7 +846,7 @@ async function testRefresh() {
     containerApi: {},
     params: {
       name: "app",
-      path: "/app",
+      path: graphPath,
       userPreferences: { collapseUnmarked: filtered },
     },
   } as unknown as IDockviewPanelProps<GraphPanelParams>
@@ -834,6 +942,7 @@ async function testRefresh() {
       return
     }
     await testOverflowMenu(row(5)!)
+    await testChipTypeahead(row(5)!)
     const branchChip =
       row(10)!.querySelector<TestElement>(".commit-ref-branch")!
     return testMenus(branchChip, [row(0)!, row(1)!, row(2)!], refresh)

@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test"
 import {
   ancestryPath,
   branchesContaining,
+  chipAriaLabel,
   chipDescription,
   chipKey,
   chipLabel,
+  chipStatus,
   chipWidth,
   commitSelection,
   defaultBranchHistory,
@@ -1647,7 +1649,7 @@ describe("chipDescription", () => {
       ],
     })
     expect(chipDescription({ kind: "branch", ref })).toBe(
-      "Currently checked out. app is the worktree shown here. Currently rebasing. 1 changed. #7 Draft. origin/feature: 2 ahead",
+      "Currently checked out. app is the worktree shown here. Currently rebasing. 1 changed. Pull request #7 Draft. origin/feature: 2 ahead",
     )
   })
 
@@ -1687,13 +1689,152 @@ describe("chipDescription", () => {
     ).toBe(null)
   })
 
-  test("describes a worktree that holds no branch", () => {
+  test("describes a worktree by what its name leaves out", () => {
+    const description = (overrides: Partial<RowWorktree>) =>
+      chipDescription({ kind: "worktree", worktree: worktree(overrides) })
+    expect(description({ changedFiles: 2 })).toBe("Not on a branch. 2 changed")
+    const checkout = { branch: "stray", name: "checkout" }
+    expect(description(checkout)).toBe("Checked out at checkout")
+    expect(description({ ...checkout, isCurrent: true })).toBe(
+      "checkout is the worktree shown here",
+    )
+    expect(description({ branch: "wt" })).toBe("Checked-out worktree")
+    expect(description({ branch: "wt", isCurrent: true })).toBe("Shown here")
+  })
+})
+
+const stashEntry = {
+  base: null,
+  branch: "feature",
+  date: "2026-01-01",
+  message: "Saved",
+  name: "stash@{0}",
+  sha: "s",
+}
+
+describe("chipStatus", () => {
+  const pullRequest = {
+    branch: "feature",
+    remote: "origin",
+    host: "github.com",
+    repository: "org/app",
+    number: 7,
+    state: "open" as const,
+    title: "Feature",
+    url: "https://github.com/org/app/pull/7",
+  }
+  const sync = (branch: string, ahead: number) => ({
+    branch,
+    upstream: `origin/${branch}`,
+    ahead,
+    behind: 0,
+    isGone: false,
+  })
+
+  test("spells out a branch's badges but the worktree its name mentions", () => {
+    const [feature, other] = displayRefs(
+      ["HEAD -> refs/heads/feature", "refs/heads/other"],
+      {
+        branchSync: new Map([
+          ["feature", sync("feature", 2)],
+          ["other", sync("other", 0)],
+        ]),
+        pullRequests: indexPullRequests([pullRequest]),
+        worktrees: [
+          worktree({
+            branch: "feature",
+            isCurrent: true,
+            name: "app",
+            untrackedFiles: 1,
+          }),
+          worktree({
+            branch: "feature",
+            changedFiles: 1,
+            name: "side",
+            pendingOperation: "rebase",
+          }),
+          worktree({ branch: "feature", name: "copy" }),
+          worktree({ branch: "other", changedFiles: 1, name: "elsewhere" }),
+        ],
+      },
+    )
+    expect(chipStatus({ kind: "branch", ref: feature })).toBe(
+      "app is the worktree shown here. app: 1 untracked. side: Currently rebasing, 1 changed. Checked out at copy. Pull request #7 Open: Feature. origin/feature: 2 ahead",
+    )
+    expect(chipStatus({ kind: "branch", ref: other })).toBe(
+      "1 changed. In sync with origin/other",
+    )
+  })
+
+  test("describes what the name of any other chip leaves out", () => {
+    const [remote, tag] = displayRefs(
+      ["refs/remotes/origin/feature", "tag: refs/tags/v1"],
+      { pullRequests: indexPullRequests([pullRequest]) },
+    )
+    expect(chipStatus({ kind: "remote", ref: remote })).toBe(
+      "Pull request #7 Open: Feature",
+    )
+    expect(chipStatus({ kind: "tag", ref: tag })).toBe(null)
+    const status = (overrides: Partial<RowWorktree>) =>
+      chipStatus({ kind: "worktree", worktree: worktree(overrides) })
+    expect(status({ changedFiles: 2, pendingOperation: "merge" })).toBe(
+      "Not on a branch. Currently merging. 2 changed",
+    )
     expect(
-      chipDescription({
+      status({ branch: "stray", isCurrent: true, untrackedFiles: 1 }),
+    ).toBe("wt is the worktree shown here. 1 untracked")
+    expect(status({ branch: "wt" })).toBe(null)
+    const stash = (entry: Partial<StashEntry>) =>
+      chipStatus({
+        kind: "stash",
+        entry: { ...stashEntry, ...entry },
+        occurrence: 0,
+      })
+    expect(stash({ message: "" })).toBe("On feature")
+    expect(stash({ branch: null })).toBe(null)
+  })
+})
+
+describe("chipAriaLabel", () => {
+  test("names a chip by what it shows and where its branch is checked out", () => {
+    const refs = displayRefs(
+      [
+        "HEAD -> refs/heads/main",
+        "HEAD -> refs/heads/feature",
+        "refs/heads/other",
+        "refs/heads/free",
+      ],
+      {
+        worktrees: [
+          worktree({ branch: "feature", isCurrent: true }),
+          worktree({ branch: "feature", name: "wide" }),
+          worktree({ branch: "other", name: "side" }),
+        ],
+      },
+    )
+    expect(
+      refs.map((ref) => chipAriaLabel({ kind: "branch", ref })).sort(),
+    ).toEqual([
+      "feature, checked out here and in the wide worktree",
+      "free",
+      "main, checked out",
+      "other, checked out in the side worktree",
+    ])
+    const stash = (message: string) =>
+      chipAriaLabel({
+        kind: "stash",
+        entry: { ...stashEntry, message },
+        occurrence: 0,
+      })
+    expect(stash("Saved")).toBe("Show the changes in Saved, stash@{0}")
+    expect(stash("")).toBe("Show the changes in stash@{0}")
+    const checkout = (changedFiles: number) =>
+      chipAriaLabel({
         kind: "worktree",
-        worktree: worktree({ changedFiles: 2 }),
-      }),
-    ).toBe("Checked out at wt. Not on a branch. 2 changed")
+        worktree: worktree({ branch: "stray", changedFiles }),
+      })
+    expect(checkout(2)).toBe("Show uncommitted changes in stray")
+    expect(checkout(0)).toBe("The stray worktree")
   })
 })
 
