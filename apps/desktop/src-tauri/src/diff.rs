@@ -1,7 +1,8 @@
 use serde::Serialize;
 use std::{collections::HashSet, fs, path::Path};
 use crate::git::{
-    INDEX_REF, WORKTREE_REF, git_error_message, git_output, git_output_allow_empty, git_output_bytes, git_result,
+    INDEX_REF, WORKTREE_REF, git_error_message, git_output, git_output_allow_empty, git_output_bytes,
+    git_output_bytes_allow_empty, git_result,
     resolve_diff_base, worktree_path,
 };
 use crate::images::{IMAGE_PREVIEW_LIMIT, ImageSource};
@@ -429,12 +430,14 @@ pub(crate) fn object_name(revision: &str, path: &str) -> String {
     if revision == INDEX_REF { format!(":{path}") } else { format!("{revision}:{path}") }
 }
 
-fn side_content(repo_path: &str, revision: &str, path: &str) -> Result<String, String> {
-    if revision == WORKTREE_REF {
+fn side_content(repo_path: &str, revision: &str, path: &str) -> Result<Option<String>, String> {
+    let bytes = if revision == WORKTREE_REF {
         let root = worktree_path(repo_path)?;
-        return fs::read_to_string(Path::new(&root).join(path)).map_err(|error| error.to_string());
-    }
-    git_output_allow_empty(repo_path, &["show", &object_name(revision, path)])
+        fs::read(Path::new(&root).join(path)).map_err(|error| error.to_string())?
+    } else {
+        git_output_bytes_allow_empty(repo_path, &["show", &object_name(revision, path)])?
+    };
+    Ok(String::from_utf8(bytes).ok())
 }
 
 fn side_binary_content(repo_path: &str, revision: &str, path: &str) -> Result<BinaryContent, String> {
@@ -464,7 +467,16 @@ fn file_diff(
         }
         _ => is_binary,
     };
-    if is_binary {
+    let (old_content, new_content) = if is_binary {
+        (None, None)
+    } else {
+        (
+            old_path.as_ref().map(|path| side_content(repo_path, base_sha, path)).transpose()?.flatten(),
+            new_path.as_ref().map(|path| side_content(repo_path, head_sha, path)).transpose()?.flatten(),
+        )
+    };
+    // A text diff can be used for staging lines, so its contents must round-trip.
+    if is_binary || (old_path.is_some() && old_content.is_none()) || (new_path.is_some() && new_content.is_none()) {
         let old_binary = old_path.as_ref().map(|path| side_binary_content(repo_path, base_sha, path)).transpose()?;
         let new_binary = new_path.as_ref().map(|path| side_binary_content(repo_path, head_sha, path)).transpose()?;
         return Ok(FileDiff {
@@ -477,9 +489,6 @@ fn file_diff(
             is_binary: true,
         });
     }
-
-    let old_content = old_path.as_ref().map(|path| side_content(repo_path, base_sha, path)).transpose()?;
-    let new_content = new_path.as_ref().map(|path| side_content(repo_path, head_sha, path)).transpose()?;
 
     Ok(FileDiff {
         old_file_name: old_path,
@@ -573,6 +582,28 @@ mod tests {
     use crate::git::{EMPTY_TREE_REF, git_output, git_result};
     use std::{fs, path::Path};
     use crate::test_support::{remove_scratch_repository, scratch_repository};
+
+    #[test]
+    fn uses_binary_diff_for_non_utf8_file_bytes() {
+        let (path, run) = scratch_repository("non-utf8-side");
+        let file = Path::new(&path).join("legacy.txt");
+        fs::write(&file, b"old \xff\n").unwrap();
+        run(&["add", "legacy.txt"]);
+        run(&["commit", "--quiet", "-m", "old"]);
+        fs::write(&file, b"new bytes \xfe\n").unwrap();
+        let diff = file_diff(
+            &path, "HEAD", WORKTREE_REF,
+            Some("legacy.txt".to_string()), Some("legacy.txt".to_string()), false,
+        ).unwrap();
+        let contents = fs::read(&file).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(diff.is_binary);
+        assert!(diff.old_content.is_none() && diff.new_content.is_none());
+        assert_eq!(diff.old_binary.unwrap().size, 6);
+        assert_eq!(diff.new_binary.unwrap().size, 12);
+        assert_eq!(contents, b"new bytes \xfe\n");
+    }
 
     #[test]
     fn diffs_a_root_commit_against_the_empty_tree() {

@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use crate::process::external_command;
 use crate::git::{
-    ChildGuard, git_display_text, git_output_allow_empty, is_ancestor, primary_local_branch, primary_revision, resolve_commit,
+    ChildGuard, git_display_text, git_output_allow_empty, git_output_bytes, is_ancestor, primary_local_branch, primary_revision, resolve_commit,
 };
 
 const COMMIT_BATCH_SIZE: usize = 500;
@@ -254,7 +254,7 @@ pub(crate) fn walk_commit_graph_page(
 }
 
 // Only ever compared against the previous fingerprint from the same run, so a process-local hash is enough.
-fn fingerprint(values: &[&str]) -> String {
+fn fingerprint(values: &[&[u8]]) -> String {
     let mut hasher = DefaultHasher::new();
     for value in values {
         value.hash(&mut hasher);
@@ -266,9 +266,9 @@ fn fingerprint(values: &[&str]) -> String {
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
 pub(crate) fn repository_fingerprint(repo_path: String) -> String {
-    let refs = git_output_allow_empty(&repo_path, &["--no-optional-locks", "show-ref", "--head"])
+    let refs = git_output_bytes(&repo_path, &["--no-optional-locks", "show-ref", "--head"])
         .unwrap_or_default();
-    let head = git_output_allow_empty(&repo_path, &["symbolic-ref", "--quiet", "HEAD"])
+    let head = git_output_bytes(&repo_path, &["symbolic-ref", "--quiet", "HEAD"])
         .unwrap_or_default();
     fingerprint(&[&refs, &head])
 }
@@ -413,7 +413,7 @@ fn parse_tag_details(output: &str) -> Option<TagDetails> {
 #[tauri::command(async)]
 pub(crate) fn tag_details(repo_path: String, tag: String) -> Result<Option<TagDetails>, String> {
     let reference = format!("refs/tags/{tag}");
-    let output = git_output_allow_empty(
+    let output = git_display_text(
         &repo_path,
         &[
             "for-each-ref",
@@ -500,6 +500,10 @@ mod tests {
         assert!(output.status.success());
         let hash = std::str::from_utf8(&output.stdout).unwrap().trim();
         run(&["update-ref", "HEAD", hash]);
+        let worktree = crate::working_tree::working_tree(path.clone()).unwrap();
+        fs::write(Path::new(&path).join("stash.txt"), "stash me\n").unwrap();
+        run(&["stash", "push", "--quiet", "--include-untracked"]);
+        let stashes = stash_list(path.clone()).unwrap();
         run(&["commit", "--quiet", "--allow-empty", "-m", "newer"]);
 
         let mut commits = Vec::new();
@@ -528,6 +532,9 @@ mod tests {
         assert_eq!(divergence.ahead[0].hash, hash);
         assert_eq!(divergence.ahead[0].author, "Invalid \u{fffd}");
         assert_eq!(divergence.ahead[0].subject, "subject \u{fffd}");
+        assert_eq!(serde_json::to_value(worktree).unwrap()["headMessage"], "subject \u{fffd}\n\nbody \u{fffd}");
+        assert_eq!(stashes.len(), 1);
+        assert!(stashes[0].message.ends_with("subject \u{fffd}"));
     }
 
     #[test]
@@ -603,9 +610,16 @@ mod tests {
         run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
         run(&["tag", "--annotate", "release", "--message", "release subject", "--message", "release body"]);
         run(&["tag", "lightweight"]);
+        let head = resolve_commit(&path, "HEAD").unwrap();
+        let mut raw_tag = format!("object {head}\ntype commit\ntag legacy\n").into_bytes();
+        raw_tag.extend_from_slice(b"tagger Tests <tests@example.com> 1700000000 +0000\n\nlegacy \xff\n\nbody \xfe\n");
+        let output = git_result_with_stdin(&path, &["hash-object", "-w", "-t", "tag", "--stdin"], &raw_tag).unwrap();
+        assert!(output.status.success());
+        run(&["update-ref", "refs/tags/legacy", std::str::from_utf8(&output.stdout).unwrap().trim()]);
 
         let details = tag_details(path.clone(), "release".to_string()).unwrap().unwrap();
         let lightweight = tag_details(path.clone(), "lightweight".to_string()).unwrap();
+        let legacy = tag_details(path.clone(), "legacy".to_string()).unwrap().unwrap();
         remove_scratch_repository(&path);
 
         assert_eq!(details.tagger, "Tests");
@@ -613,6 +627,8 @@ mod tests {
         assert_eq!(details.subject, "release subject");
         assert_eq!(details.body, "release body\n\n");
         assert!(lightweight.is_none());
+        assert_eq!(legacy.subject, "legacy \u{fffd}");
+        assert_eq!(legacy.body, "body \u{fffd}\n\n");
     }
 
     #[test]
@@ -818,6 +834,46 @@ mod tests {
 
         assert_eq!(subjects, ["second"]);
         assert!(has_more);
+    }
+
+    #[test]
+    fn detects_ref_changes_with_an_invalid_utf8_branch_name() {
+        let (path, run) = scratch_repository("graph-invalid-ref");
+        run(&["commit", "--quiet", "--allow-empty", "-m", "older"]);
+        let parent = resolve_commit(&path, "HEAD").unwrap();
+        run(&["commit", "--quiet", "--allow-empty", "-m", "newer"]);
+        let head = resolve_commit(&path, "HEAD").unwrap();
+        run(&["branch", "moving", &parent]);
+        run(&["pack-refs", "--all"]);
+        let packed_refs = Path::new(&path).join(".git/packed-refs");
+        let mut packed = fs::read(&packed_refs).unwrap();
+        packed.extend_from_slice(head.as_bytes());
+        packed.extend_from_slice(b" refs/heads/z-invalid-\xff\n");
+        fs::write(packed_refs, packed).unwrap();
+
+        let mut cleanup_options = crate::cleanup::CleanupOptions {
+            delete_merged_pull_request_branches: false,
+            delete_merged_branches: false,
+            delete_squash_merged_branches: false,
+        };
+        let (_, fast_forward) = crate::fast_forward::fast_forward_candidates(&path, &cleanup_options, None).unwrap();
+        assert_eq!(fast_forward.iter().map(|candidate| candidate.branch.as_str()).collect::<Vec<_>>(), ["moving"]);
+        cleanup_options.delete_merged_branches = true;
+        let cleanup = crate::cleanup::cleanup_candidates(&path, &cleanup_options, None).unwrap();
+        assert_eq!(cleanup.iter().map(|candidate| candidate.branch.as_str()).collect::<Vec<_>>(), ["moving"]);
+
+        let before = repository_fingerprint(path.clone());
+        run(&["branch", "--force", "moving", &head]);
+        let after = repository_fingerprint(path.clone());
+        let refs = crate::git::ref_shas(&path).unwrap();
+        let sync = serde_json::to_value(crate::worktrees::branch_sync(path.clone()).unwrap()).unwrap();
+        remove_scratch_repository(&path);
+
+        assert_ne!(before, after);
+        assert_eq!(refs.len(), 3);
+        assert_eq!(refs[b"refs/heads/moving".as_slice()], head);
+        assert_eq!(refs[b"refs/heads/z-invalid-\xff".as_slice()], head);
+        assert_eq!(sync.as_array().unwrap().len(), 2);
     }
 
     #[test]

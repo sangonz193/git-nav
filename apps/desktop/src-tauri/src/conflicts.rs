@@ -1,6 +1,6 @@
 use serde::Serialize;
 use crate::git::{
-    git_error_message, git_output, git_output_allow_empty, git_result, git_version, is_ancestor,
+    git_display_text, git_error_message, git_output, git_output_allow_empty, git_result, git_version, is_ancestor,
     ref_label, resolve_commit,
 };
 
@@ -52,6 +52,12 @@ fn merge_tree_unavailable(
     None
 }
 
+fn conflict_subject(repo_path: &str, commit: &str) -> String {
+    git_display_text(repo_path, &["log", "-1", "--encoding=UTF-8", "--format=%s", commit])
+        .map(|subject| subject.trim().to_string())
+        .unwrap_or_default()
+}
+
 fn predicted_conflicts(repo_path: &str, onto: &str, upstream: &str, branch: &str) -> Result<ConflictPrediction, String> {
     if let Some(prediction) = merge_tree_unavailable(
         git_version(repo_path),
@@ -94,7 +100,7 @@ fn predicted_conflicts(repo_path: &str, onto: &str, upstream: &str, branch: &str
             Some(1) => {
                 return Ok(ConflictPrediction::Conflicts(PredictedConflict {
                     commit: commit.to_string(),
-                    subject: git_output(repo_path, &["log", "-1", "--format=%s", commit]).unwrap_or_default(),
+                    subject: conflict_subject(repo_path, commit),
                     files: parse_merge_tree_output(&stdout)?.1,
                 }))
             }
@@ -141,7 +147,7 @@ fn predicted_merge_conflicts(repo_path: &str, source: &str, into: &str) -> Resul
         Some(0) => Ok(ConflictPrediction::Clean),
         Some(1) => Ok(ConflictPrediction::Conflicts(PredictedConflict {
             commit: source_sha,
-            subject: git_output(repo_path, &["log", "-1", "--format=%s", source]).unwrap_or_default(),
+            subject: conflict_subject(repo_path, source),
             files: parse_merge_tree_output(&stdout)?.1,
         })),
         _ => Ok(ConflictPrediction::Unknown { reason: git_error_message(&output) }),
@@ -201,7 +207,7 @@ fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str, onto: &str
             Some(1) => {
                 return Ok(ConflictPrediction::Conflicts(PredictedConflict {
                     commit: commit.to_string(),
-                    subject: git_output(repo_path, &["log", "-1", "--format=%s", commit]).unwrap_or_default(),
+                    subject: conflict_subject(repo_path, commit),
                     files: parse_merge_tree_output(&stdout)?.1,
                 }))
             }
@@ -224,7 +230,7 @@ pub(crate) async fn predict_revert_conflicts(repo_path: String, base: String, ti
 mod tests {
     use super::*;
     use std::{env, fs, path::Path};
-    use crate::git::OperationResult;
+    use crate::git::{OperationResult, git_output_bytes_allow_empty, git_result_with_stdin};
     use crate::operations::rebase_branch_onto;
     use crate::test_support::scratch_repository;
 
@@ -306,6 +312,12 @@ mod tests {
         run(&["commit", "--quiet", "--message", "add a file"]);
         write("shared.txt", "feature\n");
         run(&["commit", "--quiet", "--all", "--message", "change the shared file"]);
+        let mut raw_commit = git_output_bytes_allow_empty(&path, &["cat-file", "commit", "HEAD"]).unwrap();
+        raw_commit.pop();
+        raw_commit.extend_from_slice(b" \xff\n");
+        let output = git_result_with_stdin(&path, &["hash-object", "-w", "-t", "commit", "--stdin"], &raw_commit).unwrap();
+        assert!(output.status.success());
+        run(&["update-ref", "HEAD", std::str::from_utf8(&output.stdout).unwrap().trim()]);
 
         let clean = predicted_conflicts(&path, "main", "feature~2", "feature~1").unwrap();
         let conflicted = predicted_conflicts(&path, "main", "feature~2", "feature").unwrap();
@@ -315,7 +327,7 @@ mod tests {
         let ConflictPrediction::Conflicts(conflict) = conflicted else {
             panic!("expected a conflict");
         };
-        assert_eq!(conflict.subject, "change the shared file");
+        assert_eq!(conflict.subject, "change the shared file \u{fffd}");
         assert_eq!(conflict.files, vec!["shared.txt".to_string()]);
     }
 

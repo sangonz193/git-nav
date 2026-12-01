@@ -7,11 +7,13 @@ use std::{
 use std::hash::{Hash, Hasher};
 use crate::diff::{ChangedFile, conflicted_paths, staged_changed_files, unstaged_changed_files};
 use crate::git::{
-    INDEX_REF, WORKTREE_REF, OperationResult, completed_operation, current_branch, failed_operation, git_error_message, git_output,
-    git_output_allow_empty, git_output_bytes, git_result_with_stdin, git_version, ref_shas,
+    INDEX_REF, WORKTREE_REF, OperationResult, completed_operation, current_branch, failed_operation, git_display_text, git_error_message,
+    git_output_allow_empty, git_output_bytes, git_output_bytes_allow_empty, git_result_with_stdin, git_version, ref_shas,
     resolve_commit, worktree_path,
 };
 use crate::worktrees::{PendingOperation, pending_operation};
+
+const HEAD_MESSAGE: [&str; 4] = ["log", "-1", "--encoding=UTF-8", "--format=%B"];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,7 +44,10 @@ fn read_working_tree(repo_path: &str) -> Result<WorkingTree, String> {
     Ok(WorkingTree {
         branch: current_branch(&worktree),
         head_sha: resolve_commit(&worktree, "HEAD").ok(),
-        head_message: git_output(&worktree, &["log", "-1", "--format=%B"]),
+        head_message: git_display_text(&worktree, &HEAD_MESSAGE)
+            .ok()
+            .map(|message| message.trim().to_string())
+            .filter(|message| !message.is_empty()),
         index_fingerprint,
         pending_operation: pending_operation(&worktree),
         conflicted,
@@ -161,16 +166,23 @@ fn commit(repo_path: &str, message: &str, amend: bool, head_sha: Option<&str>, b
     {
         return Err("The working tree changed. Refresh and try again.".to_string());
     }
-    let before = ref_shas(repo_path)?;
-    let mut arguments = vec!["commit", "--quiet", "--file=-"];
+    let mut arguments = vec!["-c", "i18n.commitEncoding=UTF-8", "commit", "--quiet", "--file=-"];
     if amend {
+        if head_sha.is_some() {
+            let original = git_output_bytes_allow_empty(&worktree, &HEAD_MESSAGE)?;
+            if std::str::from_utf8(&original).is_err() && message.trim() == String::from_utf8_lossy(&original).trim() {
+                return Err("The original commit message contains invalid text. Edit the message before amending.".to_string());
+            }
+        }
         arguments.push("--amend");
     }
+    let before = ref_shas(repo_path)?;
     let output = git_result_with_stdin(&worktree, &arguments, message.as_bytes())?;
     if !output.status.success() {
         return Ok(failed_operation(&output, Vec::new()));
     }
-    let head = git_output(&worktree, &["log", "-1", "--format=%h %s"]).unwrap_or_default();
+    let head = git_display_text(&worktree, &["log", "-1", "--encoding=UTF-8", "--format=%h %s"]).unwrap_or_default();
+    let head = head.trim();
     let summary = if amend { format!("Amended {head}.") } else { format!("Committed {head}.") };
     completed_operation(repo_path, summary, &before)
 }
@@ -185,7 +197,7 @@ pub(crate) fn commit_changes(repo_path: String, message: String, amend: bool, he
 mod tests {
     use super::*;
     use std::{fs, path::Path};
-    use crate::git::OperationResult;
+    use crate::git::{git_output, OperationResult};
     use crate::test_support::{remove_scratch_repository, scratch_repository};
 
     fn paths(files: &[ChangedFile]) -> Vec<String> {
@@ -368,6 +380,58 @@ mod tests {
         };
         assert_eq!(error, "The working tree changed. Refresh and try again.");
         assert_eq!(git_output(&path, &["log", "-1", "--format=%s"]).as_deref(), Some("second"));
+        remove_scratch_repository(&path);
+    }
+
+    #[test]
+    fn amends_a_declared_latin1_message_as_utf8() {
+        let (path, run) = scratch_repository("working-tree-latin1-amend");
+        run(&["config", "i18n.commitEncoding", "ISO-8859-1"]);
+        fs::write(Path::new(&path).join("file"), "content").unwrap();
+        run(&["add", "file"]);
+        let original = git_result_with_stdin(&path, &["commit", "--file=-"], b"caf\xe9\n").unwrap();
+        assert!(original.status.success());
+
+        let tree = read_working_tree(&path).unwrap();
+        let message = tree.head_message.as_deref().unwrap();
+        assert_eq!(message, "café");
+        let result = commit(&path, message, true, tree.head_sha.as_deref(), tree.branch.as_deref(), &tree.index_fingerprint).unwrap();
+        assert!(matches!(result, OperationResult::Completed(_)));
+        assert_eq!(git_output(&path, &["log", "-1", "--encoding=UTF-8", "--format=%s"]).as_deref(), Some("café"));
+        remove_scratch_repository(&path);
+    }
+
+    #[test]
+    fn requires_edits_to_a_lossy_amend_prefill() {
+        let (path, run) = scratch_repository("working-tree-lossy-amend");
+        run(&["config", "i18n.commitEncoding", "UTF-8"]);
+        run(&["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+        run(&["commit", "--quiet", "--allow-empty", "-m", "first"]);
+        let tree = git_output(&path, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let mut raw = format!("tree {tree}\n").into_bytes();
+        raw.extend_from_slice(b"author Tests <tests@example.com> 1700000000 +0000\n\
+                                committer Tests <tests@example.com> 1700000000 +0000\n\n\
+                                original \xff\n");
+        let output = git_result_with_stdin(&path, &["hash-object", "-w", "-t", "commit", "--stdin"], &raw).unwrap();
+        assert!(output.status.success());
+        let head = std::str::from_utf8(&output.stdout).unwrap().trim();
+        run(&["update-ref", "HEAD", head]);
+        fs::write(Path::new(&path).join("staged.txt"), "staged\n").unwrap();
+        run(&["add", "staged.txt"]);
+
+        let tree = read_working_tree(&path).unwrap();
+        let message = tree.head_message.as_deref().unwrap();
+        assert_eq!(message, "original �");
+        let error = commit(&path, message, true, Some(head), Some("main"), &tree.index_fingerprint).err().unwrap();
+        assert!(error.contains("Edit the message before amending"));
+        assert_eq!(resolve_commit(&path, "HEAD").unwrap(), head);
+        assert_eq!(index_fingerprint(&path).unwrap(), tree.index_fingerprint);
+
+        let OperationResult::Completed(amended) = commit(&path, "replace with café", true, Some(head), Some("main"), &tree.index_fingerprint).unwrap() else {
+            panic!("amend with an edited message failed")
+        };
+        assert!(amended.summary.ends_with(" replace with café."));
+        assert_eq!(read_working_tree(&path).unwrap().head_message.as_deref(), Some("replace with café"));
         remove_scratch_repository(&path);
     }
 

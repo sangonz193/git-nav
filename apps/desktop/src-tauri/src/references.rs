@@ -1,6 +1,7 @@
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use crate::git::{
-    WORKTREE_REF, git_display_text, git_output_bytes_allow_empty, ref_label, resolve_commit, worktree_path,
+    WORKTREE_REF, git_display_text, git_output_bytes_allow_empty, git_result_with_stdin, ref_label, resolve_commit, worktree_path,
 };
 use crate::graph::{graph_revisions, parse_commit};
 
@@ -93,6 +94,35 @@ fn parse_references(output: &[u8]) -> Vec<Reference> {
         .collect()
 }
 
+fn recode_subjects(repo_path: &str, references: &mut [Reference]) {
+    // Legacy extended ASCII can also produce byte sequences that look like valid UTF-8.
+    let shas: HashSet<_> = references.iter()
+        .filter(|reference| !reference.subject.is_ascii())
+        .map(|reference| reference.sha.as_str())
+        .collect();
+    if shas.is_empty() {
+        return;
+    }
+    let input = shas.into_iter().collect::<Vec<_>>().join("\n");
+    let arguments = ["log", "--no-walk", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%s", "-z", "--stdin"];
+    let Ok(output) = git_result_with_stdin(repo_path, &arguments, input.as_bytes()) else {
+        return;
+    };
+    if !output.status.success() {
+        return;
+    }
+    let mut fields = output.stdout.split(|&byte| byte == 0);
+    let mut subjects = HashMap::new();
+    while let (Some(sha), Some(subject)) = (fields.next(), fields.next()) {
+        subjects.insert(sha, String::from_utf8_lossy(subject));
+    }
+    for reference in references {
+        if let Some(subject) = subjects.get(reference.sha.as_bytes()) {
+            reference.subject = subject.to_string();
+        }
+    }
+}
+
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
 pub(crate) fn repository_references(repo_path: String) -> Result<Vec<Reference>, String> {
@@ -107,7 +137,9 @@ pub(crate) fn repository_references(repo_path: String) -> Result<Vec<Reference>,
             "refs/tags",
         ],
     )?;
-    Ok(parse_references(&output))
+    let mut references = parse_references(&output);
+    recode_subjects(&repo_path, &mut references);
+    Ok(references)
 }
 
 #[git_nav_macros::http_command]
@@ -156,8 +188,19 @@ mod tests {
         run(&["commit", "--quiet", "--allow-empty", "-m", "newer"]);
 
         let commits = reference_picker_commits(path.clone());
-        let references = repository_references(path.clone());
         let resolved = resolve_revision(path.clone(), "refs/heads/malformed".to_string());
+        for (name, message) in [("legacy", &b"caf\xe9\n"[..]), ("looks-utf8", &b"caf\xc3\xa9\n"[..])] {
+            let output = git_result_with_stdin(
+                &path,
+                &["-c", "i18n.commitEncoding=ISO-8859-1", "commit-tree", tree.trim(), "-F", "-"],
+                message,
+            ).unwrap();
+            assert!(output.status.success());
+            let sha = std::str::from_utf8(&output.stdout).unwrap().trim();
+            run(&["branch", name, sha]);
+        }
+        run(&["tag", "-a", "legacy-tag", "legacy", "-m", "tag annotation"]);
+        let references = repository_references(path.clone());
         remove_scratch_repository(&path);
         let commits = commits.unwrap();
 
@@ -169,11 +212,17 @@ mod tests {
         assert_eq!(commits[2][5], "older café");
 
         let references = references.unwrap();
-        assert_eq!(references.len(), 2);
+        assert_eq!(references.len(), 5);
         let malformed = references.iter().find(|reference| reference.name == "malformed").unwrap();
         assert_eq!(malformed.revision, "refs/heads/malformed");
         assert_eq!(malformed.sha, hash);
         assert_eq!(malformed.subject, "subject \u{fffd}");
+        let reference = |name| references.iter().find(|reference| reference.name == name).unwrap();
+        assert_eq!(reference("legacy").subject, "café");
+        assert_eq!(reference("legacy-tag").subject, "café");
+        assert_eq!(reference("legacy-tag").sha, reference("legacy").sha);
+        assert_eq!(reference("looks-utf8").subject, "cafÃ©");
+        assert_eq!(reference("main").subject, "newer");
         let resolved = resolved.unwrap();
         assert_eq!(resolved.sha, hash);
         assert_eq!(resolved.subject, "subject \u{fffd}");

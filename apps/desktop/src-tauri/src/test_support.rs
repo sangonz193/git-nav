@@ -14,7 +14,7 @@ pub(crate) fn scratch_repository(name: &str) -> (String, impl Fn(&[&str])) {
         let output = git_result(&run_path, arguments).unwrap();
         assert!(output.status.success(), "{arguments:?}: {}", String::from_utf8_lossy(&output.stderr));
     };
-    run(&["init", "--quiet", "--initial-branch=main"]);
+    run(&["-c", "init.defaultRefFormat=files", "init", "--quiet", "--initial-branch=main"]);
     run(&["config", "user.email", "tests@example.com"]);
     run(&["config", "user.name", "Tests"]);
     run(&["config", "commit.gpgsign", "false"]);
