@@ -52,7 +52,7 @@ export type ChipMenuContext = {
   openWorkingTree: (worktree: RowWorktree) => void
   openWorktree: (path: string, target: WorktreeTarget) => void
   openWorktreeGraph: (worktree: RowWorktree) => void
-  openWorktreeDiff: (worktree: RowWorktree) => void
+  openWorktreeDiff: (worktree: RowWorktree, baseRef?: string) => void
   repoPath: string
   repository: RepositoryState | null
   selectCommit: (commit: Commit) => void

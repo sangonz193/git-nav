@@ -99,24 +99,27 @@ export function diffTabs({
   }
 
   // The diff is scoped to the dirty worktree, which is not always the one this panel was opened on.
-  function openWorktreeDiff(worktree: RowWorktree) {
+  function openWorktreeDiff(worktree: RowWorktree, baseRef?: string) {
     const referencePanel = containerApi.getPanel(panel)
     if (!referencePanel) {
       showErrorToast("Could not open a working tree diff.")
       return
     }
+    const base = baseRef ?? "HEAD"
+    const mergeBase = baseRef !== undefined
     containerApi.addPanel({
       component: "diff",
       id: panelId("diff"),
       params: {
         ...repositoryPanelParams,
         path: worktree.path,
-        baseRef: "HEAD",
+        baseRef: base,
         headRef: WORKTREE_REF,
+        mergeBase,
       },
       position: { direction: "within", referencePanel },
       tabComponent: "diff",
-      title: diffTitle(selectedRefs("HEAD", WORKTREE_REF, false), null, []),
+      title: diffTitle(selectedRefs(base, WORKTREE_REF, mergeBase), null, []),
     })
   }
 

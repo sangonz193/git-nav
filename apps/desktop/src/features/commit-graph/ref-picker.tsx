@@ -9,7 +9,7 @@ import {
 } from "react"
 
 import type { Reference } from "../diff/reference-search"
-import { refName, refRevision, type DisplayRef } from "./commit-graph"
+import { refRevision } from "./commit-graph"
 import { LabelText } from "./commit-operation-menu"
 import { CHIP_ICONS, type RefMenuComponents } from "./commit-operations"
 import { rankCandidates, type PickerCandidate } from "./ref-picker-search"
@@ -141,29 +141,31 @@ function useReferences(repoPath: string) {
 }
 
 export function ComparePicker({
+  branch,
   components,
+  exclude,
   menus,
+  onPick,
   sha,
-  target,
+  upstream,
 }: {
+  branch: string | null
   components: RefMenuComponents
+  exclude: string | null
   menus: ChipMenuContext
+  onPick: (revision: string) => void
   sha: string
-  target: DisplayRef
+  upstream: string | null
 }) {
   const references = useReferences(menus.repoPath)
-  const own = refRevision(target)
-  const defaultBranch = menus.repository?.defaultBranch
-  const upstream = target.sync?.isGone ? null : target.sync?.upstream
-  const stackParent =
-    target.kind === "branch" ? menus.stackParent(refName(target), sha) : null
+  const stackParent = branch ? menus.stackParent(branch, sha) : null
   const pinned = [
     stackParent && refRevision({ kind: "branch", label: stackParent }),
-    defaultBranch,
+    menus.repository?.defaultBranch,
     upstream && refRevision({ kind: "remote", label: upstream }),
   ].filter((revision): revision is string => Boolean(revision))
   const candidates = (references.data ?? [])
-    .filter((reference) => reference.revision !== own)
+    .filter((reference) => reference.revision !== exclude)
     .map((reference) => {
       const pin = pinned.indexOf(reference.revision)
       return {
@@ -171,7 +173,7 @@ export function ComparePicker({
         key: reference.revision,
         kind: reference.kind,
         name: reference.name,
-        onSelect: () => menus.openRefDiff(target, reference.revision),
+        onSelect: () => onPick(reference.revision),
         pinned: pin === -1 ? undefined : pin,
       }
     })

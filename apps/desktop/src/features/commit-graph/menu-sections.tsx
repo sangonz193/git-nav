@@ -36,6 +36,7 @@ import { worktreeDisplayName } from "../working-tree/working-tree-state"
 import {
   chipKey,
   refName,
+  refRevision,
   refSelection,
   sameRef,
   syncDescription,
@@ -271,6 +272,23 @@ function worktreeSection(
             {`Show ${changes} uncommitted change${changes === 1 ? "" : "s"}`}
           </Item>
         )}
+        <Sub>
+          <SubTrigger>
+            <GitCompareArrows />
+            Compare with
+          </SubTrigger>
+          <SubContent>
+            <ComparePicker
+              branch={worktree.branch}
+              components={components}
+              exclude={worktree.branch ? `refs/heads/${worktree.branch}` : null}
+              menus={menus}
+              onPick={(revision) => menus.openWorktreeDiff(worktree, revision)}
+              sha={worktree.head}
+              upstream={null}
+            />
+          </SubContent>
+        </Sub>
         <Item onSelect={() => menus.openWorkingTree(worktree)}>
           <FilePen />
           Stage and commit
@@ -352,10 +370,15 @@ function refSection(
             </SubTrigger>
             <SubContent>
               <ComparePicker
+                branch={ref.kind === "branch" ? refName(ref) : null}
                 components={components}
+                exclude={refRevision(ref)}
                 menus={menus}
+                onPick={(revision) => menus.openRefDiff(ref, revision)}
                 sha={sha}
-                target={ref}
+                upstream={
+                  ref.sync?.isGone ? null : (ref.sync?.upstream ?? null)
+                }
               />
             </SubContent>
           </Sub>
