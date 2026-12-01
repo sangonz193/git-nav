@@ -255,6 +255,8 @@ export function useDiffScroller({
         savedScrollTop.current = scroller.scrollTop
         capture()
       }
+      const onFocus = () => virtualizer.cancelScroll()
+      scroller.addEventListener("focusin", onFocus)
       scroller.addEventListener("scroll", onScroll, { passive: true })
       // Leaving the document resets the offset, so it is put back as soon as dockview reattaches the tab.
       const visibility = panel.onDidVisibilityChange(({ isVisible }) => {
@@ -269,6 +271,7 @@ export function useDiffScroller({
           offset: anchor.current.offset,
         }
         visibility.dispose()
+        scroller.removeEventListener("focusin", onFocus)
         scroller.removeEventListener("scroll", onScroll)
         resizeObserver.disconnect()
         for (const observer of observers.current) {

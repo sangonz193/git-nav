@@ -754,7 +754,7 @@ describe("DiffFileRow in the document", () => {
     })
   })
 
-  test("keeps the tenth file at the top through late card resizes until the user scrolls", async () => {
+  test("keeps the tenth file at the top through late card resizes until the user scrolls or focuses another card", async () => {
     const previous = globalThis.ResizeObserver
     const listeners = new Map<Element, Set<() => void>>()
     globalThis.ResizeObserver = class extends previous {
@@ -817,6 +817,17 @@ describe("DiffFileRow in the document", () => {
         await scrolled(element)
         await resize(8, 600)
         expect(element.scrollTop).toBe(userPosition)
+
+        view.scrollToFile(files[9])
+        await frame()
+        await frame()
+        cards[10].tabIndex = 0
+        cards[10].focus()
+        element.scrollTop = cards[10].offsetTop
+        const focusedPosition = element.scrollTop
+        await scrolled(element)
+        await resize(8, 250)
+        expect(element.scrollTop).toBe(focusedPosition)
       })
     } finally {
       globalThis.ResizeObserver = previous
