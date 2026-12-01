@@ -198,6 +198,10 @@ export function useDiffScroller({
         capture()
       })
       let height = scroller.clientHeight
+      // A size container on the scroller makes WebKit pull the scroll position back while diffs re-render.
+      const exposeHeight = () =>
+        scroller.style.setProperty("--diff-view-height", `${height}px`)
+      exposeHeight()
       // Percentage margins resolve against the root's width, even on the bottom edge.
       const observeTop = () =>
         new IntersectionObserver(
@@ -230,6 +234,7 @@ export function useDiffScroller({
           return
         }
         height = nextHeight
+        exposeHeight()
         observers.current[0].disconnect()
         const observer = observeTop()
         observers.current[0] = observer
