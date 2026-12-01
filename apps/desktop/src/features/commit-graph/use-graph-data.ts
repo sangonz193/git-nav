@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { invoke, isDesktop, stream } from "@/lib/ipc"
 import {
   useCallback,
@@ -48,6 +49,7 @@ export function useGraphData({
   onError: (message: string | null) => void
   repoPath: string
 }) {
+  const queryClient = useQueryClient()
   const [graph, setGraph] = useState(EMPTY_GRAPH)
   const [squashMergeInferences, setSquashMergeInferences] = useState<
     SquashMergeInference[]
@@ -111,9 +113,12 @@ export function useGraphData({
     // The next poll adopts whatever the re-stream lands on rather than refreshing again on top of it.
     fingerprint.current = null
     fingerprintGeneration.current += 1
+    void queryClient.invalidateQueries({
+      queryKey: ["repository-references", repoPath],
+    })
     const current = requestedWindow.current
     setGraphOffset(current.pending ? current.request.offset : null, true)
-  }, [setGraphOffset])
+  }, [queryClient, repoPath, setGraphOffset])
   // HEAD moves with every commit, so these markers stay anchored to a stale commit until the refs are re-read.
   const refreshWorktreeStatus = useCallback(
     (

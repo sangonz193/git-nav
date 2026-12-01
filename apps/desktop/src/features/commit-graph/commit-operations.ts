@@ -62,6 +62,7 @@ export type BranchOperationState = {
 export type ConflictPrediction =
   | { outcome: "clean" }
   | { commit: string; files: string[]; outcome: "conflicts"; subject: string }
+  | { commit: string; outcome: "empty"; subject: string }
   | { outcome: "unknown"; reason: string }
 
 export type Operand =
@@ -101,9 +102,9 @@ type Needs = {
   mergeBase?: [string, string]
   prediction?: PredictionRequest
 }
-type PredictionRequest =
+export type PredictionRequest =
   | { branch: string; kind: "rebase"; onto: string; upstream: string }
-  | { base: string; kind: "revert"; onto: string; tip: string }
+  | { base: string; kind: "cherryPick" | "revert"; onto: string; tip: string }
   | { into: string; kind: "merge"; source: string }
 export type Plan = {
   argv: string[]
@@ -312,14 +313,92 @@ function predictionWarnings(
       { message: landing },
     ]
   }
-  if (state.prediction?.outcome === "unknown") {
+  return unpredictableWarnings(state)
+}
+
+function unpredictableWarnings(state: OperationState) {
+  return state.prediction?.outcome === "unknown" ?
+      [
+        {
+          message: `Conflicts could not be predicted: ${state.prediction.reason}`,
+        },
+      ]
+    : []
+}
+
+// Cherry-pick and revert abort on a conflict or on a commit that changes nothing, so either outcome means the
+// branch cannot take the operation.
+export function predictsFailure(operationId: string) {
+  return operationId === "cherryPick" || operationId === "revert"
+}
+
+export function predictedFailure(
+  operationId: string,
+  target: Operand,
+  branch: string,
+  prediction: ConflictPrediction | undefined,
+) {
+  if (prediction?.outcome === "empty") {
+    const changes =
+      target.kind === "commits" && target.commits.length > 1 ?
+        "one of these changes"
+      : "this change"
+    return operationId === "revert" ?
+        `${branch} doesn't have ${changes}`
+      : `${branch} already has ${changes}`
+  }
+  if (prediction?.outcome === "conflicts") {
+    return prediction.files.length === 1 ?
+        `conflicts in ${prediction.files[0]}`
+      : `conflicts in ${prediction.files.length} files`
+  }
+  return null
+}
+
+function predictedFailureBlocks(
+  request: PickedBranchRequest,
+  state: OperationState,
+) {
+  const reason = predictedFailure(
+    request.id,
+    request.target,
+    intoBranch(request),
+    state.prediction ?? undefined,
+  )
+  return reason ? [{ reason }] : []
+}
+
+// The reason a branch is unavailable is short enough to sit under it in the picker, so the dialog names the
+// commit the operation would stop on.
+function predictedStopWarnings(
+  request: PickedBranchRequest,
+  state: OperationState,
+  verb: string,
+) {
+  const prediction = state.prediction
+  if (prediction?.outcome === "conflicts") {
     return [
       {
-        message: `Conflicts could not be predicted: ${state.prediction.reason}`,
+        files: prediction.files,
+        message: `${verb} ${prediction.commit.slice(0, 8)} “${prediction.subject}” is predicted to conflict in:`,
       },
     ]
   }
-  return []
+  if (prediction?.outcome === "empty") {
+    return [
+      {
+        message: `${verb} ${prediction.commit.slice(0, 8)} “${prediction.subject}” is predicted to change nothing on ${intoBranch(request)}.`,
+      },
+    ]
+  }
+  return unpredictableWarnings(state)
+}
+
+export function containsMerge(target: Operand) {
+  return (
+    target.kind === "commits" &&
+    target.commits.some((commit) => commit.parents.length > 1)
+  )
 }
 
 // A local branch is the only thing a rebase can move, and only a branch at the tip carries the whole selection with it.
@@ -1109,6 +1188,10 @@ const cherryPick: BranchOperation = {
     ...(containsTip(request.target as CommitSelection, state) ?
       [{ reason: `the selection already ends at ${intoBranch(request)}` }]
     : []),
+    ...(containsMerge(request.target) ?
+      [{ reason: "cherry-picking a merge commit needs a mainline to keep" }]
+    : []),
+    ...predictedFailureBlocks(request, state),
   ],
   needs: (request, _values, branchSha) => {
     const selection = request.target as CommitSelection
@@ -1117,20 +1200,16 @@ const cherryPick: BranchOperation = {
         {
           branch: into,
           prediction: {
-            kind: "rebase",
-            branch: selection.tip.hash,
+            kind: "cherryPick",
+            base: selection.base.hash,
             onto: branchSha,
-            upstream: selection.base.hash,
+            tip: selection.tip.hash,
           },
         }
       : { branch: into }
   },
   warnings: (request, state) =>
-    predictionWarnings(
-      state,
-      "Cherry-picking",
-      `The cherry-pick is undone when that happens, so nothing lands on ${intoBranch(request)}.`,
-    ),
+    predictedStopWarnings(request, state, "Cherry-picking"),
   action: () => "Cherry-pick",
   plan: (request) => {
     const selection = request.target as CommitSelection
@@ -1163,13 +1242,10 @@ const revert: BranchOperation = {
     `This adds commits to ${intoBranch(request)} that undo the selected ${commitCount((request.target as CommitSelection).commits)}, leaving the originals in place.`,
   blocks: (request, state) => [
     ...worktreeBlocks(state, intoBranch(request)),
-    ...((
-      (request.target as CommitSelection).commits.some(
-        (commit) => commit.parents.length > 1,
-      )
-    ) ?
+    ...(containsMerge(request.target) ?
       [{ reason: "reverting a merge commit needs a mainline to keep" }]
     : []),
+    ...predictedFailureBlocks(request, state),
   ],
   needs: (request, _values, branchSha) => {
     const selection = request.target as CommitSelection
@@ -1187,11 +1263,7 @@ const revert: BranchOperation = {
       : { branch: into }
   },
   warnings: (request, state) =>
-    predictionWarnings(
-      state,
-      "Undoing",
-      `The revert is undone when that happens, so nothing lands on ${intoBranch(request)}.`,
-    ),
+    predictedStopWarnings(request, state, "Undoing"),
   action: () => "Revert",
   plan: (request) => {
     const selection = request.target as CommitSelection
@@ -1763,7 +1835,7 @@ export function applicableOperations(
     }))
 }
 
-const predictionCache = new Map<string, ConflictPrediction>()
+const predictionCache = new Map<string, Promise<ConflictPrediction>>()
 
 // Every prediction was made against refs that an operation may have just moved.
 export function clearConflictPredictions() {
@@ -1771,13 +1843,13 @@ export function clearConflictPredictions() {
 }
 
 // Repositories share the page, and the same branch names, so the path is part of the key.
-function predictionKey(repoPath: string, request: PredictionRequest) {
+export function predictionKey(repoPath: string, request: PredictionRequest) {
   if (request.kind === "rebase") {
     return `${repoPath} rebase ${request.onto} ${request.upstream} ${request.branch}`
   }
-  return request.kind === "revert" ?
-      `${repoPath} revert ${request.base} ${request.tip} ${request.onto}`
-    : `${repoPath} merge ${request.source} ${request.into}`
+  return request.kind === "merge" ?
+      `${repoPath} merge ${request.source} ${request.into}`
+    : `${repoPath} ${request.kind} ${request.base} ${request.tip} ${request.onto}`
 }
 
 function predictionInvocation(repoPath: string, request: PredictionRequest) {
@@ -1789,31 +1861,36 @@ function predictionInvocation(repoPath: string, request: PredictionRequest) {
       upstream: request.upstream,
     })
   }
-  if (request.kind === "revert") {
-    return invoke<ConflictPrediction>("predict_revert_conflicts", {
+  if (request.kind === "merge") {
+    return invoke<ConflictPrediction>("predict_merge_conflicts", {
       repoPath,
-      base: request.base,
-      onto: request.onto,
-      tip: request.tip,
+      source: request.source,
+      into: request.into,
     })
   }
-  return invoke<ConflictPrediction>("predict_merge_conflicts", {
-    repoPath,
-    source: request.source,
-    into: request.into,
-  })
+  return invoke<ConflictPrediction>(
+    request.kind === "revert" ?
+      "predict_revert_conflicts"
+    : "predict_cherry_pick_conflicts",
+    { repoPath, base: request.base, onto: request.onto, tip: request.tip },
+  )
 }
 
 function predict(repoPath: string, request: PredictionRequest) {
   const key = predictionKey(repoPath, request)
   const cached = predictionCache.get(key)
   if (cached) {
-    return Promise.resolve(cached)
+    return cached
   }
-  return predictionInvocation(repoPath, request).then((prediction) => {
-    predictionCache.set(key, prediction)
-    return prediction
+  // The picker and the dialog it opens ask for the same prediction, often while the first is still running.
+  const prediction = predictionInvocation(repoPath, request)
+  predictionCache.set(key, prediction)
+  prediction.catch(() => {
+    if (predictionCache.get(key) === prediction) {
+      predictionCache.delete(key)
+    }
   })
+  return prediction
 }
 
 export function operationById(id: string) {

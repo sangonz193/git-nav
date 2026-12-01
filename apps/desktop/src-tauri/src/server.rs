@@ -160,6 +160,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
         IpcCommand::select_branch_range => Exposure::Api(post(crate::compare::__http_select_branch_range)),
         IpcCommand::diff_file => Exposure::Api(post(crate::diff::__http_diff_file)),
         IpcCommand::predict_rebase_conflicts => Exposure::Api(post(crate::conflicts::__http_predict_rebase_conflicts)),
+        IpcCommand::predict_cherry_pick_conflicts => Exposure::Api(post(crate::conflicts::__http_predict_cherry_pick_conflicts)),
         IpcCommand::branch_operation_state => Exposure::Api(post(crate::worktrees::__http_branch_operation_state)),
         IpcCommand::repository_state => Exposure::Api(post(crate::worktrees::__http_repository_state)),
         IpcCommand::merge_base => Exposure::Api(post(crate::compare::__http_merge_base)),

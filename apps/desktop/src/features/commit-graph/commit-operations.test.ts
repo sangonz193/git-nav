@@ -241,7 +241,7 @@ describe("applicableOperations", () => {
   test("lands copies and reverts on the picked branch", () => {
     const single = commitSelection(history, 1, 1)!
     for (const [id, kind] of [
-      ["cherryPick", "rebase"],
+      ["cherryPick", "cherryPick"],
       ["revert", "revert"],
     ]) {
       const { operation, request } = pickedEntryFor(null, single, id, {
@@ -455,6 +455,119 @@ describe("blocks", () => {
     expect(blocksFor(range, topic, "rebaseOnto")).toContain(
       "the target is inside the selection",
     )
+  })
+})
+
+describe("predicted failures", () => {
+  const single = commitSelection(history, 1, 1)!
+  const release = { branch: "release", worktreePath: null }
+  const conflicts = (files: string[]) => ({
+    commit: "b0123456789",
+    files,
+    outcome: "conflicts" as const,
+    subject: "b",
+  })
+  const empty = {
+    commit: "b0123456789",
+    outcome: "empty" as const,
+    subject: "b",
+  }
+
+  function outcomeOf(
+    id: string,
+    prediction: OperationState["prediction"],
+    target: Operand = single,
+  ) {
+    const { operation, request } = pickedEntryFor(null, target, id, release)
+    const state = { ...IDLE, prediction }
+    return {
+      blocks: operation.blocks(request, state, {}).map((block) => block.reason),
+      warnings: operation.warnings(request, state, {}),
+    }
+  }
+
+  test("blocks a cherry-pick or revert that would stop on a commit changing nothing", () => {
+    expect(outcomeOf("cherryPick", empty)).toEqual({
+      blocks: ["release already has this change"],
+      warnings: [
+        {
+          message:
+            "Cherry-picking b0123456 “b” is predicted to change nothing on release.",
+        },
+      ],
+    })
+    expect(outcomeOf("revert", empty).blocks).toEqual([
+      "release doesn't have this change",
+    ])
+  })
+
+  test("names one step of a range rather than the whole range as already applied", () => {
+    expect(outcomeOf("cherryPick", empty, range)).toEqual({
+      blocks: ["release already has one of these changes"],
+      warnings: [
+        {
+          message:
+            "Cherry-picking b0123456 “b” is predicted to change nothing on release.",
+        },
+      ],
+    })
+    expect(outcomeOf("revert", empty, range).blocks).toEqual([
+      "release doesn't have one of these changes",
+    ])
+  })
+
+  test("blocks a cherry-pick or revert that would stop on a conflict", () => {
+    expect(outcomeOf("cherryPick", conflicts(["a.txt"]))).toEqual({
+      blocks: ["conflicts in a.txt"],
+      warnings: [
+        {
+          files: ["a.txt"],
+          message: "Cherry-picking b0123456 “b” is predicted to conflict in:",
+        },
+      ],
+    })
+    expect(outcomeOf("revert", conflicts(["a.txt", "b.txt"]))).toEqual({
+      blocks: ["conflicts in 2 files"],
+      warnings: [
+        {
+          files: ["a.txt", "b.txt"],
+          message: "Undoing b0123456 “b” is predicted to conflict in:",
+        },
+      ],
+    })
+  })
+
+  test("only warns when the outcome could not be predicted", () => {
+    expect(
+      outcomeOf("cherryPick", { outcome: "unknown", reason: "old Git" }),
+    ).toEqual({
+      blocks: [],
+      warnings: [{ message: "Conflicts could not be predicted: old Git" }],
+    })
+    expect(outcomeOf("revert", { outcome: "clean" })).toEqual({
+      blocks: [],
+      warnings: [],
+    })
+  })
+
+  test("blocks cherry-picking or reverting a range that contains a merge commit", () => {
+    const merged = commitSelection(
+      [commit("m", ["n", "x"]), commit("n", ["o"]), commit("o")],
+      0,
+      1,
+    )!
+
+    for (const [id, verb] of [
+      ["cherryPick", "cherry-picking"],
+      ["revert", "reverting"],
+    ]) {
+      const reason = `${verb} a merge commit needs a mainline to keep`
+      expect(outcomeOf(id, { outcome: "clean" }, merged).blocks).toEqual([
+        reason,
+      ])
+      expect(blockedReason(id, merged, "release", "r", undefined)).toBe(reason)
+      expect(blockedReason(id, range, "release", "r", undefined)).toBeNull()
+    }
   })
 })
 

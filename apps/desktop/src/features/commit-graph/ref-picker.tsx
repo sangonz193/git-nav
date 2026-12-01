@@ -3,6 +3,7 @@ import { invoke } from "@/lib/ipc"
 import { Search } from "lucide-react"
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -12,8 +13,15 @@ import type { Reference } from "../diff/reference-search"
 import { refName, refRevision } from "./commit-graph"
 import { LabelText } from "./commit-operation-menu"
 import {
+  branchOperationById,
   CHIP_ICONS,
+  predictConflicts,
+  predictedFailure,
+  predictionKey,
+  predictsFailure,
+  type ConflictPrediction,
   type OperationRequest,
+  type PredictionRequest,
   type RefMenuComponents,
 } from "./commit-operations"
 import { blockedReason } from "./ref-picker-branches"
@@ -26,15 +34,23 @@ export function RefPicker({
   candidates,
   components: { Item },
   loading,
+  onShow,
 }: {
   candidates: PickerCandidate[]
   components: RefMenuComponents
   loading: boolean
+  onShow?: (keys: string[]) => void
 }) {
   const [query, setQuery] = useState("")
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const { hits, more } = rankCandidates(candidates, query)
+  const shownKeys = hits.map((hit) => hit.key).join("\n")
+  const show = useEffectEvent((keys: string[]) => onShow?.(keys))
+
+  useEffect(() => {
+    show(shownKeys.split("\n"))
+  }, [shownKeys])
 
   useEffect(() => {
     // The menu focuses a submenu as it opens, after its children mount, so the field takes the focus a frame later.
@@ -209,6 +225,15 @@ export function BranchPicker({
   stackParent: string | null
 }) {
   const references = useReferences(menus.repoPath)
+  const operation = branchOperationById(request.id)
+  const [predictions, setPredictions] = useState(
+    () => new Map<string, ConflictPrediction>(),
+  )
+  const [shown, setShown] = useState<string[]>([])
+  const predictable = new Map<
+    string,
+    { prediction: PredictionRequest; key: string }
+  >()
   const own = isOwnBranch(request)
   const defaultBranch = menus.repository?.defaultBranch?.replace(
     /^refs\/(heads\/|remotes\/[^/]+\/)/,
@@ -224,14 +249,37 @@ export function BranchPicker({
         (candidate) => candidate.branch === reference.name,
       )
       const pin = pinned.indexOf(reference.name)
+      const into = {
+        branch: reference.name,
+        worktreePath: worktree?.path ?? null,
+      }
+      const blocked = blockedReason(
+        request.id,
+        request.target,
+        reference.name,
+        reference.sha,
+        worktree,
+      )
+      const prediction =
+        !blocked &&
+        predictsFailure(request.id) &&
+        operation.needs?.({ ...request, into }, {}, reference.sha).prediction
+      const entry = prediction && {
+        prediction,
+        key: predictionKey(menus.repoPath, prediction),
+      }
+      if (entry) {
+        predictable.set(reference.revision, entry)
+      }
       return {
-        disabled: blockedReason(
-          request.id,
-          request.target,
-          reference.name,
-          reference.sha,
-          worktree,
-        ),
+        disabled:
+          blocked ??
+          predictedFailure(
+            request.id,
+            request.target,
+            reference.name,
+            entry ? predictions.get(entry.key) : undefined,
+          ),
         hint:
           worktree?.isCurrent ? "here"
           : worktree ? `in ${worktree.name}`
@@ -240,23 +288,33 @@ export function BranchPicker({
         kind: reference.kind,
         name: reference.name,
         onSelect: () =>
-          window.setTimeout(() =>
-            menus.setRequest({
-              ...request,
-              into: {
-                branch: reference.name,
-                worktreePath: worktree?.path ?? null,
-              },
-            }),
-          ),
+          window.setTimeout(() => menus.setRequest({ ...request, into })),
         pinned: pin === -1 ? undefined : pin,
       }
     })
+  const wanted = shown.flatMap((key) => predictable.get(key) ?? [])
+  const requestPredictions = useEffectEvent(() => {
+    for (const entry of wanted) {
+      if (predictions.has(entry.key)) continue
+      predictConflicts(menus.repoPath, entry.prediction)
+        .then((result) =>
+          setPredictions((current) => new Map(current).set(entry.key, result)),
+        )
+        .catch(() => undefined)
+    }
+  })
+  const wantedKeys = wanted.map((entry) => entry.key).join("\n")
+
+  useEffect(() => {
+    requestPredictions()
+  }, [wantedKeys])
+
   return (
     <RefPicker
       candidates={candidates}
       components={components}
       loading={references.isPending}
+      onShow={setShown}
     />
   )
 }

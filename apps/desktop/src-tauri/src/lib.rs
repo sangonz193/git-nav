@@ -113,6 +113,7 @@ commands![
     compare::select_branch_range,
     diff::diff_file,
     conflicts::predict_rebase_conflicts,
+    conflicts::predict_cherry_pick_conflicts,
     worktrees::branch_operation_state,
     worktrees::repository_state,
     compare::merge_base,
