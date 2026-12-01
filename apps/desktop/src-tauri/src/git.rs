@@ -71,6 +71,11 @@ pub(crate) fn git_output_allow_empty(path: &str, arguments: &[&str]) -> Result<S
     String::from_utf8(git_output_bytes_allow_empty(path, arguments)?).map_err(|error| error.to_string())
 }
 
+pub(crate) fn git_display_text(path: &str, arguments: &[&str]) -> Result<String, String> {
+    Ok(String::from_utf8(git_output_bytes_allow_empty(path, arguments)?)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
 pub(crate) fn git_output_bytes_allow_empty(path: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let output = external_command("git")
         .arg("-C")

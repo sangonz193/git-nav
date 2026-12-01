@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use crate::process::external_command;
 use crate::git::{
-    ChildGuard, git_output_allow_empty, is_ancestor, primary_local_branch, primary_revision, resolve_commit,
+    ChildGuard, git_display_text, git_output_allow_empty, is_ancestor, primary_local_branch, primary_revision, resolve_commit,
 };
 
 const COMMIT_BATCH_SIZE: usize = 500;
@@ -302,9 +302,9 @@ fn parse_commit_details(output: &str) -> Option<CommitDetails> {
 #[tauri::command(async)]
 pub(crate) fn commit_details(repo_path: String, hash: String) -> Result<CommitDetails, String> {
     let sha = resolve_commit(&repo_path, &hash)?;
-    let output = git_output_allow_empty(
+    let output = git_display_text(
         &repo_path,
-        &["show", "--no-patch", "--no-show-signature", "--format=%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%b", &sha],
+        &["show", "--no-patch", "--no-show-signature", "--encoding=UTF-8", "--format=%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%b", &sha],
     )?;
     parse_commit_details(&output).ok_or_else(|| format!("Could not read {hash}."))
 }
@@ -348,10 +348,11 @@ fn parse_divergence_counts(output: &str) -> Option<(u32, u32)> {
 }
 
 fn divergence_commits(repo_path: &str, range: &str) -> Result<Vec<CommitSummary>, String> {
-    let output = git_output_allow_empty(
+    let output = git_display_text(
         repo_path,
         &[
             "log",
+            "--encoding=UTF-8",
             "--format=%H%x00%s%x00%an%x00%cI",
             "--max-count=100",
             range,
@@ -477,7 +478,7 @@ mod tests {
     use crate::test_support::{remove_scratch_repository, scratch_repository};
 
     #[test]
-    fn streams_past_a_commit_with_invalid_utf8() {
+    fn reads_history_details_and_divergence_with_invalid_utf8() {
         let (path, run) = scratch_repository("graph-invalid-utf8");
         run(&["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
         run(&["commit", "--quiet", "--allow-empty", "-m", "older café"]);
@@ -487,7 +488,8 @@ mod tests {
         raw_commit.extend_from_slice(
             b"author Invalid \xff <tests@example.com> 1700000000 +0000\n\
               committer Tests <tests@example.com> 1700000000 +0000\n\n\
-              subject \xfe\n",
+              subject \xfe\n\n\
+              body \xff\n",
         );
         let output = git_result_with_stdin(
             &path,
@@ -505,6 +507,8 @@ mod tests {
             commits.extend(batch);
             Ok(())
         }).unwrap();
+        let details = commit_details(path.clone(), hash.to_string());
+        let divergence = ref_divergence(path.clone(), hash.to_string(), parent.clone());
         remove_scratch_repository(&path);
 
         assert!(!has_more);
@@ -515,6 +519,15 @@ mod tests {
         assert_eq!(commits[1][2], "Invalid \u{fffd}");
         assert_eq!(commits[1][5], "subject \u{fffd}");
         assert_eq!(commits[2][5], "older café");
+
+        let details = details.unwrap();
+        assert_eq!(details.author_name, "Invalid \u{fffd}");
+        assert_eq!(details.body, "body \u{fffd}");
+        let divergence = divergence.unwrap();
+        assert_eq!((divergence.ahead_total, divergence.behind_total), (1, 0));
+        assert_eq!(divergence.ahead[0].hash, hash);
+        assert_eq!(divergence.ahead[0].author, "Invalid \u{fffd}");
+        assert_eq!(divergence.ahead[0].subject, "subject \u{fffd}");
     }
 
     #[test]
