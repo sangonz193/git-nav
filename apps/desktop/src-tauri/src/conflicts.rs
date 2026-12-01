@@ -158,7 +158,7 @@ pub(crate) async fn predict_merge_conflicts(repo_path: String, source: String, i
 
 // git revert walks a range newest first and undoes each commit against the result of the ones before it,
 // so the prediction has to replay that same sequence rather than test the range as one change.
-fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str) -> Result<ConflictPrediction, String> {
+fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str, onto: &str) -> Result<ConflictPrediction, String> {
     if let Some(prediction) = merge_tree_unavailable(
         git_version(repo_path),
         MINIMUM_MERGE_TREE_WITH_BASE_VERSION,
@@ -166,7 +166,7 @@ fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str) -> Result<
     ) {
         return Ok(prediction);
     }
-    let head_sha = resolve_commit(repo_path, "HEAD")?;
+    let head_sha = resolve_commit(repo_path, onto)?;
     let base_sha = resolve_commit(repo_path, base)?;
     let tip_sha = resolve_commit(repo_path, tip)?;
     let commits = git_output_allow_empty(repo_path, &["rev-list", &format!("{base_sha}..{tip_sha}")])?;
@@ -214,8 +214,8 @@ fn predicted_revert_conflicts(repo_path: &str, base: &str, tip: &str) -> Result<
 
 #[git_nav_macros::http_command]
 #[tauri::command]
-pub(crate) async fn predict_revert_conflicts(repo_path: String, base: String, tip: String) -> Result<ConflictPrediction, String> {
-    tauri::async_runtime::spawn_blocking(move || predicted_revert_conflicts(&repo_path, &base, &tip))
+pub(crate) async fn predict_revert_conflicts(repo_path: String, base: String, tip: String, onto: String) -> Result<ConflictPrediction, String> {
+    tauri::async_runtime::spawn_blocking(move || predicted_revert_conflicts(&repo_path, &base, &tip, &onto))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -377,8 +377,8 @@ mod tests {
         write("three\n");
         run(&["commit", "--quiet", "--all", "--message", "third"]);
 
-        let conflicting = predicted_revert_conflicts(&path, &base, &tip).unwrap();
-        let clean = predicted_revert_conflicts(&path, &tip, &resolve_commit(&path, "HEAD").unwrap()).unwrap();
+        let conflicting = predicted_revert_conflicts(&path, &base, &tip, "HEAD").unwrap();
+        let clean = predicted_revert_conflicts(&path, &tip, &resolve_commit(&path, "HEAD").unwrap(), "HEAD").unwrap();
         fs::remove_dir_all(&path).unwrap();
 
         let ConflictPrediction::Conflicts(conflict) = conflicting else {

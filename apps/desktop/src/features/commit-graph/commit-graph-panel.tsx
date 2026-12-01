@@ -59,6 +59,8 @@ import { BranchFastForwardDialog } from "./branch-fast-forward-dialog"
 import {
   ancestryPath,
   clampGraphWidth,
+  commitSelection,
+  defaultBranchHistory,
   displayRefs,
   fitGraphWidth,
   GRAPH_HEADER_HEIGHT,
@@ -72,6 +74,7 @@ import {
   refName,
   relativeDate,
   ROW_HEIGHT,
+  stackParent,
   unpushedHashes,
   unpushedLanes,
   visibleChipCount,
@@ -103,7 +106,7 @@ import { OperationDialog } from "./commit-operation-menu"
 import {
   clearConflictPredictions,
   type CompletedOperation,
-  type OperationRequest,
+  type DialogRequest,
   type RefUpdate,
 } from "./commit-operations"
 import type { GraphPanelParams } from "@/lib/panel-params"
@@ -113,13 +116,8 @@ import { diffTabs } from "./diff-tabs"
 import { GraphFilterStrip, GraphToolbar } from "./graph-toolbar"
 import { RowContextMenuBody } from "./row-context-menu"
 import { NARROW_SHEET_PANEL_WIDTH, SelectionSheet } from "./selection-sheet"
-import {
-  chipMenuEntry,
-  dropdownMenuComponents,
-  overflowTooltip,
-  rowChip,
-  type ChipMenuContext,
-} from "./row-chips"
+import { chipMenuEntry, dropdownMenuComponents } from "./menu-sections"
+import { overflowTooltip, rowChip, type ChipMenuContext } from "./row-chips"
 import { useBranchCleanup } from "./use-branch-cleanup"
 import { useBranchFastForward } from "./use-branch-fast-forward"
 import { useGraphData } from "./use-graph-data"
@@ -273,7 +271,7 @@ function CommitGraphPanelContent({
 }) {
   const [error, setError] = useState<string | null>(null)
   const cleanOptions = config.cleanOptions
-  const [request, setRequest] = useState<OperationRequest | null>(null)
+  const [request, setRequest] = useState<DialogRequest | null>(null)
   const [graphWidth, setGraphWidth] = useState(GRAPH_WIDTH)
   const pixelRatio = useSyncExternalStore(subscribeToPixelRatio, getPixelRatio)
   const [isResizingGraph, setIsResizingGraph] = useState(false)
@@ -353,7 +351,6 @@ function CommitGraphPanelContent({
     beginUserSelection,
     canSelectRange,
     clearSelection,
-    commitsSelection,
     rangeDrag,
     rowTarget,
     selectCommit,
@@ -396,6 +393,10 @@ function CommitGraphPanelContent({
   const commitIndexesByHash = useMemo(
     () => new Map(commits.map((commit, index) => [commit.hash, index])),
     [commits],
+  )
+  const defaultHistory = useMemo(
+    () => defaultBranchHistory(commits, repository?.defaultBranch),
+    [commits, repository?.defaultBranch],
   )
   const currentCheckoutIndex = useMemo(
     () => commits.findIndex((commit) => isCurrentCheckout(commit.refs)),
@@ -658,11 +659,20 @@ function CommitGraphPanelContent({
     () =>
       diffTabs({
         containerApi,
+        defaultBranch: repository?.defaultBranch ?? null,
         name: params.name,
         panel: api.id,
+        remotes: remotes ?? [],
         repoPath: params.path,
       }),
-    [api.id, containerApi, params.name, params.path],
+    [
+      api.id,
+      containerApi,
+      params.name,
+      params.path,
+      remotes,
+      repository?.defaultBranch,
+    ],
   )
   const cleanup = useBranchCleanup({
     cleanOptions,
@@ -1068,36 +1078,62 @@ function CommitGraphPanelContent({
     (path: string, target: WorktreeTarget) => mutateWorktree({ path, target }),
     [mutateWorktree],
   )
+  const commitTarget = useCallback(
+    (sha: string) => {
+      const index = commitIndexesByHash.get(sha)
+      return index === undefined ? null : commitSelection(commits, index, index)
+    },
+    [commitIndexesByHash, commits],
+  )
+  const findStackParent = useCallback(
+    (branch: string, sha: string) =>
+      stackParent(commits, commitIndexesByHash, defaultHistory, branch, sha),
+    [commitIndexesByHash, commits, defaultHistory],
+  )
   const menus = useMemo<ChipMenuContext>(
     () => ({
+      commitTarget,
       copyText,
+      openCommitDiff,
       openPullRequest: mutatePullRequest,
+      openRangeDiff,
       openRefDiff,
       openStashDiff,
       openWorktreeGraph,
       openWorkingTree,
       openWorktree: triggerWorktree,
       openWorktreeDiff,
+      repoPath: params.path,
       repository,
+      selectCommit,
       selectRef,
       selectedRef,
       selection,
       setRequest,
+      stackParent: findStackParent,
+      worktrees,
     }),
     [
+      commitTarget,
       copyText,
+      findStackParent,
       mutatePullRequest,
+      openCommitDiff,
+      openRangeDiff,
       openRefDiff,
       openStashDiff,
       openWorktreeGraph,
       openWorkingTree,
       triggerWorktree,
       openWorktreeDiff,
+      params.path,
       repository,
+      selectCommit,
       selectRef,
       selectedRef,
       selection,
       setRequest,
+      worktrees,
     ],
   )
   const openSelectionDiff = useCallback(
@@ -1445,14 +1481,9 @@ function CommitGraphPanelContent({
                     canSelectRange={canSelectRange}
                     chips={chips}
                     commit={commit}
-                    diffSelectedRange={selected ? commitsSelection : null}
                     index={index}
                     menus={menus}
-                    openCommitDiff={openCommitDiff}
-                    openRangeDiff={openRangeDiff}
-                    selectCommit={selectCommit}
                     selectRangeTo={selectRangeTo}
-                    selected={selected}
                     targetForRow={rowTarget}
                   />
                 </ContextMenuContent>

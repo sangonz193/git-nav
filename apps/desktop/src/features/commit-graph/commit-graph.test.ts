@@ -7,6 +7,7 @@ import {
   chipLabel,
   chipWidth,
   commitSelection,
+  defaultBranchHistory,
   detachedWorktrees,
   displayRefs,
   fitGraphWidth,
@@ -33,6 +34,7 @@ import {
   remoteBranchName,
   rowChips,
   splitRefLabel,
+  stackParent,
   startsLane,
   syncDescription,
   unpushedHashes,
@@ -42,6 +44,7 @@ import {
   worktreeTooltipFacts,
   type BranchPullRequest,
   type BranchSync,
+  type Commit,
   type RowWorktree,
   type StashEntry,
   worktreeBranchState,
@@ -1635,5 +1638,63 @@ describe("worktreeTooltipFacts", () => {
         worktree({ pendingOperation: "rebase", changedFiles: 1 }),
       ),
     ).toEqual(["Not on a branch", "Currently rebasing", "1 changed"])
+  })
+})
+
+describe("stackParent", () => {
+  const DEFAULT = "refs/remotes/origin/main"
+  // main moved on after b branched off it; topic sits on b, and an old merged branch lies in main's history.
+  const stacked = [
+    commit("m2", ["m1"], ["refs/remotes/origin/main", "refs/heads/main"]),
+    commit("t2", ["t1"], ["refs/heads/topic"]),
+    commit("t1", ["b2"]),
+    commit("b2", ["b1"], ["refs/heads/base"]),
+    commit("b1", ["m1"]),
+    commit("m1", ["m0"], ["refs/heads/old"]),
+    commit("m0"),
+  ]
+
+  function lookup(commits: Commit[]) {
+    const indexes = new Map(
+      commits.map((commit, index) => [commit.hash, index]),
+    )
+    const history = defaultBranchHistory(commits, DEFAULT)
+    return (branch: string, sha: string) =>
+      stackParent(commits, indexes, history, branch, sha)
+  }
+
+  const stackedParent = lookup(stacked)
+
+  test("finds the branch a stacked branch starts on", () => {
+    expect(stackedParent("topic", "t2")).toBe("base")
+  })
+
+  test("stops at the default branch's history", () => {
+    expect(stackedParent("base", "b2")).toBeNull()
+  })
+
+  test("needs the default branch in view to tell where its history starts", () => {
+    expect(lookup(stacked.slice(1))("topic", "t2")).toBeNull()
+  })
+
+  test("skips the local copy of the default branch", () => {
+    const onLocalMain = [
+      commit("o", ["l"], ["refs/heads/topic"]),
+      commit("l", ["r"], ["refs/heads/main"]),
+      commit("r", [], ["refs/remotes/origin/main"]),
+    ]
+
+    expect(lookup(onLocalMain)("topic", "o")).toBeNull()
+  })
+
+  test("stops at branches merged into the default branch", () => {
+    const merged = [
+      commit("m", ["root", "side"], [DEFAULT]),
+      commit("t", ["side"], ["refs/heads/topic"]),
+      commit("side", ["root"], ["refs/heads/side"]),
+      commit("root"),
+    ]
+
+    expect(lookup(merged)("topic", "t")).toBeNull()
   })
 })

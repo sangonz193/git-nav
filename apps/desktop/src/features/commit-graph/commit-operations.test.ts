@@ -16,10 +16,12 @@ import {
   operationTitle,
   resolveFields,
   selectionLabel,
+  type IntoBranch,
   type Operand,
   type OperationState,
   type RepositoryState,
 } from "./commit-operations"
+import { blockedReason } from "./ref-picker-branches"
 
 function commit(
   hash: string,
@@ -72,19 +74,43 @@ function ids(source: Selection | null, target: Operand) {
   )
 }
 
+const mainDestination = { branch: "main", worktreePath: "/repo" }
+
 const IDLE: OperationState = { branch: null, mergeBase: null, prediction: null }
 
 function planOf(state: RepositoryState, target: Operand, id: string) {
   const entry = applicableOperations(state, null, target).find(
     ({ operation }) => operation.id === id,
   )
-  return entry ? entry.operation.plan(entry.request, {}, IDLE) : null
+  return entry && !entry.operation.picksBranch ?
+      entry.operation.plan(entry.request, {}, IDLE)
+    : null
 }
 
 function entryFor(source: Selection | null, target: Operand, id: string) {
-  return applicableOperations(repository, source, target).find(
-    ({ operation }) => operation.id === id,
-  )!
+  const { operation, request } = applicableOperations(
+    repository,
+    source,
+    target,
+  ).find(({ operation }) => operation.id === id)!
+  if (operation.picksBranch) {
+    throw new Error(`${id} requires a picked branch`)
+  }
+  return { operation, request }
+}
+
+function pickedEntryFor(
+  source: Selection | null,
+  target: Operand,
+  id: string,
+  into: IntoBranch,
+) {
+  const { operation, request } = applicableOperations(
+    repository,
+    source,
+    target,
+  ).find(({ operation }) => operation.id === id)!
+  return { operation, request: { ...request, into } }
 }
 
 function labelOf(source: Selection | null, target: Operand, id: string) {
@@ -95,10 +121,8 @@ function labelOf(source: Selection | null, target: Operand, id: string) {
 }
 
 function titleOf(source: Selection | null, target: Operand, id: string) {
-  const entry = applicableOperations(repository, source, target).find(
-    ({ operation }) => operation.id === id,
-  )
-  return entry ? operationTitle(entry.operation, entry.request) : null
+  const { operation, request } = entryFor(source, target, id)
+  return operationTitle(operation, request)
 }
 
 function unavailableOf(source: Selection | null, target: Operand, id: string) {
@@ -114,16 +138,25 @@ const remote = ref(["refs/remotes/origin/release"], "b")
 const orphanedRemote = ref(["refs/remotes/pr/110"], "b")
 const range = commitSelection(history, 1, 2)!
 
+test("keeps revert and merge targets available when their tips are selected", () => {
+  const latest = commitSelection(history, 0, 0)!
+
+  expect(blockedReason("revert", latest, "main", "a", undefined)).toBeNull()
+  expect(
+    blockedReason("mergeInto", range, "release", "c", undefined),
+  ).toBeNull()
+  expect(blockedReason("cherryPick", latest, "main", "a", undefined)).toBe(
+    "main already has these commits",
+  )
+})
+
 describe("applicableOperations", () => {
   test("offers branch operations on a local branch", () => {
     expect(ids(null, topic)).toEqual([
       "checkout",
       "push",
-      "mergeIntoCurrent",
-      "createBranch",
-      "createTag",
+      "mergeInto",
       "renameBranch",
-      "resetCurrent",
       "deleteBranch",
     ])
   })
@@ -132,6 +165,15 @@ describe("applicableOperations", () => {
     expect(ids(null, ref(["HEAD -> refs/heads/main"], "a"))).not.toContain(
       "checkout",
     )
+  })
+
+  test("offers the operations that start from a point in history on a single commit", () => {
+    const single = commitSelection(history, 1, 1)!
+
+    expect(ids(null, single)).toEqual(
+      expect.arrayContaining(["createBranch", "createTag", "resetBranch"]),
+    )
+    expect(ids(null, range)).not.toContain("createTag")
   })
 
   test("drops the operations a tag cannot take part in", () => {
@@ -162,7 +204,7 @@ describe("applicableOperations", () => {
   })
 
   test("rebases a selected range onto the clicked ref", () => {
-    expect(labelOf(range, tag, "rebaseOnto")).toBe("Rebase onto here")
+    expect(labelOf(range, tag, "rebaseOnto")).toBe("Rebase onto this tag")
     expect(titleOf(range, tag, "rebaseOnto")).toBe(
       "Rebase topic (2 commits) onto v1.0.0",
     )
@@ -175,20 +217,66 @@ describe("applicableOperations", () => {
   test("merges the selection into the clicked branch", () => {
     expect(
       labelOf(topic, ref(["refs/heads/main"], "a"), "mergeSelectedHere"),
-    ).toBe("Merge here")
+    ).toBe("Merge into this branch")
     expect(
       titleOf(topic, ref(["refs/heads/main"], "a"), "mergeSelectedHere"),
     ).toBe("Merge topic into main")
   })
 
-  test("merges into the current branch whether or not something is selected", () => {
-    expect(labelOf(null, topic, "mergeIntoCurrent")).toBe("Merge into main")
-    expect(titleOf(null, topic, "mergeIntoCurrent")).toBe(
-      "Merge topic into main",
-    )
+  test("merges into a picked branch whether or not something is selected", () => {
+    expect(labelOf(null, topic, "mergeInto")).toBe("Merge into")
+    const { operation, request } = pickedEntryFor(null, topic, "mergeInto", {
+      branch: "release",
+      worktreePath: null,
+    })
+    expect(operationTitle(operation, request)).toBe("Merge topic into release")
+    expect(operation.plan(request, {}, IDLE)).toMatchObject({
+      args: { source: "refs/heads/topic", into: "release" },
+    })
     expect(ids(tag, topic)).toEqual(
-      expect.arrayContaining(["mergeSelectedHere", "mergeIntoCurrent"]),
+      expect.arrayContaining(["mergeSelectedHere", "mergeInto"]),
     )
+  })
+
+  test("lands copies and reverts on the picked branch", () => {
+    const single = commitSelection(history, 1, 1)!
+    for (const id of ["cherryPick", "revert"]) {
+      const { operation, request } = pickedEntryFor(null, single, id, {
+        branch: "release",
+        worktreePath: "/wt/release",
+      })
+      expect(operation.plan(request, {}, IDLE).args).toMatchObject({
+        into: "release",
+      })
+      expect(operation.needs?.(request, {})).toMatchObject({
+        branch: "release",
+        prediction: { onto: "refs/heads/release" },
+      })
+    }
+  })
+
+  test("only moves a branch that is checked out nowhere when resetting it", () => {
+    const single = commitSelection(history, 2, 2)!
+    const { operation, request: nowhere } = pickedEntryFor(
+      null,
+      single,
+      "resetBranch",
+      { branch: "release", worktreePath: null },
+    )
+    const elsewhere = {
+      ...nowhere,
+      into: { branch: "release", worktreePath: "/wt/release" },
+    }
+
+    expect(resolveFields(operation, nowhere, {}).fields).toEqual([])
+    expect(operation.plan(nowhere, {}, IDLE)).toMatchObject({
+      argv: ["git", "branch", "--force", "release", "c"],
+      args: { branch: "release", mode: "mixed", moveOnly: true, target: "c" },
+    })
+    expect(operation.plan(elsewhere, { mode: "hard" }, IDLE)).toMatchObject({
+      argv: ["git", "reset", "--hard", "c"],
+      args: { branch: "release", mode: "hard", moveOnly: false, target: "c" },
+    })
   })
 
   test("names the selection the selection group acts with", () => {
@@ -318,9 +406,7 @@ describe("blocks", () => {
     id: string,
     values: Record<string, string> = {},
   ) {
-    const entry = applicableOperations(repository, source, target).find(
-      ({ operation }) => operation.id === id,
-    )!
+    const entry = entryFor(source, target, id)
     return entry.operation
       .blocks(
         entry.request,
@@ -465,11 +551,13 @@ describe("creating a local branch from a remote ref", () => {
     })
   })
 
+  test("leaves branching from a remote ref with nothing to track to its commit", () => {
+    expect(ids(null, orphanedRemote)).not.toContain("createBranch")
+  })
+
   test.each([
     ["origin/release", true, true],
     ["origin/release", true, false],
-    ["pr/110", false, true],
-    ["pr/110", false, false],
   ] as const)(
     "creates a branch from %s with tracking %s and checkout %s",
     (name, track, checkout) => {
@@ -503,15 +591,19 @@ test("plans operations against the remote ref when a local branch shares its nam
   const target = ref([revision], "b")
   const state = { ...repository, currentBranch: name }
   const merge = applicableOperations(state, null, target).find(
-    ({ operation }) => operation.id === "mergeIntoCurrent",
+    ({ operation }) => operation.id === "mergeInto",
   )!
 
-  expect(merge.operation.plan(merge.request, {}, IDLE)).toMatchObject({
+  const picked = {
+    ...merge.request,
+    into: { branch: name, worktreePath: "/repo" },
+  }
+  expect(merge.operation.plan(picked, {}, IDLE)).toMatchObject({
     argv: ["git", "merge", "--no-edit", revision],
     args: { source: revision, into: name },
   })
-  expect(merge.operation.blocks(merge.request, IDLE, {})).toEqual([])
-  expect(operationTitle(merge.operation, merge.request)).toBe(
+  expect(merge.operation.blocks(picked, IDLE, {})).toEqual([])
+  expect(operationTitle(merge.operation, picked)).toBe(
     `Merge ${name} into ${name}`,
   )
 
@@ -529,22 +621,6 @@ test("plans operations against the remote ref when a local branch shares its nam
     argv: ["git", "rebase", "--onto", revision, "c", name],
     args: { onto: revision },
   })
-
-  const reset = entryFor(null, target, "resetCurrent")
-  expect(
-    reset.operation.plan(reset.request, { mode: "soft" }, IDLE),
-  ).toMatchObject({
-    argv: ["git", "reset", "--soft", revision],
-    args: { target: revision },
-  })
-
-  const tag = entryFor(null, target, "createTag")
-  expect(
-    tag.operation.plan(tag.request, { name: "v2", message: "" }, IDLE),
-  ).toMatchObject({
-    argv: ["git", "tag", "v2", revision],
-    args: { target: revision },
-  })
 })
 
 test.each([
@@ -555,7 +631,7 @@ test.each([
   (revision, sha) => {
     const target = ref([revision], sha)
 
-    const merge = entryFor(null, target, "mergeIntoCurrent")
+    const merge = pickedEntryFor(null, target, "mergeInto", mainDestination)
     expect(merge.operation.plan(merge.request, {}, IDLE)).toMatchObject({
       argv: ["git", "merge", "--no-edit", revision],
       args: { source: revision, into: "main" },
@@ -576,30 +652,6 @@ test.each([
     })
     expect(rebase.operation.needs?.(rebase.request, {})).toMatchObject({
       mergeBase: ["refs/heads/topic", revision],
-    })
-
-    const reset = entryFor(null, target, "resetCurrent")
-    expect(
-      reset.operation.plan(reset.request, { mode: "soft" }, IDLE),
-    ).toMatchObject({
-      argv: ["git", "reset", "--soft", revision],
-      args: { target: revision },
-    })
-
-    const tag = entryFor(null, target, "createTag")
-    expect(
-      tag.operation.plan(tag.request, { name: "v2", message: "" }, IDLE),
-    ).toMatchObject({
-      argv: ["git", "tag", "v2", revision],
-      args: { target: revision },
-    })
-
-    const branch = entryFor(null, target, "createBranch")
-    expect(
-      branch.operation.plan(branch.request, { name: "next" }, IDLE),
-    ).toMatchObject({
-      argv: ["git", "branch", "next", revision],
-      args: { startPoint: revision },
     })
 
     const checkout = entryFor(null, target, "checkout")
@@ -632,7 +684,7 @@ test("publishes the branch by full ref when a tag shares its name", () => {
 
 test("can merge a tag whose name matches the checked-out branch", () => {
   const target = ref(["refs/tags/main"], "b")
-  const merge = entryFor(null, target, "mergeIntoCurrent")
+  const merge = pickedEntryFor(null, target, "mergeInto", mainDestination)
 
   expect(merge.operation.blocks(merge.request, IDLE, {})).toEqual([])
   expect(merge.operation.plan(merge.request, {}, IDLE).args).toMatchObject({
@@ -663,7 +715,12 @@ test("warns before deleting an ahead branch named like its upstream", () => {
 
 describe("outcome prediction", () => {
   test("asks for the commit message a squash merge needs before it can be run", () => {
-    const { operation, request } = entryFor(null, topic, "mergeIntoCurrent")
+    const { operation, request } = pickedEntryFor(
+      null,
+      topic,
+      "mergeInto",
+      mainDestination,
+    )
     const squashing = resolveFields(operation, request, { mode: "squash" })
 
     expect(
@@ -688,7 +745,12 @@ describe("outcome prediction", () => {
   })
 
   test("commits the squash rather than leaving it staged", () => {
-    const { operation, request } = entryFor(null, topic, "mergeIntoCurrent")
+    const { operation, request } = pickedEntryFor(
+      null,
+      topic,
+      "mergeInto",
+      mainDestination,
+    )
     const plan = operation.plan(
       request,
       { mode: "squash", message: " one commit " },
@@ -710,7 +772,12 @@ describe("outcome prediction", () => {
   })
 
   test("keeps a message typed for a squash out of a merge that is no longer squashing", () => {
-    const { operation, request } = entryFor(null, topic, "mergeIntoCurrent")
+    const { operation, request } = pickedEntryFor(
+      null,
+      topic,
+      "mergeInto",
+      mainDestination,
+    )
     const typed = { mode: "squash", message: "one commit" }
 
     expect(resolveFields(operation, request, typed).values).toEqual(typed)
@@ -727,7 +794,12 @@ describe("outcome prediction", () => {
   })
 
   test("warns that a fast-forward only merge has no fast-forward to make", () => {
-    const { operation, request } = entryFor(null, topic, "mergeIntoCurrent")
+    const { operation, request } = pickedEntryFor(
+      null,
+      topic,
+      "mergeInto",
+      mainDestination,
+    )
     const state = {
       ...IDLE,
       branch: {
@@ -774,15 +846,24 @@ describe("outcome prediction", () => {
 
   test("predicts the operations that replay commits onto something else", () => {
     const needsOf = (source: Selection | null, target: Operand, id: string) => {
-      const { operation, request } = entryFor(source, target, id)
+      const { operation, request } = pickedEntryFor(
+        source,
+        target,
+        id,
+        mainDestination,
+      )
       return operation.needs?.(request, initialValues(operation, request))
         ?.prediction?.kind
     }
 
     expect(needsOf(range, range, "cherryPick")).toBe("rebase")
     expect(needsOf(range, range, "revert")).toBe("revert")
-    expect(needsOf(range, range, "dropCommits")).toBe("rebase")
-    expect(needsOf(null, topic, "mergeIntoCurrent")).toBe("merge")
+    const { operation, request } = entryFor(range, range, "dropCommits")
+    expect(
+      operation.needs?.(request, initialValues(operation, request))?.prediction
+        ?.kind,
+    ).toBe("rebase")
+    expect(needsOf(null, topic, "mergeInto")).toBe("merge")
   })
 
   test("makes every offered operation answer where it lands", () => {
@@ -814,8 +895,13 @@ describe("outcome prediction", () => {
         source,
         target,
       )) {
+        const dialogRequest = { ...request, into: mainDestination }
         expect(() =>
-          operation.warnings(request, IDLE, initialValues(operation, request)),
+          operation.warnings(
+            dialogRequest,
+            IDLE,
+            initialValues(operation, dialogRequest),
+          ),
         ).not.toThrow()
       }
     }

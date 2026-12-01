@@ -46,6 +46,30 @@ fn discard_temporary_worktree(repo_path: &str, worktree: &str) {
     let _ = fs::remove_dir_all(worktree);
 }
 
+// A branch checked out somewhere is worked on in its own worktree, which has to be clean for the result to be
+// trusted. One checked out nowhere gets a throwaway worktree, so none of the user's checkouts move.
+fn on_branch(
+    repo_path: &str,
+    branch: &str,
+    run: impl FnOnce(&str) -> Result<OperationResult, String>,
+) -> Result<OperationResult, String> {
+    if let Some(worktree) = worktree_for_branch(repo_path, branch)? {
+        if let Some(operation) = pending_operation(&worktree) {
+            return Err(format!("{worktree} is already {}.", pending_operation_label(&operation)));
+        }
+        if worktree_is_dirty(&worktree)? {
+            return Err(format!("{worktree} has uncommitted changes."));
+        }
+        return run(&worktree);
+    }
+    resolve_commit(repo_path, &format!("refs/heads/{branch}"))?;
+    let worktree = temporary_worktree_path("branch");
+    git_output_allow_empty(repo_path, &["worktree", "add", "--quiet", &worktree, branch])?;
+    let result = run(&worktree);
+    discard_temporary_worktree(repo_path, &worktree);
+    result
+}
+
 pub(crate) fn rebase_branch_onto(repo_path: &str, onto: &str, upstream: &str, branch: &str) -> Result<OperationResult, String> {
     let reference = format!("refs/heads/{branch}");
     resolve_commit(repo_path, &reference)?;
@@ -382,16 +406,20 @@ fn squash_into_branch(repo_path: &str, worktree: &str, source: &str, into: &str,
 
 fn merge_into_branch(repo_path: &str, source: &str, into: &str, options: &MergeOptions) -> Result<OperationResult, String> {
     let source_sha = resolve_commit(repo_path, source)?;
-    let worktree = worktree_for_branch(repo_path, into)?
-        .ok_or_else(|| format!("{into} is not checked out in any worktree."))?;
-    if let Some(operation) = pending_operation(&worktree) {
-        return Err(format!("{worktree} is already {}.", pending_operation_label(&operation)));
-    }
-    if worktree_is_dirty(&worktree)? {
-        return Err(format!("{worktree} has uncommitted changes."));
-    }
+    on_branch(repo_path, into, |worktree| merge_in_worktree(repo_path, worktree, source, &source_sha, into, options))
+}
+
+fn merge_in_worktree(
+    repo_path: &str,
+    worktree: &str,
+    source: &str,
+    source_sha: &str,
+    into: &str,
+    options: &MergeOptions,
+) -> Result<OperationResult, String> {
+    let source_sha = source_sha.to_string();
     if options.mode == "squash" {
-        return squash_into_branch(repo_path, &worktree, source, into, options.message.as_deref());
+        return squash_into_branch(repo_path, worktree, source, into, options.message.as_deref());
     }
 
     let mut arguments = vec!["merge", "--no-edit"];
@@ -410,7 +438,7 @@ fn merge_into_branch(repo_path: &str, source: &str, into: &str, options: &MergeO
     ].into_iter().find_map(|(prefix, kind)| source.starts_with(prefix).then_some(kind));
     let revision = if kind.is_some()
         && !matches!(label, "-" | "FETCH_HEAD")
-        && git_output(&worktree, &[
+        && git_output(worktree, &[
             "-c", "core.warnAmbiguousRefs=true", "rev-parse", "--symbolic-full-name",
             "--verify", "--end-of-options", label,
         ]).as_deref() == Some(source)
@@ -423,10 +451,10 @@ fn merge_into_branch(repo_path: &str, source: &str, into: &str, options: &MergeO
         arguments.extend(["--message", message]);
     } else if let Some(kind) = kind.filter(|_| {
         revision == source && options.mode != "fastForwardOnly"
-            && resolve_commit(&worktree, "HEAD").is_ok_and(|head| !is_ancestor(&worktree, &source_sha, &head))
+            && resolve_commit(worktree, "HEAD").is_ok_and(|head| !is_ancestor(worktree, &source_sha, &head))
     }) {
         let object = if kind == "tag" {
-            git_output_allow_empty(&worktree, &["rev-parse", "--verify", "--end-of-options", source])?.trim().to_string()
+            git_output_allow_empty(worktree, &["rev-parse", "--verify", "--end-of-options", source])?.trim().to_string()
         } else {
             source_sha
         };
@@ -437,7 +465,7 @@ fn merge_into_branch(repo_path: &str, source: &str, into: &str, options: &MergeO
         } else {
             arguments.push("--no-log");
         }
-        let output = git_result_with_stdin(&worktree, &format_args, input.as_bytes())?;
+        let output = git_result_with_stdin(worktree, &format_args, input.as_bytes())?;
         if !output.status.success() {
             return Err(git_error_message(&output));
         }
@@ -446,10 +474,10 @@ fn merge_into_branch(repo_path: &str, source: &str, into: &str, options: &MergeO
         fs::write(&path, output.stdout).map_err(|error| error.to_string())?;
         let path = path.to_str().ok_or("The merge message path is not valid UTF-8.")?;
         arguments.extend(["--file", path, "--", revision]);
-        return run_worktree_operation(repo_path, &worktree, summary, &arguments, abort);
+        return run_worktree_operation(repo_path, worktree, summary, &arguments, abort);
     }
     arguments.extend(["--", revision]);
-    run_worktree_operation(repo_path, &worktree, summary, &arguments, abort)
+    run_worktree_operation(repo_path, worktree, summary, &arguments, abort)
 }
 
 #[git_nav_macros::http_command]
@@ -544,20 +572,13 @@ pub(crate) async fn delete_tag(repo_path: String, name: String) -> Result<Operat
 
 #[git_nav_macros::http_command]
 #[tauri::command]
-pub(crate) async fn cherry_pick_range(repo_path: String, base: String, tip: String) -> Result<OperationResult, String> {
+pub(crate) async fn cherry_pick_range(repo_path: String, base: String, tip: String, into: String) -> Result<OperationResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let worktree = idle_worktree(&repo_path)?;
-        if worktree_is_dirty(&worktree)? {
-            return Err("This worktree has uncommitted changes.".to_string());
-        }
         let range = format!("{base}..{tip}");
-        run_worktree_operation(
-            &repo_path,
-            &worktree,
-            format!("Cherry-picked {range}."),
-            &["cherry-pick", &range],
-            Some(&["cherry-pick", "--abort"]),
-        )
+        let summary = format!("Cherry-picked {range} onto {into}.");
+        on_branch(&repo_path, &into, |worktree| {
+            run_worktree_operation(&repo_path, worktree, summary, &["cherry-pick", &range], Some(&["cherry-pick", "--abort"]))
+        })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -565,46 +586,50 @@ pub(crate) async fn cherry_pick_range(repo_path: String, base: String, tip: Stri
 
 #[git_nav_macros::http_command]
 #[tauri::command]
-pub(crate) async fn revert_range(repo_path: String, base: String, tip: String) -> Result<OperationResult, String> {
+pub(crate) async fn revert_range(repo_path: String, base: String, tip: String, into: String) -> Result<OperationResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let worktree = idle_worktree(&repo_path)?;
-        if worktree_is_dirty(&worktree)? {
-            return Err("This worktree has uncommitted changes.".to_string());
-        }
         let range = format!("{base}..{tip}");
-        run_worktree_operation(
-            &repo_path,
-            &worktree,
-            format!("Reverted {range}."),
-            &["revert", "--no-edit", &range],
-            Some(&["revert", "--abort"]),
-        )
+        let summary = format!("Reverted {range} on {into}.");
+        on_branch(&repo_path, &into, |worktree| {
+            run_worktree_operation(&repo_path, worktree, summary, &["revert", "--no-edit", &range], Some(&["revert", "--abort"]))
+        })
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-#[git_nav_macros::http_command]
-#[tauri::command]
-pub(crate) async fn reset_current(repo_path: String, target: String, mode: String) -> Result<OperationResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let worktree = idle_worktree(&repo_path)?;
-        let sha = resolve_commit(&repo_path, &target)?;
-        let flag = match mode.as_str() {
-            "soft" => "--soft",
-            "hard" => "--hard",
-            _ => "--mixed",
-        };
-        run_worktree_operation(
-            &repo_path,
-            &worktree,
-            format!("Reset to {}.", &sha[..8.min(sha.len())]),
-            &["reset", flag, &sha],
+// A branch checked out nowhere has no files to keep or discard, so resetting it only moves the branch.
+fn reset_branch(repo_path: &str, target: &str, mode: &str, branch: &str, move_only: bool) -> Result<OperationResult, String> {
+    let sha = resolve_commit(repo_path, target)?;
+    let short = &sha[..8.min(sha.len())];
+    let flag = match mode {
+        "soft" => "--soft",
+        "hard" => "--hard",
+        _ => "--mixed",
+    };
+    let worktree = if move_only { None } else { worktree_for_branch(repo_path, branch)? };
+    let Some(worktree) = worktree else {
+        return run_worktree_operation(
+            repo_path,
+            repo_path,
+            format!("Moved {branch} to {short}."),
+            &["branch", "--force", branch, &sha],
             None,
-        )
-    })
-    .await
-    .map_err(|error| error.to_string())?
+        );
+    };
+    if let Some(operation) = pending_operation(&worktree) {
+        return Err(format!("{worktree} is already {}.", pending_operation_label(&operation)));
+    }
+    let summary = format!("Reset {branch} to {short}.");
+    run_worktree_operation(repo_path, &worktree, summary, &["reset", flag, &sha], None)
+}
+
+#[git_nav_macros::http_command]
+#[tauri::command]
+pub(crate) async fn reset_current(repo_path: String, target: String, mode: String, branch: String, move_only: bool) -> Result<OperationResult, String> {
+    tauri::async_runtime::spawn_blocking(move || reset_branch(&repo_path, &target, &mode, &branch, move_only))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
@@ -724,6 +749,116 @@ mod tests {
         assert_eq!(branch, "topic");
         assert_eq!(restored, "work in progress\n");
         assert!(stashes.trim().is_empty());
+    }
+
+    fn worktree_count(path: &str) -> usize {
+        git_output_allow_empty(path, &["worktree", "list", "--porcelain"])
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count()
+    }
+
+    #[test]
+    fn lands_work_on_a_branch_checked_out_nowhere_without_touching_the_checkout() {
+        let (path, run) = scratch_repository("branch-checked-out-nowhere");
+        let write = |name: &str, contents: &str| fs::write(Path::new(&path).join(name), contents).unwrap();
+        write("base.txt", "base\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "base"]);
+        run(&["branch", "release"]);
+        run(&["checkout", "--quiet", "-b", "topic"]);
+        write("topic.txt", "topic\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "topic"]);
+        run(&["checkout", "--quiet", "main"]);
+        let main_before = resolve_commit(&path, "main").unwrap();
+        let topic = resolve_commit(&path, "topic").unwrap();
+        let base = resolve_commit(&path, "topic~1").unwrap();
+
+        let range = format!("{base}..{topic}");
+        let picked = on_branch(&path, "release", |worktree| {
+            run_worktree_operation(&path, worktree, "picked".to_string(), &["cherry-pick", &range], Some(&["cherry-pick", "--abort"]))
+        })
+        .unwrap();
+        let release_subject = git_output(&path, &["log", "-1", "--format=%s", "release"]).unwrap();
+        let worktrees = worktree_count(&path);
+        let main_after = resolve_commit(&path, "main").unwrap();
+        let branch = current_branch(&path);
+        fs::remove_dir_all(&path).unwrap();
+
+        assert!(matches!(picked, OperationResult::Completed(_)));
+        assert_eq!(release_subject, "topic");
+        assert_eq!(worktrees, 1);
+        assert_eq!(main_after, main_before);
+        assert_eq!(branch.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn leaves_a_branch_checked_out_nowhere_alone_when_a_merge_into_it_conflicts() {
+        let (path, run) = scratch_repository("merge-into-checked-out-nowhere");
+        let write = |contents: &str| fs::write(Path::new(&path).join("shared.txt"), contents).unwrap();
+        write("base\n");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "base"]);
+        run(&["checkout", "--quiet", "-b", "release"]);
+        write("release\n");
+        run(&["commit", "--quiet", "--all", "--message", "release"]);
+        run(&["checkout", "--quiet", "-b", "topic", "main"]);
+        write("topic\n");
+        run(&["commit", "--quiet", "--all", "--message", "topic"]);
+        run(&["checkout", "--quiet", "main"]);
+        let release_before = resolve_commit(&path, "release").unwrap();
+
+        let options = MergeOptions { mode: "default".to_string(), message: None };
+        let result = merge_into_branch(&path, "refs/heads/topic", "release", &options).unwrap();
+        let release_after = resolve_commit(&path, "release").unwrap();
+        let worktrees = worktree_count(&path);
+        let dirty = worktree_is_dirty(&path).unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        let OperationResult::Failed(failure) = result else {
+            panic!("a conflicting merge should not complete");
+        };
+        assert_eq!(failure.files, vec!["shared.txt".to_string()]);
+        assert_eq!(release_after, release_before);
+        assert_eq!(worktrees, 1);
+        assert!(!dirty);
+    }
+
+    #[test]
+    fn resets_a_branch_checked_out_nowhere_by_moving_it() {
+        let (path, run) = scratch_repository("reset-checked-out-nowhere");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        let base = resolve_commit(&path, "HEAD").unwrap();
+        run(&["commit", "--quiet", "--allow-empty", "--message", "next"]);
+        run(&["branch", "release"]);
+        let main_before = resolve_commit(&path, "main").unwrap();
+
+        let result = reset_branch(&path, &base, "hard", "release", true).unwrap();
+        let release = resolve_commit(&path, "release").unwrap();
+        let main_after = resolve_commit(&path, "main").unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        assert!(matches!(result, OperationResult::Completed(_)));
+        assert_eq!(release, base);
+        assert_eq!(main_after, main_before);
+    }
+
+    #[test]
+    fn move_only_reset_refuses_a_checked_out_branch() {
+        let (path, run) = scratch_repository("move-only-reset-checked-out");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        let base = resolve_commit(&path, "HEAD").unwrap();
+        run(&["commit", "--quiet", "--allow-empty", "--message", "next"]);
+        let before = resolve_commit(&path, "main").unwrap();
+
+        let result = reset_branch(&path, &base, "mixed", "main", true).unwrap();
+        let after = resolve_commit(&path, "main").unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        assert!(matches!(result, OperationResult::Failed(_)));
+        assert_eq!(after, before);
     }
 
     #[test]

@@ -234,7 +234,7 @@ export function useGraphSelection({
       return
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         clearSelection()
       }
     }
@@ -321,7 +321,6 @@ export function useGraphSelection({
     beginUserSelection,
     canSelectRange,
     clearSelection,
-    commitsSelection,
     rangeDrag,
     rowTarget,
     selectCommit,

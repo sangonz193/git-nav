@@ -12,13 +12,15 @@ import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { CommitBatch } from "../commit-graph"
+import type { PickerCandidate } from "../ref-picker-search"
 
 const mode = process.argv[2]
 const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
 const testingStash = mode === "stash"
+const testingMenus = mode === "menus"
 const filtered = mode === "filtered" || linked || rename
-const testingRefresh = mode === "refresh" || filtered
+const testingRefresh = mode === "refresh" || filtered || testingMenus
 const browser = mode === "browser"
 const undoingLate = mode === "undo-late"
 const undoing = mode === "undo" || undoingLate
@@ -122,7 +124,8 @@ const mockCommands = {
       case "project_snapshot":
         return {
           worktrees:
-            choosingWorktree ? [mainWorktree, worktree]
+            testingMenus ? [{ ...worktree, head: "commit-10", name: "feature" }]
+            : choosingWorktree ? [mainWorktree, worktree]
             : testingRefresh || testingStash || browser ? []
             : [worktree],
         }
@@ -199,6 +202,18 @@ const mockCommands = {
         return null
       }
       case "repository_state":
+        return testingMenus || mode === "refresh" ?
+            {
+              currentBranch: "main",
+              defaultBranch: "refs/heads/main",
+              headSha: "commit-0",
+              isDetached: false,
+              isDirty: false,
+              pendingOperation: null,
+              remote: testingMenus ? "origin" : null,
+              remotes: testingMenus ? ["origin"] : [],
+            }
+          : null
       case "unwatch_repository":
         return null
       default:
@@ -319,6 +334,7 @@ async function testBadges() {
 }
 
 function refs(n: number) {
+  if (testingMenus) return n === 10 ? ["refs/heads/feature"] : []
   if (!filtered || [9, 11].includes(n)) return []
   if (rename && Math.abs(n - 900) === 1) return []
   if (rename && n === 900)
@@ -381,6 +397,65 @@ async function testStashMenu() {
   )
   assert.ok(stashTrigger(1) === first, "first occurrence keeps its trigger")
   assert.ok(stashTrigger(2) === second, "second occurrence keeps its trigger")
+}
+
+async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
+  const key = (value: string, shiftKey = false) =>
+    new window.KeyboardEvent("keydown", { bubbles: true, key: value, shiftKey })
+  const open = (element: TestElement) =>
+    act(async () => {
+      element.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true }),
+      )
+    })
+  const menu = (depth: number) =>
+    window.document.querySelectorAll('[role="menu"]')[depth]!
+  const items = (depth: number) =>
+    [...menu(depth).querySelectorAll('[role="menuitem"]')].filter(
+      (item) => item.closest('[role="menu"]') === menu(depth),
+    )
+  const labels = (depth: number) => items(depth).map((item) => item.textContent)
+  const expand = async (depth: number, label: string) => {
+    const trigger = items(depth).find((item) => item.textContent === label)
+    assert.equal(trigger?.getAttribute("aria-haspopup"), "menu", label)
+    await act(async () => trigger!.dispatchEvent(key("ArrowRight")))
+  }
+
+  await open(branchChip)
+  assert.ok(labels(0).includes("Copy name"))
+  assert.ok(menu(0).textContent.includes("This branch"))
+  assert.ok(labels(0).includes("Check outChecked out in feature"))
+  assert.ok(labels(0).includes("Delete branchChecked out in feature"))
+  assert.ok(!labels(0).includes("Stage and commit"))
+  assert.ok(!labels(0).includes("Show diff"))
+  await expand(0, "Worktree feature")
+  assert.ok(menu(1).textContent.includes("This worktree"))
+  assert.ok(labels(1).includes("Stage and commit"))
+  await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+  await expand(0, "Commit commit-1")
+  assert.ok(labels(1).includes("Show diff"))
+  assert.ok(!labels(1).includes("Check out (detached)"))
+  assert.ok(!labels(1).includes("Copy name"))
+  await act(async () => menu(1).dispatchEvent(key("Escape")))
+  if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
+
+  const [tip, clicked, base] = rangeRows
+  await act(async () => tip.dispatchEvent(key("Enter")))
+  await act(async () => base.dispatchEvent(key("Enter", true)))
+  await open(clicked)
+  assert.ok(
+    rangeRows.every((row) => row.getAttribute("aria-selected") === "true"),
+  )
+  assert.ok(menu(0).textContent.includes("These 3 commits"))
+  assert.ok(labels(0).includes("Select only this commit"))
+  assert.ok(labels(0).includes("Show combined diff"))
+  assert.ok(labels(0).includes("Copy tip SHA"))
+  await expand(0, "Commit commit-1")
+  assert.ok(menu(1).textContent.includes("This commit"))
+  assert.ok(menu(1).textContent.includes("Subject 1"))
+  assert.ok(labels(1).includes("Show diff"))
+  await expand(1, "Copy")
+  assert.deepEqual(labels(2), ["SHA", "Subject"])
 }
 
 async function testRefresh() {
@@ -448,6 +523,12 @@ async function testRefresh() {
     )
   })
   if (testingStash) return testStashMenu()
+  if (testingMenus) {
+    await act(async () => send(0, 0, batch(0, 12)))
+    const branchChip =
+      row(10)!.querySelector<TestElement>(".commit-ref-branch")!
+    return testMenus(branchChip, [row(0)!, row(1)!, row(2)!])
+  }
   if (filtered) {
     const button = (label: string) =>
       [...window.document.querySelectorAll("button")].find(
@@ -462,6 +543,30 @@ async function testRefresh() {
   assert.ok(row(0), "initial batches render before completion")
   await act(async () => send(0, 1, batch(500, 500)))
   if (mode === "refresh") {
+    const firstRow = row(1)!
+    const secondRow = row(2)!
+    await act(async () => firstRow.dispatchEvent(key("Enter")))
+    await act(async () => {
+      secondRow.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          bubbles: true,
+          key: "Enter",
+          shiftKey: true,
+        }),
+      )
+      secondRow.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true }),
+      )
+    })
+    const rangeMenu = document.querySelector('[role="menu"]')!
+    assert.ok(rangeMenu.textContent.includes("These 2 commits"))
+    assert.ok(rangeMenu.textContent.includes("Into a branch"))
+    const selectOnly = [
+      ...rangeMenu.querySelectorAll<HTMLDivElement>('[role="menuitem"]'),
+    ].find((item) => item.textContent === "Select only this commit")!
+    await act(async () => selectOnly.click())
+    assert.equal(firstRow.getAttribute("aria-selected"), "false")
+    assert.equal(secondRow.getAttribute("aria-selected"), "true")
     const laneCanvases = () => [...container.querySelectorAll("canvas")]
     const [first] = laneCanvases()
     const changeRatio = (ratio: number) =>
@@ -500,6 +605,11 @@ async function testRefresh() {
   const openMenu = () => window.document.querySelector('[role="menu"]')
   const menu = openMenu()
   assert.ok(menu)
+  assert.ok(
+    [...menu.querySelectorAll('[role="menuitem"]')].some(
+      (item) => item.textContent === "Select",
+    ),
+  )
   await act(async () => refresh())
   await act(async () => send(1, 0, batch(-200, 500)))
   await act(async () => streams[1].reject("git log failed"))
@@ -836,8 +946,190 @@ async function testFirstUndoAfterWorktreeSwitch() {
   ])
 }
 
+async function testComparePicker() {
+  const {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuSub,
+    ContextMenuSubContent,
+    ContextMenuSubTrigger,
+    ContextMenuTrigger,
+  } = await import("@workspace/shadcn/components/context-menu")
+  const { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } =
+    await import("@workspace/shadcn/components/dropdown-menu")
+  const { contextMenuComponents, dropdownMenuComponents } =
+    await import("../menu-sections")
+  const { RefPicker } = await import("../ref-picker")
+
+  const action = (name: string) => () => actions.push(name)
+  const candidates: PickerCandidate[] = [
+    {
+      disabled: "Unavailable",
+      key: "disabled",
+      kind: "branch",
+      name: "disabled",
+      onSelect: action("disabled"),
+    },
+    { key: "main", kind: "branch", name: "main", onSelect: action("main") },
+    {
+      key: "release",
+      kind: "branch",
+      name: "release",
+      onSelect: action("release"),
+    },
+  ]
+  const search = () =>
+    window.document.querySelector<typeof window.HTMLInputElement.prototype>(
+      "input[aria-label=Search]",
+    )
+  const press = (key: string) =>
+    new window.KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key,
+    })
+
+  await act(async () =>
+    root.render(
+      <ContextMenu>
+        <ContextMenuTrigger id="context-trigger">
+          Context trigger
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger id="compare-trigger">
+              Compare with
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <RefPicker
+                candidates={candidates}
+                components={contextMenuComponents}
+                loading={false}
+              />
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        </ContextMenuContent>
+      </ContextMenu>,
+    ),
+  )
+  await act(async () =>
+    window.document.getElementById("context-trigger")!.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  )
+  await act(async () =>
+    window.document
+      .getElementById("compare-trigger")!
+      .dispatchEvent(press("ArrowRight")),
+  )
+  await waitUntil(() => Boolean(search()))
+  const field = search()!
+  const content = field.closest('[role="menu"]') as TestElement
+  await act(async () => field.dispatchEvent(press("ArrowDown")))
+  const item = window.document.activeElement!
+  assert.equal(item.getAttribute("role"), "menuitem")
+  await act(async () => item.dispatchEvent(press("r")))
+  assert.equal(field.value, "r")
+  assert.equal(window.document.activeElement, field)
+  await act(async () => {
+    content.focus()
+    content.dispatchEvent(press("Backspace"))
+  })
+  assert.equal(field.value, "")
+  assert.equal(window.document.activeElement, field)
+  await act(async () => search()!.dispatchEvent(press("Enter")))
+  await waitUntil(() => !window.document.querySelector('[role="menu"]'))
+  assert.deepEqual(actions, ["main"])
+
+  await act(async () =>
+    root.render(
+      <DropdownMenu>
+        <DropdownMenuTrigger data-testid="sheet-trigger">
+          Sheet dropdown trigger
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <RefPicker
+            candidates={candidates}
+            components={dropdownMenuComponents}
+            loading={false}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    ),
+  )
+  await act(async () =>
+    window.document
+      .querySelector('[data-testid="sheet-trigger"]')!
+      .dispatchEvent(press("Enter")),
+  )
+  await waitUntil(() => Boolean(search()))
+  await act(async () => search()!.dispatchEvent(press("Enter")))
+  await waitUntil(() => !window.document.querySelector('[role="menu"]'))
+  assert.deepEqual(actions, ["main", "main"])
+}
+
+async function testFailedBranchLookup() {
+  const { OperationDialog } = await import("../commit-operation-menu")
+  const commit = {
+    activeLanes: [],
+    author: "Ada",
+    date: "2026-01-01T00:00:00Z",
+    hash: "commit-1",
+    incomingLanes: [],
+    lane: 0,
+    laneCount: 1,
+    parentLanes: [],
+    parents: ["commit-2"],
+    refs: [],
+    subject: "Subject 1",
+  }
+  let closed = false
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <OperationDialog
+          onClose={() => {
+            closed = true
+          }}
+          onCompleted={() => {}}
+          repoPath={repoPath}
+          request={{
+            id: "resetBranch",
+            into: { branch: "release", worktreePath: "/code/release" },
+            repository: {
+              currentBranch: "main",
+              defaultBranch: "refs/heads/main",
+              headSha: "commit-0",
+              isDetached: false,
+              isDirty: false,
+              pendingOperation: null,
+              remote: null,
+              remotes: [],
+            },
+            source: null,
+            target: {
+              base: null,
+              branches: [],
+              commits: [commit],
+              kind: "commits",
+              tip: commit,
+            },
+          }}
+        />
+      </QueryClientProvider>,
+    ),
+  )
+  await waitUntil(() => closed)
+}
+
 try {
-  if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
+  if (mode === "compare-picker") await testComparePicker()
+  else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
+  else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
   else if (testingRefresh || testingStash) await testRefresh()
   else if (browser) await testBrowserWindows()

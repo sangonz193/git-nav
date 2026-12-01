@@ -70,13 +70,13 @@ import {
   type ViewConfig,
   type ViewConfigChange,
 } from "./commit-graph-view"
-import { OperationMenuItems } from "./commit-operation-menu"
-import { CHIP_ICONS } from "./commit-operations"
+import { applicableOperations, CHIP_ICONS } from "./commit-operations"
 import {
+  chipMenuEntry,
   dropdownMenuComponents,
-  stashMenuEntry,
-  type ChipMenuContext,
-} from "./row-chips"
+  operationItems,
+} from "./menu-sections"
+import type { ChipMenuContext } from "./row-chips"
 import type { useBranchCleanup } from "./use-branch-cleanup"
 import type { useBranchFastForward } from "./use-branch-fast-forward"
 import type { SyncStatus } from "./repository-sync"
@@ -204,6 +204,10 @@ export function GraphToolbar({
   worktrees: RowWorktree[]
 }) {
   const filterCount = activeFilterCount(filters)
+  const stashOperations =
+    menus.repository ?
+      applicableOperations(menus.repository, null, { kind: "worktree" })
+    : []
   return (
     <div className="flex items-center justify-between gap-1 border-b px-2 py-1">
       <div className="flex min-w-0 items-center gap-1">
@@ -345,15 +349,21 @@ export function GraphToolbar({
             <TooltipContent>Stashed changes</TooltipContent>
           </Tooltip>
           <DropdownMenuContent>
-            <OperationMenuItems
-              components={dropdownMenuComponents}
-              onSelect={menus.setRequest}
-              repository={menus.repository}
-              source={null}
-              target={{ kind: "worktree" }}
-            />
+            {operationItems(
+              dropdownMenuComponents,
+              stashOperations,
+              menus.setRequest,
+            )}
+            {stashOperations.length > 0 && stashes.length > 0 && (
+              <DropdownMenuSeparator />
+            )}
             {stashChips(stashes).map((chip) =>
-              stashMenuEntry(menus, chip, dropdownMenuComponents),
+              chipMenuEntry(
+                menus,
+                chip,
+                chip.entry.sha,
+                dropdownMenuComponents,
+              ),
             )}
             {stashes.length === 0 && !menus.repository?.isDirty && (
               <DropdownMenuItem disabled>Nothing is stashed</DropdownMenuItem>

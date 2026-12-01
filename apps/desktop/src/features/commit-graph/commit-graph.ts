@@ -94,6 +94,12 @@ export type DisplayRef = {
 
 export type RefKind = "branch" | "remote" | "tag"
 
+export const REF_LABELS = {
+  branch: "Branch",
+  remote: "Remote branch",
+  tag: "Tag",
+}
+
 export type StashChip = { entry: StashEntry; kind: "stash"; occurrence: number }
 
 // A stash is not a ref, but it occupies the same row and competes for the same width, so the two are ordered
@@ -518,6 +524,70 @@ export function branchesContaining(commits: Commit[], tipIndex: number) {
     }
   }
   return branches
+}
+
+export function defaultBranchHistory(
+  commits: Commit[],
+  defaultBranch: string | null | undefined,
+) {
+  if (!defaultBranch) {
+    return null
+  }
+  const defaultTip = commits.findIndex((commit) =>
+    commit.refs.some((decoration) => {
+      const ref = parseRef(decoration)
+      return (
+        ref !== null &&
+        refRevision({ kind: ref.kind, label: ref.name }) === defaultBranch
+      )
+    }),
+  )
+  if (defaultTip === -1) {
+    return null
+  }
+  const hashes = new Set([commits[defaultTip].hash])
+  for (let index = defaultTip; index < commits.length; index += 1) {
+    if (hashes.has(commits[index].hash)) {
+      commits[index].parents.forEach((parent) => hashes.add(parent))
+    }
+  }
+  return {
+    hashes,
+    name: defaultBranch.replace(/^refs\/(heads\/|remotes\/[^/]+\/)/, ""),
+  }
+}
+
+// Only first parents count because merging a branch does not make it a stack parent.
+export function stackParent(
+  commits: Commit[],
+  indexes: ReadonlyMap<string, number>,
+  defaultHistory: ReturnType<typeof defaultBranchHistory>,
+  branch: string,
+  sha: string,
+) {
+  if (!defaultHistory) {
+    return null
+  }
+  let hash = commits[indexes.get(sha) ?? -1]?.parents[0]
+  while (hash !== undefined && !defaultHistory.hashes.has(hash)) {
+    const commit = commits[indexes.get(hash) ?? -1]
+    if (!commit) {
+      return null
+    }
+    const parent = commit.refs
+      .map((decoration) => parseRef(decoration))
+      .find(
+        (ref) =>
+          ref?.kind === "branch" &&
+          ref.name !== branch &&
+          ref.name !== defaultHistory.name,
+      )
+    if (parent) {
+      return parent.name
+    }
+    hash = commit.parents[0]
+  }
+  return null
 }
 
 let relativeTimeFormatter: Intl.RelativeTimeFormat | null = null
