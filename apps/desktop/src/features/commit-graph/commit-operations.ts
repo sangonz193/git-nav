@@ -1433,11 +1433,20 @@ const deleteBranch: Operation = {
   icon: Trash2,
   group: "danger",
   destructive: true,
-  applicable: ({ target }) =>
-    target.kind === "branch" &&
-    !target.ref.checkedOut &&
-    target.ref.worktrees.length === 0,
+  applicable: ({ target }) => target.kind === "branch",
   label: () => "Delete branch",
+  unavailable: ({ target }) => {
+    if (!isRef(target)) {
+      return null
+    }
+    const [worktree] = target.ref.worktrees
+    return (
+      worktree ?
+        { before: "Checked out in ", kind: "worktree", name: worktree.name }
+      : target.ref.checkedOut ? "Checked out here"
+      : null
+    )
+  },
   description: ({ target }) =>
     `This deletes the local branch ${operandName(target)}. The commits stay until Git collects them.`,
   blocks: () => [],

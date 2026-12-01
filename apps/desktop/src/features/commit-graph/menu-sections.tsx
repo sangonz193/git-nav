@@ -11,6 +11,7 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
+  MousePointerClick,
   Terminal,
 } from "lucide-react"
 import {
@@ -56,7 +57,9 @@ import { BranchPicker, ComparePicker } from "./ref-picker"
 import {
   applicableOperations,
   CHIP_ICONS,
+  labelText,
   selectionLabel,
+  type NameKind,
   type Label,
   type Operand,
   type OperationRequest,
@@ -64,21 +67,32 @@ import {
 } from "./commit-operations"
 import type { ChipMenuContext } from "./row-chips"
 
+// Icons stay muted so the labels carry the menu; destructive items override it to keep their colour.
+const MUTED_ICONS = "[&_svg]:text-muted-foreground"
+
 export const contextMenuComponents: RefMenuComponents = {
-  Item: ContextMenuItem,
+  Item: ({ className, ...props }) => (
+    <ContextMenuItem className={cn(MUTED_ICONS, className)} {...props} />
+  ),
   Label: ContextMenuLabel,
   Separator: ContextMenuSeparator,
   Sub: ContextMenuSub,
   SubContent: ContextMenuSubContent,
-  SubTrigger: ContextMenuSubTrigger,
+  SubTrigger: (props) => (
+    <ContextMenuSubTrigger className={MUTED_ICONS} {...props} />
+  ),
 }
 export const dropdownMenuComponents: RefMenuComponents = {
-  Item: DropdownMenuItem,
+  Item: ({ className, ...props }) => (
+    <DropdownMenuItem className={cn(MUTED_ICONS, className)} {...props} />
+  ),
   Label: DropdownMenuLabel,
   Separator: DropdownMenuSeparator,
   Sub: DropdownMenuSub,
   SubContent: DropdownMenuSubContent,
-  SubTrigger: DropdownMenuSubTrigger,
+  SubTrigger: (props) => (
+    <DropdownMenuSubTrigger className={MUTED_ICONS} {...props} />
+  ),
 }
 const PULL_REQUEST_ICONS = {
   open: GitPullRequest,
@@ -103,7 +117,9 @@ export function operationItems(
     const Icon = operation.icon
     return (
       <Item
-        className={cn(operation.destructive && "text-destructive")}
+        className={cn(
+          operation.destructive && "text-destructive [&_svg]:text-destructive!",
+        )}
         disabled={unavailable !== null}
         key={operation.id}
         // The menu closes on the same gesture that picks an item, so a dialog opened here would still be under
@@ -186,14 +202,23 @@ function objectTitle(
   facts: (string | null | false | undefined)[],
 ) {
   const detail = facts.filter(Boolean).join(" · ")
+  const kind = typeof name === "string" ? undefined : name.kind
+  const Icon = kind && CHIP_ICONS[kind]
   return (
     <Label>
-      <span className="flex flex-col gap-1 py-1">
-        <span className="text-sm font-semibold text-foreground">
-          <LabelText label={name} />
+      <span className="flex flex-col gap-1 pt-1.5 pb-2">
+        <span className="flex items-center gap-2 text-[15px] font-semibold text-foreground [&_svg]:size-4 [&_svg]:shrink-0">
+          {Icon && <Icon />}
+          <LabelText
+            label={
+              typeof name === "string" ? name : { ...name, kind: undefined }
+            }
+          />
         </span>
         {detail && (
-          <span className="max-w-80 truncate font-normal">{detail}</span>
+          <span className={cn("max-w-80 truncate font-normal", Icon && "pl-6")}>
+            {detail}
+          </span>
         )}
       </span>
     </Label>
@@ -243,15 +268,31 @@ function renderMenu(
   ))
 }
 
+const SUBMENU_NOUNS: Partial<Record<NameKind, string>> = {
+  commit: "Commit",
+  worktree: "Worktree",
+}
+
 function submenu(
   components: RefMenuComponents,
   menu: ObjectMenu & { trigger: Label },
 ) {
   const { Sub, SubContent, SubTrigger } = components
+  const kind = typeof menu.trigger === "string" ? undefined : menu.trigger.kind
+  const trigger =
+    typeof menu.trigger === "string" ? menu.trigger : menu.trigger.name
+  const Icon = kind && CHIP_ICONS[kind]
   return (
     <Sub key={menu.key}>
       <SubTrigger>
-        <LabelText label={menu.trigger} />
+        {Icon && <Icon />}
+        <LabelText
+          label={
+            kind ?
+              { before: `${SUBMENU_NOUNS[kind]} `, name: trigger }
+            : trigger
+          }
+        />
       </SubTrigger>
       <SubContent>{renderMenu(components, menu)}</SubContent>
     </Sub>
@@ -284,7 +325,8 @@ function splitOperations(
                 <span
                   className={cn(
                     "contents",
-                    operation.destructive && "text-destructive",
+                    operation.destructive &&
+                      "text-destructive [&_svg]:text-destructive!",
                   )}
                 >
                   <Icon />
@@ -336,7 +378,7 @@ function selectionGroup(
       {groupLabel(components, "With selected")}
       <Label>
         <span className="-mt-1.5 block font-normal">
-          <LabelText label={selectionLabel(menus.selection)} />
+          {labelText(selectionLabel(menus.selection))}
         </span>
       </Label>
       {operationItems(components, entries, menus.setRequest)}
@@ -443,7 +485,6 @@ function refMenu(
   inSheet: boolean,
 ) {
   const { Item, Sub, SubContent, SubTrigger } = components
-  const Icon = CHIP_ICONS[ref.kind]
   const entries = operations(menus, refSelection(ref, sha))
   const selected =
     menus.selectedRef !== null &&
@@ -466,7 +507,7 @@ function refMenu(
     own: [
       !inSheet && (
         <Item key="select" onSelect={() => menus.selectRef(ref, sha)}>
-          <Icon />
+          <MousePointerClick />
           {selected ? "Clear selection" : "Select"}
         </Item>
       ),
@@ -636,7 +677,7 @@ export function chipMenuSections(
           exclude: refPart?.ids,
           select: [
             <Item key="select" onSelect={() => menus.selectCommit(commit.tip)}>
-              <CHIP_ICONS.commit />
+              <MousePointerClick />
               Select
             </Item>,
           ],

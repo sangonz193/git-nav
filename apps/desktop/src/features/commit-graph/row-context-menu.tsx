@@ -1,5 +1,5 @@
 import { ContextMenuItem } from "@workspace/shadcn/components/context-menu"
-import { GitCommitHorizontal, GitCompareArrows } from "lucide-react"
+import { MousePointerClick } from "lucide-react"
 
 import { type Commit, type CommitSelection, type RowChip } from "./commit-graph"
 import {
@@ -36,12 +36,12 @@ export function RowContextMenuBody({
     contextMenuComponents,
     [
       <ContextMenuItem key="select" onSelect={() => menus.selectCommit(commit)}>
-        <GitCommitHorizontal />
+        <MousePointerClick />
         {target.commits.length > 1 ? "Select only this commit" : "Select"}
       </ContextMenuItem>,
       canSelectRange(index) && (
         <ContextMenuItem key="range" onSelect={() => selectRangeTo(commit)}>
-          <GitCompareArrows />
+          <MousePointerClick />
           Select range to here
         </ContextMenuItem>
       ),
