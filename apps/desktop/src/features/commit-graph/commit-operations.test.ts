@@ -120,10 +120,7 @@ describe("applicableOperations", () => {
       "checkout",
       "push",
       "mergeIntoCurrent",
-      "createBranch",
-      "createTag",
       "renameBranch",
-      "resetCurrent",
       "deleteBranch",
     ])
   })
@@ -132,6 +129,15 @@ describe("applicableOperations", () => {
     expect(ids(null, ref(["HEAD -> refs/heads/main"], "a"))).not.toContain(
       "checkout",
     )
+  })
+
+  test("offers the operations that start from a point in history on a single commit", () => {
+    const single = commitSelection(history, 1, 1)!
+
+    expect(ids(null, single)).toEqual(
+      expect.arrayContaining(["createBranch", "createTag", "resetCurrent"]),
+    )
+    expect(ids(null, range)).not.toContain("createTag")
   })
 
   test("drops the operations a tag cannot take part in", () => {
@@ -465,11 +471,13 @@ describe("creating a local branch from a remote ref", () => {
     })
   })
 
+  test("leaves branching from a remote ref with nothing to track to its commit", () => {
+    expect(ids(null, orphanedRemote)).not.toContain("createBranch")
+  })
+
   test.each([
     ["origin/release", true, true],
     ["origin/release", true, false],
-    ["pr/110", false, true],
-    ["pr/110", false, false],
   ] as const)(
     "creates a branch from %s with tracking %s and checkout %s",
     (name, track, checkout) => {
@@ -529,22 +537,6 @@ test("plans operations against the remote ref when a local branch shares its nam
     argv: ["git", "rebase", "--onto", revision, "c", name],
     args: { onto: revision },
   })
-
-  const reset = entryFor(null, target, "resetCurrent")
-  expect(
-    reset.operation.plan(reset.request, { mode: "soft" }, IDLE),
-  ).toMatchObject({
-    argv: ["git", "reset", "--soft", revision],
-    args: { target: revision },
-  })
-
-  const tag = entryFor(null, target, "createTag")
-  expect(
-    tag.operation.plan(tag.request, { name: "v2", message: "" }, IDLE),
-  ).toMatchObject({
-    argv: ["git", "tag", "v2", revision],
-    args: { target: revision },
-  })
 })
 
 test.each([
@@ -576,30 +568,6 @@ test.each([
     })
     expect(rebase.operation.needs?.(rebase.request, {})).toMatchObject({
       mergeBase: ["refs/heads/topic", revision],
-    })
-
-    const reset = entryFor(null, target, "resetCurrent")
-    expect(
-      reset.operation.plan(reset.request, { mode: "soft" }, IDLE),
-    ).toMatchObject({
-      argv: ["git", "reset", "--soft", revision],
-      args: { target: revision },
-    })
-
-    const tag = entryFor(null, target, "createTag")
-    expect(
-      tag.operation.plan(tag.request, { name: "v2", message: "" }, IDLE),
-    ).toMatchObject({
-      argv: ["git", "tag", "v2", revision],
-      args: { target: revision },
-    })
-
-    const branch = entryFor(null, target, "createBranch")
-    expect(
-      branch.operation.plan(branch.request, { name: "next" }, IDLE),
-    ).toMatchObject({
-      argv: ["git", "branch", "next", revision],
-      args: { startPoint: revision },
     })
 
     const checkout = entryFor(null, target, "checkout")

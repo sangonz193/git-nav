@@ -4,59 +4,20 @@ import { cn } from "@workspace/shadcn/lib/utils"
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@workspace/shadcn/components/context-menu"
-import {
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-} from "@workspace/shadcn/components/dropdown-menu"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import {
-  AppWindow,
-  Archive,
-  Cloud,
-  CloudOff,
-  CodeXml,
-  Copy,
-  ExternalLink,
-  FileDiff,
-  FilePen,
-  FolderOpen,
-  GitBranch,
-  GitGraph,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-  Terminal,
-} from "lucide-react"
+import { AppWindow, Archive, Cloud, CloudOff, FilePen } from "lucide-react"
 
-import { refLabel } from "../diff/diff-title"
-import {
-  worktreeDisplayName,
-  worktreeTooltip,
-} from "../working-tree/working-tree-state"
+import { worktreeTooltip } from "../working-tree/working-tree-state"
 import {
   chipKey,
   chipLabel,
   PULL_REQUEST_STATE_LABELS,
-  refName,
-  refRevision,
-  refSelection,
   refSyncLabel,
   sameRef,
   splitRefLabel,
@@ -64,28 +25,28 @@ import {
   worktreeChanges,
   worktreeDescription,
   worktreeTooltipFacts,
+  type Commit,
+  type CommitSelection,
   type DisplayRef,
-  type PullRequestState,
   type RowChip,
   type RowWorktree,
   type Selection,
-  type StashChip,
   type StashEntry,
 } from "./commit-graph"
-import { LabelText, OperationMenuItems } from "./commit-operation-menu"
 import {
   CHIP_ICONS,
-  OPERATION_GROUPS,
-  type Label,
-  type OperationGroup,
   type OperationRequest,
-  type RefMenuComponents,
   type RepositoryState,
 } from "./commit-operations"
+import { pullRequestIcon } from "./menu-sections"
+import { ChipMenuBody } from "./row-context-menu"
 
 export type ChipMenuContext = {
+  commitTarget: (sha: string) => CommitSelection | null
   copyText: (value: string) => void
+  openCommitDiff: (commit: Commit) => void
   openPullRequest: (url: string) => void
+  openRangeDiff: (selection: CommitSelection) => void
   openRefDiff: (ref: DisplayRef) => void
   openStashDiff: (entry: StashEntry) => void
   openWorkingTree: (worktree: RowWorktree) => void
@@ -93,327 +54,11 @@ export type ChipMenuContext = {
   openWorktreeGraph: (worktree: RowWorktree) => void
   openWorktreeDiff: (worktree: RowWorktree) => void
   repository: RepositoryState | null
+  selectCommit: (commit: Commit) => void
   selectRef: (ref: DisplayRef, sha: string) => void
   selectedRef: { ref: DisplayRef; sha: string } | null
   selection: Selection | null
   setRequest: (request: OperationRequest) => void
-}
-
-export const contextMenuComponents: RefMenuComponents = {
-  Item: ContextMenuItem,
-  Label: ContextMenuLabel,
-  Separator: ContextMenuSeparator,
-  Sub: ContextMenuSub,
-  SubContent: ContextMenuSubContent,
-  SubTrigger: ContextMenuSubTrigger,
-}
-export const dropdownMenuComponents: RefMenuComponents = {
-  Item: DropdownMenuItem,
-  Label: DropdownMenuLabel,
-  Separator: DropdownMenuSeparator,
-  Sub: DropdownMenuSub,
-  SubContent: DropdownMenuSubContent,
-  SubTrigger: DropdownMenuSubTrigger,
-}
-export const SELECTION_LABELS = {
-  branch: "Branch",
-  remote: "Remote branch",
-  tag: "Tag",
-}
-// Destructive operations sit at the bottom of a menu, after anything that only reads the repository.
-export const DANGER_GROUPS: OperationGroup[] = ["danger"]
-export const SAFE_GROUPS = OPERATION_GROUPS.filter(
-  (group) => !DANGER_GROUPS.includes(group),
-)
-const PULL_REQUEST_ICONS = {
-  open: GitPullRequest,
-  draft: GitPullRequestDraft,
-  merged: GitMerge,
-  closed: GitPullRequestClosed,
-}
-
-function pullRequestIcon(state: PullRequestState) {
-  const Icon = PULL_REQUEST_ICONS[state]
-  return <Icon />
-}
-
-export function menuHeader(
-  { Label, Separator }: RefMenuComponents,
-  name: Label,
-  detail?: string | null,
-) {
-  return (
-    <>
-      <Label>
-        <span className="block max-w-80 text-foreground">
-          <LabelText label={name} />
-        </span>
-        {detail && (
-          <span className="block max-w-80 truncate font-normal">{detail}</span>
-        )}
-      </Label>
-      <Separator />
-    </>
-  )
-}
-
-function refMenuItems(
-  menus: ChipMenuContext,
-  ref: DisplayRef,
-  sha: string,
-  components: RefMenuComponents,
-) {
-  return (
-    <>
-      {menuHeader(
-        components,
-        { kind: ref.kind, name: refName(ref) },
-        syncDescription(ref) ?? SELECTION_LABELS[ref.kind],
-      )}
-      {refMenuActions(menus, ref, sha, components)}
-    </>
-  )
-}
-
-export function refMenuActions(
-  menus: ChipMenuContext,
-  ref: DisplayRef,
-  sha: string,
-  components: RefMenuComponents,
-  { showCompare = true }: { showCompare?: boolean } = {},
-) {
-  const { Item, Sub, SubContent, SubTrigger } = components
-  const reference = refName(ref)
-  const defaultBranch = menus.repository?.defaultBranch
-  return (
-    <>
-      <OperationMenuItems
-        components={components}
-        groups={SAFE_GROUPS}
-        onSelect={menus.setRequest}
-        repository={menus.repository}
-        source={menus.selection}
-        target={refSelection(ref, sha)}
-      />
-      {showCompare && refRevision(ref) !== defaultBranch && (
-        <Item onSelect={() => menus.openRefDiff(ref)}>
-          <FileDiff />
-          {`Compare with ${defaultBranch ? refLabel(defaultBranch) : "the default branch"}`}
-        </Item>
-      )}
-      <Item onSelect={() => menus.copyText(reference)}>
-        <Copy />
-        {`Copy ${SELECTION_LABELS[ref.kind].toLowerCase()} name`}
-      </Item>
-      {ref.pullRequests.map((pullRequest) => (
-        <Item
-          key={pullRequest.url}
-          onSelect={() => menus.openPullRequest(pullRequest.url)}
-        >
-          {pullRequestIcon(pullRequest.state)}
-          {`Open pull request ${ref.pullRequests.length > 1 ? pullRequest.repository : ""}#${pullRequest.number}`}
-        </Item>
-      ))}
-      {ref.worktrees.length > 0 && (
-        <Sub>
-          <SubTrigger>
-            <ExternalLink />
-            {ref.worktrees.length === 1 && !ref.worktrees[0].isCurrent ?
-              <LabelText
-                label={{
-                  before: "Open ",
-                  kind: "worktree",
-                  name: ref.worktrees[0].name,
-                  after: " in",
-                }}
-              />
-            : "Open in"}
-          </SubTrigger>
-          <SubContent>
-            {ref.worktrees.flatMap((worktree) => {
-              const suffix =
-                ref.worktrees.length > 1 ? ` (${worktree.name})` : ""
-              return [
-                worktree.isCurrent ? null : (
-                  <Item
-                    key={`${worktree.path}-graph`}
-                    onSelect={() => menus.openWorktreeGraph(worktree)}
-                  >
-                    <GitGraph />
-                    {`Graph tab${suffix}`}
-                  </Item>
-                ),
-                <Item
-                  key={`${worktree.path}-vscode`}
-                  onSelect={() => menus.openWorktree(worktree.path, "vscode")}
-                >
-                  <CodeXml />
-                  {`VS Code${suffix}`}
-                </Item>,
-                <Item
-                  key={`${worktree.path}-terminal`}
-                  onSelect={() => menus.openWorktree(worktree.path, "terminal")}
-                >
-                  <Terminal />
-                  {`Terminal${suffix}`}
-                </Item>,
-                <Item
-                  key={`${worktree.path}-finder`}
-                  onSelect={() => menus.openWorktree(worktree.path, "finder")}
-                >
-                  <FolderOpen />
-                  {`File manager${suffix}`}
-                </Item>,
-              ]
-            })}
-          </SubContent>
-        </Sub>
-      )}
-      {ref.worktrees.map((worktree) => (
-        <Item
-          key={`${worktree.path}-working-tree`}
-          onSelect={() => menus.openWorkingTree(worktree)}
-        >
-          <FilePen />
-          {ref.worktrees.length > 1 ?
-            `Stage and commit (${worktree.name})`
-          : "Stage and commit"}
-        </Item>
-      ))}
-      {ref.worktrees.map((worktree) => (
-        <Item
-          key={`${worktree.path}-copy-path`}
-          onSelect={() => menus.copyText(worktree.path)}
-        >
-          <Copy />
-          {ref.worktrees.length > 1 ?
-            `Copy path (${worktree.name})`
-          : "Copy path"}
-        </Item>
-      ))}
-      <OperationMenuItems
-        components={components}
-        groups={DANGER_GROUPS}
-        onSelect={menus.setRequest}
-        repository={menus.repository}
-        separator="before"
-        source={menus.selection}
-        target={refSelection(ref, sha)}
-      />
-    </>
-  )
-}
-
-function refMenuEntry(
-  menus: ChipMenuContext,
-  ref: DisplayRef,
-  sha: string,
-  key: string,
-  components: RefMenuComponents,
-) {
-  const { Item, Sub, SubContent, SubTrigger } = components
-  return (
-    <Sub key={key}>
-      <SubTrigger>
-        <LabelText label={{ kind: ref.kind, name: ref.label }} />
-      </SubTrigger>
-      <SubContent>
-        <Item onSelect={() => menus.selectRef(ref, sha)}>
-          <GitBranch />
-          {`Select ${refName(ref)}`}
-        </Item>
-        {refMenuItems(menus, ref, sha, components)}
-      </SubContent>
-    </Sub>
-  )
-}
-
-function stashMenuItems(
-  menus: ChipMenuContext,
-  entry: StashEntry,
-  components: RefMenuComponents,
-) {
-  const { Item } = components
-  return (
-    <>
-      {menuHeader(
-        components,
-        { kind: "stash", name: entry.name },
-        entry.message,
-      )}
-      <OperationMenuItems
-        components={components}
-        groups={SAFE_GROUPS}
-        onSelect={menus.setRequest}
-        repository={menus.repository}
-        source={null}
-        target={{ kind: "stash", entry }}
-      />
-      <Item onSelect={() => menus.openStashDiff(entry)}>
-        <FileDiff />
-        Show stashed changes
-      </Item>
-      <OperationMenuItems
-        components={components}
-        groups={DANGER_GROUPS}
-        onSelect={menus.setRequest}
-        repository={menus.repository}
-        separator="before"
-        source={null}
-        target={{ kind: "stash", entry }}
-      />
-    </>
-  )
-}
-
-export function stashMenuEntry(
-  menus: ChipMenuContext,
-  chip: StashChip,
-  components: RefMenuComponents,
-) {
-  const { entry } = chip
-  const { Sub, SubContent, SubTrigger } = components
-  return (
-    <Sub key={chipKey(chip)}>
-      <SubTrigger>
-        <LabelText
-          label={{
-            kind: "stash",
-            name: `${entry.name}${entry.branch ? ` · ${entry.branch}` : ""}`,
-          }}
-        />
-      </SubTrigger>
-      <SubContent>{stashMenuItems(menus, entry, components)}</SubContent>
-    </Sub>
-  )
-}
-
-function chipMenuItems(
-  menus: ChipMenuContext,
-  chip: RowChip,
-  sha: string,
-  components: RefMenuComponents,
-) {
-  if (chip.kind === "stash") {
-    return stashMenuItems(menus, chip.entry, components)
-  }
-  return chip.kind === "worktree" ?
-      worktreeMenuItems(menus, chip.worktree, components)
-    : refMenuItems(menus, chip.ref, sha, components)
-}
-
-export function chipMenuEntry(
-  menus: ChipMenuContext,
-  chip: RowChip,
-  sha: string,
-  components: RefMenuComponents,
-) {
-  if (chip.kind === "stash") {
-    return stashMenuEntry(menus, chip, components)
-  }
-  return chip.kind === "worktree" ?
-      worktreeMenuEntry(menus, chip.worktree, components)
-    : refMenuEntry(menus, chip.ref, sha, chipKey(chip), components)
 }
 
 function worktreeMarker(worktree: RowWorktree) {
@@ -436,92 +81,6 @@ function worktreeMarker(worktree: RowWorktree) {
         </span>
       )}
     </span>
-  )
-}
-
-function worktreeOpenItems(
-  menus: ChipMenuContext,
-  worktree: RowWorktree,
-  { Item, Sub, SubContent, SubTrigger }: RefMenuComponents,
-) {
-  return (
-    <Sub>
-      <SubTrigger>
-        <ExternalLink />
-        Open in
-      </SubTrigger>
-      <SubContent>
-        {!worktree.isCurrent && (
-          <Item onSelect={() => menus.openWorktreeGraph(worktree)}>
-            <GitGraph />
-            Graph tab
-          </Item>
-        )}
-        <Item onSelect={() => menus.openWorktree(worktree.path, "vscode")}>
-          <CodeXml />
-          VS Code
-        </Item>
-        <Item onSelect={() => menus.openWorktree(worktree.path, "terminal")}>
-          <Terminal />
-          Terminal
-        </Item>
-        <Item onSelect={() => menus.openWorktree(worktree.path, "finder")}>
-          <FolderOpen />
-          File manager
-        </Item>
-      </SubContent>
-    </Sub>
-  )
-}
-
-function worktreeMenuItems(
-  menus: ChipMenuContext,
-  worktree: RowWorktree,
-  components: RefMenuComponents,
-) {
-  const { Item } = components
-  const changes = worktreeChanges(worktree)
-  return (
-    <>
-      {menuHeader(
-        components,
-        { kind: "worktree", name: worktreeDisplayName(worktree) },
-        worktreeDescription(worktree),
-      )}
-      {changes > 0 && (
-        <Item onSelect={() => menus.openWorktreeDiff(worktree)}>
-          <FileDiff />
-          {`Show ${changes} uncommitted change${changes === 1 ? "" : "s"}`}
-        </Item>
-      )}
-      <Item onSelect={() => menus.openWorkingTree(worktree)}>
-        <FilePen />
-        Stage and commit
-      </Item>
-      <Item onSelect={() => menus.copyText(worktree.path)}>
-        <Copy />
-        Copy path
-      </Item>
-      {worktreeOpenItems(menus, worktree, components)}
-    </>
-  )
-}
-
-function worktreeMenuEntry(
-  menus: ChipMenuContext,
-  worktree: RowWorktree,
-  components: RefMenuComponents,
-) {
-  const { Sub, SubContent, SubTrigger } = components
-  return (
-    <Sub key={worktree.path}>
-      <SubTrigger>
-        <LabelText
-          label={{ kind: "worktree", name: worktreeDisplayName(worktree) }}
-        />
-      </SubTrigger>
-      <SubContent>{worktreeMenuItems(menus, worktree, components)}</SubContent>
-    </Sub>
   )
 }
 
@@ -747,7 +306,7 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
         <TooltipContent>{chipTooltip(chip)}</TooltipContent>
       </Tooltip>
       <ContextMenuContent>
-        {chipMenuItems(menus, chip, sha, contextMenuComponents)}
+        <ChipMenuBody chip={chip} menus={menus} sha={sha} />
       </ContextMenuContent>
     </ContextMenu>
   )

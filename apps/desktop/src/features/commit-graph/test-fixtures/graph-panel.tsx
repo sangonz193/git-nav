@@ -17,8 +17,9 @@ const mode = process.argv[2]
 const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
 const testingStash = mode === "stash"
+const testingMenus = mode === "menus"
 const filtered = mode === "filtered" || linked || rename
-const testingRefresh = mode === "refresh" || filtered
+const testingRefresh = mode === "refresh" || filtered || testingMenus
 const browser = mode === "browser"
 const undoingLate = mode === "undo-late"
 const undoing = mode === "undo" || undoingLate
@@ -122,7 +123,8 @@ const mockCommands = {
       case "project_snapshot":
         return {
           worktrees:
-            choosingWorktree ? [mainWorktree, worktree]
+            testingMenus ? [{ ...worktree, head: "commit-10", name: "feature" }]
+            : choosingWorktree ? [mainWorktree, worktree]
             : testingRefresh || testingStash || browser ? []
             : [worktree],
         }
@@ -199,6 +201,18 @@ const mockCommands = {
         return null
       }
       case "repository_state":
+        return testingMenus ?
+            {
+              currentBranch: "main",
+              defaultBranch: "main",
+              headSha: "commit-0",
+              isDetached: false,
+              isDirty: false,
+              pendingOperation: null,
+              remote: "origin",
+              remotes: ["origin"],
+            }
+          : null
       case "unwatch_repository":
         return null
       default:
@@ -319,6 +333,7 @@ async function testBadges() {
 }
 
 function refs(n: number) {
+  if (testingMenus) return n === 10 ? ["refs/heads/feature"] : []
   if (!filtered || [9, 11].includes(n)) return []
   if (rename && Math.abs(n - 900) === 1) return []
   if (rename && n === 900)
@@ -381,6 +396,60 @@ async function testStashMenu() {
   )
   assert.ok(stashTrigger(1) === first, "first occurrence keeps its trigger")
   assert.ok(stashTrigger(2) === second, "second occurrence keeps its trigger")
+}
+
+async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
+  const key = (value: string, shiftKey = false) =>
+    new window.KeyboardEvent("keydown", { bubbles: true, key: value, shiftKey })
+  const open = (element: TestElement) =>
+    act(async () => {
+      element.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true }),
+      )
+    })
+  const menu = (depth: number) =>
+    window.document.querySelectorAll('[role="menu"]')[depth]!
+  const items = (depth: number) =>
+    [...menu(depth).querySelectorAll('[role="menuitem"]')].filter(
+      (item) => item.closest('[role="menu"]') === menu(depth),
+    )
+  const labels = (depth: number) => items(depth).map((item) => item.textContent)
+  const expand = async (depth: number, label: string) => {
+    const trigger = items(depth).find((item) => item.textContent === label)
+    assert.equal(trigger?.getAttribute("aria-haspopup"), "menu", label)
+    await act(async () => trigger!.dispatchEvent(key("ArrowRight")))
+  }
+
+  await open(branchChip)
+  assert.ok(labels(0).includes("Copy name"))
+  assert.ok(labels(0).includes("Checked out in feature"))
+  assert.ok(!labels(0).includes("Stage and commit"))
+  assert.ok(!labels(0).includes("Show diff"))
+  await expand(0, "feature")
+  assert.ok(labels(1).includes("Stage and commit"))
+  await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
+  await expand(0, "commit-1")
+  assert.ok(labels(1).includes("Show diff"))
+  assert.ok(!labels(1).includes("Check out (detached)"))
+  assert.ok(!labels(1).includes("Copy name"))
+  await act(async () => menu(1).dispatchEvent(key("Escape")))
+  if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
+
+  const [tip, clicked, base] = rangeRows
+  await act(async () => tip.dispatchEvent(key("Enter")))
+  await act(async () => base.dispatchEvent(key("Enter", true)))
+  await open(clicked)
+  assert.ok(
+    rangeRows.every((row) => row.getAttribute("aria-selected") === "true"),
+  )
+  assert.ok(menu(0).textContent.includes("3 commits"))
+  assert.ok(labels(0).includes("Show combined diff"))
+  assert.ok(labels(0).includes("Copy tip SHA"))
+  await expand(0, "commit-1")
+  assert.ok(menu(1).textContent.includes("Subject 1"))
+  assert.ok(labels(1).includes("Show diff"))
+  await expand(1, "Copy")
+  assert.deepEqual(labels(2), ["SHA", "Subject"])
 }
 
 async function testRefresh() {
@@ -448,6 +517,12 @@ async function testRefresh() {
     )
   })
   if (testingStash) return testStashMenu()
+  if (testingMenus) {
+    await act(async () => send(0, 0, batch(0, 12)))
+    const branchChip =
+      row(10)!.querySelector<TestElement>(".commit-ref-branch")!
+    return testMenus(branchChip, [row(0)!, row(1)!, row(2)!])
+  }
   if (filtered) {
     const button = (label: string) =>
       [...window.document.querySelectorAll("button")].find(

@@ -7,6 +7,7 @@ import {
   Cloud,
   Copy,
   GitBranch,
+  GitCommitHorizontal,
   GitGraph,
   GitMerge,
   LogIn,
@@ -119,9 +120,10 @@ export const OPERATION_GROUPS = [
 export type OperationGroup = (typeof OPERATION_GROUPS)[number]
 // A ref name is the part of a label that can run long, so it is kept apart for the menu to shorten on its own.
 // A worktree name looks just like a branch name, so the kind marks the name the way the chips already do.
-export type NameKind = RefKind | "stash" | "worktree"
+export type NameKind = RefKind | "commit" | "stash" | "worktree"
 export const CHIP_ICONS = {
   branch: GitBranch,
+  commit: GitCommitHorizontal,
   remote: Cloud,
   stash: Archive,
   tag: Tag,
@@ -211,6 +213,14 @@ function isRef(operand: Operand): operand is RefSelection {
 
 function isCommits(operand: Operand): operand is CommitSelection {
   return operand.kind === "commits"
+}
+
+function isSingleCommit(operand: Operand) {
+  return isCommits(operand) && operand.commits.length === 1
+}
+
+function isTrackable(operand: Operand) {
+  return operand.kind === "remote" && operand.ref.remote !== null
 }
 
 export function operandName(operand: Operand) {
@@ -1210,7 +1220,7 @@ const resetCurrent: Operation = {
   destructive: true,
   applicable: ({ repository, target }) =>
     Boolean(repository.currentBranch) &&
-    (isRef(target) || (isCommits(target) && target.commits.length === 1)) &&
+    isSingleCommit(target) &&
     operandSha(target) !== repository.headSha,
   label: ({ repository }) => ({
     before: "Reset ",
@@ -1282,9 +1292,10 @@ const createBranch: Operation = {
   id: "createBranch",
   icon: GitBranch,
   group: "refs",
-  applicable: ({ target }) =>
-    isRef(target) || (isCommits(target) && target.commits.length === 1),
-  label: () => "Create branch here",
+  // A branch made from a remote ref tracks it, which a branch made from the commit underneath would not.
+  applicable: ({ target }) => isTrackable(target) || isSingleCommit(target),
+  label: ({ target }) =>
+    isTrackable(target) ? "Create tracking branch" : "Create branch here",
   description: ({ target }) =>
     `The new branch starts at ${operandName(target)}.`,
   fields: () => [
@@ -1319,7 +1330,7 @@ const createBranch: Operation = {
   plan: ({ target }, values) => {
     const name = values.name.trim()
     const startPoint = operandRef(target)
-    const track = target.kind === "remote" && target.ref.remote !== null
+    const track = isTrackable(target)
     const checkout = flag(values, "checkout")
     return {
       argv:
@@ -1370,8 +1381,7 @@ const createTag: Operation = {
   id: "createTag",
   icon: Tag,
   group: "refs",
-  applicable: ({ target }) =>
-    isRef(target) || (isCommits(target) && target.commits.length === 1),
+  applicable: ({ target }) => isSingleCommit(target),
   label: () => "Create tag here",
   description: ({ target }) =>
     `The tag marks ${operandName(target)} and does not move with the branch.`,

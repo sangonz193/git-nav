@@ -13,7 +13,8 @@ import {
 } from "react"
 
 import { refName, type Commit, type Selection } from "./commit-graph"
-import { SELECTION_LABELS, type ChipMenuContext } from "./row-chips"
+import { SELECTION_LABELS } from "./menu-sections"
+import type { ChipMenuContext } from "./row-chips"
 import { SelectionDetails } from "./selection-details"
 import { canDiffSelection } from "./selection-diff"
 import { snapExpanded, type SheetDrag } from "./selection-sheet-snap"

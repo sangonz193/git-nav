@@ -321,7 +321,6 @@ export function useGraphSelection({
     beginUserSelection,
     canSelectRange,
     clearSelection,
-    commitsSelection,
     rangeDrag,
     rowTarget,
     selectCommit,

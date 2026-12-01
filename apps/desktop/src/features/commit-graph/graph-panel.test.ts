@@ -11,6 +11,7 @@ const modes = [
   "filtered",
   "linked",
   "stash",
+  "menus",
   "worktree",
   "undo",
   "undo-late",

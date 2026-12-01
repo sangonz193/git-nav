@@ -59,6 +59,7 @@ import { BranchFastForwardDialog } from "./branch-fast-forward-dialog"
 import {
   ancestryPath,
   clampGraphWidth,
+  commitSelection,
   displayRefs,
   fitGraphWidth,
   GRAPH_HEADER_HEIGHT,
@@ -113,13 +114,8 @@ import { diffTabs } from "./diff-tabs"
 import { GraphFilterStrip, GraphToolbar } from "./graph-toolbar"
 import { RowContextMenuBody } from "./row-context-menu"
 import { NARROW_SHEET_PANEL_WIDTH, SelectionSheet } from "./selection-sheet"
-import {
-  chipMenuEntry,
-  dropdownMenuComponents,
-  overflowTooltip,
-  rowChip,
-  type ChipMenuContext,
-} from "./row-chips"
+import { chipMenuEntry, dropdownMenuComponents } from "./menu-sections"
+import { overflowTooltip, rowChip, type ChipMenuContext } from "./row-chips"
 import { useBranchCleanup } from "./use-branch-cleanup"
 import { useBranchFastForward } from "./use-branch-fast-forward"
 import { useGraphData } from "./use-graph-data"
@@ -353,7 +349,6 @@ function CommitGraphPanelContent({
     beginUserSelection,
     canSelectRange,
     clearSelection,
-    commitsSelection,
     rangeDrag,
     rowTarget,
     selectCommit,
@@ -1068,10 +1063,20 @@ function CommitGraphPanelContent({
     (path: string, target: WorktreeTarget) => mutateWorktree({ path, target }),
     [mutateWorktree],
   )
+  const commitTarget = useCallback(
+    (sha: string) => {
+      const index = commitIndexesByHash.get(sha)
+      return index === undefined ? null : commitSelection(commits, index, index)
+    },
+    [commitIndexesByHash, commits],
+  )
   const menus = useMemo<ChipMenuContext>(
     () => ({
+      commitTarget,
       copyText,
+      openCommitDiff,
       openPullRequest: mutatePullRequest,
+      openRangeDiff,
       openRefDiff,
       openStashDiff,
       openWorktreeGraph,
@@ -1079,14 +1084,18 @@ function CommitGraphPanelContent({
       openWorktree: triggerWorktree,
       openWorktreeDiff,
       repository,
+      selectCommit,
       selectRef,
       selectedRef,
       selection,
       setRequest,
     }),
     [
+      commitTarget,
       copyText,
       mutatePullRequest,
+      openCommitDiff,
+      openRangeDiff,
       openRefDiff,
       openStashDiff,
       openWorktreeGraph,
@@ -1094,6 +1103,7 @@ function CommitGraphPanelContent({
       triggerWorktree,
       openWorktreeDiff,
       repository,
+      selectCommit,
       selectRef,
       selectedRef,
       selection,
@@ -1445,14 +1455,9 @@ function CommitGraphPanelContent({
                     canSelectRange={canSelectRange}
                     chips={chips}
                     commit={commit}
-                    diffSelectedRange={selected ? commitsSelection : null}
                     index={index}
                     menus={menus}
-                    openCommitDiff={openCommitDiff}
-                    openRangeDiff={openRangeDiff}
-                    selectCommit={selectCommit}
                     selectRangeTo={selectRangeTo}
-                    selected={selected}
                     targetForRow={rowTarget}
                   />
                 </ContextMenuContent>

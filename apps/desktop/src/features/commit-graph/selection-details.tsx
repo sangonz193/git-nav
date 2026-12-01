@@ -20,15 +20,10 @@ import {
   type RefSelection,
   type Selection,
 } from "./commit-graph"
-import { OperationMenuItems } from "./commit-operation-menu"
 import { divergenceTargets, rangeBaseHash } from "./selection-diff"
 import type { RefMenuComponents } from "./commit-operations"
-import {
-  DANGER_GROUPS,
-  refMenuActions,
-  SAFE_GROUPS,
-  type ChipMenuContext,
-} from "./row-chips"
+import { selectionSections } from "./menu-sections"
+import type { ChipMenuContext } from "./row-chips"
 
 type CommitDetails = {
   authorName: string
@@ -82,8 +77,9 @@ const listComponents: RefMenuComponents = {
       {children}
     </button>
   ),
-  // The sheet already names the selection in its header.
-  Label: () => null,
+  Label: ({ children }) => (
+    <div className="commit-graph-details-action-heading">{children}</div>
+  ),
   Separator: () => <hr className="commit-graph-details-separator" />,
   Sub: ({ children }) => <div>{children}</div>,
   SubContent: ({ children }) => (
@@ -696,50 +692,7 @@ export const SelectionDetails = memo(function SelectionDetails({
       <section className="commit-graph-details-section">
         <h3 className="commit-graph-details-heading">Actions</h3>
         <div className="commit-graph-details-actions">
-          {selection.kind !== "commits" ?
-            refMenuActions(
-              menus,
-              selection.ref,
-              selection.sha,
-              listComponents,
-              {
-                showCompare: false,
-              },
-            )
-          : <>
-              <OperationMenuItems
-                components={listComponents}
-                groups={SAFE_GROUPS}
-                onSelect={menus.setRequest}
-                repository={menus.repository}
-                source={selection}
-                target={selection}
-              />
-              <listComponents.Item
-                onSelect={() => menus.copyText(selection.tip.hash)}
-              >
-                <Copy />
-                Copy SHA
-              </listComponents.Item>
-              {singleCommit && (
-                <listComponents.Item
-                  onSelect={() => menus.copyText(singleCommit.subject)}
-                >
-                  <Copy />
-                  Copy commit subject
-                </listComponents.Item>
-              )}
-              <OperationMenuItems
-                components={listComponents}
-                groups={DANGER_GROUPS}
-                onSelect={menus.setRequest}
-                repository={menus.repository}
-                separator="before"
-                source={selection}
-                target={selection}
-              />
-            </>
-          }
+          {selectionSections(menus, selection, listComponents)}
         </div>
       </section>
     </div>
