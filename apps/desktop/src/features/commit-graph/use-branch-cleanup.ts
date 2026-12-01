@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
-import { invoke, isDesktop } from "@/lib/ipc"
+import { invoke } from "@/lib/ipc"
 import { toast } from "@workspace/shadcn/components/sonner"
 import { useEffect, useState } from "react"
 
@@ -39,7 +39,6 @@ export function useBranchCleanup({
 }) {
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
   const cleanMutation = useMutation({
-    networkMode: isDesktop ? "always" : "online",
     mutationFn: async (): Promise<CleanResult> => {
       if (!Object.values(cleanOptions).some(Boolean)) {
         return { report: "Select at least one cleanup option." }
@@ -80,7 +79,6 @@ export function useBranchCleanup({
   const [readState, setReadState] = useState<string | null>(null)
   const previewQuery = useQuery({
     queryKey: ["cleanupCandidates", repoPath, cleanOptions],
-    networkMode: isDesktop ? "always" : "online",
     queryFn: () => {
       setReadState(repositoryState)
       return invoke<CleanupCandidate[]>("preview_cleanup_candidates", {

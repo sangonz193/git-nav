@@ -1,9 +1,5 @@
 import assert from "node:assert/strict"
-import {
-  onlineManager,
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query"
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
 import { mockIPC } from "@tauri-apps/api/mocks"
 import type { IDockviewPanelProps } from "dockview-react"
 import { type HTMLElement as TestElement, Window } from "happy-dom"
@@ -22,7 +18,8 @@ const testingMenus = mode === "menus"
 const filtered = mode === "filtered" || linked || rename
 const testingRefresh = mode === "refresh" || filtered || testingMenus
 const browser = mode === "browser"
-const undoingLate = mode === "undo-late"
+const undoingOffline = mode === "undo-offline"
+const undoingLate = mode === "undo-late" || undoingOffline
 const undoing = mode === "undo" || undoingLate
 const choosingWorktree = mode === "worktree" || undoing
 const window = new Window({ url: "http://localhost" })
@@ -53,7 +50,7 @@ Object.defineProperties(window.HTMLElement.prototype, {
 })
 window.HTMLCanvasElement.prototype.getContext = () => null
 
-onlineManager.setOnline(mode !== "offline")
+onlineManager.setOnline(mode !== "offline" && !undoingOffline)
 
 const repoPath = "/code/app"
 const worktree = { branch: "feature", head: "abc123", path: "/code/feature" }
@@ -260,6 +257,7 @@ if (browser) {
   mockIPC(mockCommands.invoke, { shouldMockEvents: true })
 }
 
+const { createQueryClient } = await import("../../../lib/query-client")
 const { useGraphData } = await import("../use-graph-data")
 const { useBranchCleanup } = await import("../use-branch-cleanup")
 const { useBranchFastForward } = await import("../use-branch-fast-forward")
@@ -282,7 +280,7 @@ export function Harness() {
   )
 }
 
-const client = new QueryClient()
+const client = createQueryClient()
 const container = document.createElement("div")
 document.body.append(container)
 const root = createRoot(container)
