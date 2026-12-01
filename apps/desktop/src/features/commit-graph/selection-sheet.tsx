@@ -12,8 +12,12 @@ import {
   type TransitionEvent,
 } from "react"
 
-import { refName, type Commit, type Selection } from "./commit-graph"
-import { SELECTION_LABELS } from "./menu-sections"
+import {
+  REF_LABELS,
+  refName,
+  type Commit,
+  type Selection,
+} from "./commit-graph"
 import type { ChipMenuContext } from "./row-chips"
 import { SelectionDetails } from "./selection-details"
 import { canDiffSelection } from "./selection-diff"
@@ -31,7 +35,7 @@ type Drag = SheetDrag & {
 function selectionSummary(selection: Selection) {
   return selection.kind === "commits" ?
       `${selection.commits.length} commit${selection.commits.length === 1 ? "" : "s"}${selection.branches[0] ? ` · ${selection.branches[0].branch}` : ""}`
-    : `${SELECTION_LABELS[selection.kind]} · ${refName(selection.ref)}`
+    : `${REF_LABELS[selection.kind]} · ${refName(selection.ref)}`
 }
 
 export const SelectionSheet = memo(function SelectionSheet({

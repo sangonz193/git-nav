@@ -7,6 +7,7 @@ import {
   chipLabel,
   chipWidth,
   commitSelection,
+  defaultBranchHistory,
   detachedWorktrees,
   displayRefs,
   fitGraphWidth,
@@ -43,6 +44,7 @@ import {
   worktreeTooltipFacts,
   type BranchPullRequest,
   type BranchSync,
+  type Commit,
   type RowWorktree,
   type StashEntry,
   worktreeBranchState,
@@ -1652,16 +1654,27 @@ describe("stackParent", () => {
     commit("m0"),
   ]
 
+  function lookup(commits: Commit[]) {
+    const indexes = new Map(
+      commits.map((commit, index) => [commit.hash, index]),
+    )
+    const history = defaultBranchHistory(commits, DEFAULT)
+    return (branch: string, sha: string) =>
+      stackParent(commits, indexes, history, branch, sha)
+  }
+
+  const stackedParent = lookup(stacked)
+
   test("finds the branch a stacked branch starts on", () => {
-    expect(stackParent(stacked, "topic", "t2", DEFAULT)).toBe("base")
+    expect(stackedParent("topic", "t2")).toBe("base")
   })
 
   test("stops at the default branch's history", () => {
-    expect(stackParent(stacked, "base", "b2", DEFAULT)).toBeNull()
+    expect(stackedParent("base", "b2")).toBeNull()
   })
 
   test("needs the default branch in view to tell where its history starts", () => {
-    expect(stackParent(stacked.slice(1), "topic", "t2", DEFAULT)).toBeNull()
+    expect(lookup(stacked.slice(1))("topic", "t2")).toBeNull()
   })
 
   test("skips the local copy of the default branch", () => {
@@ -1671,6 +1684,17 @@ describe("stackParent", () => {
       commit("r", [], ["refs/remotes/origin/main"]),
     ]
 
-    expect(stackParent(onLocalMain, "topic", "o", DEFAULT)).toBeNull()
+    expect(lookup(onLocalMain)("topic", "o")).toBeNull()
+  })
+
+  test("stops at branches merged into the default branch", () => {
+    const merged = [
+      commit("m", ["root", "side"], [DEFAULT]),
+      commit("t", ["side"], ["refs/heads/topic"]),
+      commit("side", ["root"], ["refs/heads/side"]),
+      commit("root"),
+    ]
+
+    expect(lookup(merged)("topic", "t")).toBeNull()
   })
 })

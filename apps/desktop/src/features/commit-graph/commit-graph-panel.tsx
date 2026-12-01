@@ -60,6 +60,7 @@ import {
   ancestryPath,
   clampGraphWidth,
   commitSelection,
+  defaultBranchHistory,
   displayRefs,
   fitGraphWidth,
   GRAPH_HEADER_HEIGHT,
@@ -392,6 +393,10 @@ function CommitGraphPanelContent({
   const commitIndexesByHash = useMemo(
     () => new Map(commits.map((commit, index) => [commit.hash, index])),
     [commits],
+  )
+  const defaultHistory = useMemo(
+    () => defaultBranchHistory(commits, repository?.defaultBranch),
+    [commits, repository?.defaultBranch],
   )
   const currentCheckoutIndex = useMemo(
     () => commits.findIndex((commit) => isCurrentCheckout(commit.refs)),
@@ -1082,8 +1087,8 @@ function CommitGraphPanelContent({
   )
   const findStackParent = useCallback(
     (branch: string, sha: string) =>
-      stackParent(commits, branch, sha, repository?.defaultBranch),
-    [commits, repository?.defaultBranch],
+      stackParent(commits, commitIndexesByHash, defaultHistory, branch, sha),
+    [commitIndexesByHash, commits, defaultHistory],
   )
   const menus = useMemo<ChipMenuContext>(
     () => ({

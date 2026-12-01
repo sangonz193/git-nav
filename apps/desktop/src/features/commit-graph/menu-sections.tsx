@@ -35,6 +35,7 @@ import { Fragment, type ReactNode } from "react"
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 import {
   chipKey,
+  REF_LABELS,
   refName,
   refRevision,
   refSelection,
@@ -79,11 +80,6 @@ export const dropdownMenuComponents: RefMenuComponents = {
   SubContent: DropdownMenuSubContent,
   SubTrigger: DropdownMenuSubTrigger,
 }
-export const SELECTION_LABELS = {
-  branch: "Branch",
-  remote: "Remote branch",
-  tag: "Tag",
-}
 const PULL_REQUEST_ICONS = {
   open: GitPullRequest,
   draft: GitPullRequestDraft,
@@ -115,7 +111,14 @@ export function operationItems(
         onSelect={() => window.setTimeout(() => onSelect(request))}
       >
         <Icon />
-        <LabelText label={unavailable ?? operation.label(request)} />
+        {unavailable ?
+          <span className="flex min-w-0 flex-col">
+            <LabelText label={operation.label(request)} />
+            <span className="text-xs text-muted-foreground">
+              <LabelText label={unavailable} />
+            </span>
+          </span>
+        : <LabelText label={operation.label(request)} />}
       </Item>
     )
   })
@@ -168,38 +171,98 @@ function choiceItems(
   )
 }
 
-// A menu is split by what its items act on. Each section names its object once, so its items read as verbs,
-// and keeps its destructive items last so they sit apart from the rest without leaving the object they act on.
-type Section = { key: string; content: ReactNode }
-
-function joinSections(
-  { Separator }: RefMenuComponents,
-  sections: (Section | null)[],
-) {
-  return sections
-    .filter((section) => section !== null)
-    .map((section, index) => (
-      <Fragment key={section.key}>
-        {index > 0 && <Separator />}
-        {section.content}
-      </Fragment>
-    ))
+type ObjectMenu = {
+  danger: ReactNode[]
+  into: ReactNode[]
+  key: string
+  label: string
+  own: ReactNode[]
+  title: ReactNode
 }
 
-function sectionHeader(
+function objectTitle(
   { Label }: RefMenuComponents,
   name: Label,
-  detail?: string | null,
+  facts: (string | null | false | undefined)[],
 ) {
+  const detail = facts.filter(Boolean).join(" · ")
   return (
     <Label>
-      <span className="block max-w-80 text-foreground">
-        <LabelText label={name} />
+      <span className="flex flex-col gap-1 py-1">
+        <span className="text-sm font-semibold text-foreground">
+          <LabelText label={name} />
+        </span>
+        {detail && (
+          <span className="max-w-80 truncate font-normal">{detail}</span>
+        )}
       </span>
-      {detail && (
-        <span className="block max-w-80 truncate font-normal">{detail}</span>
-      )}
     </Label>
+  )
+}
+
+function groupLabel({ Label }: RefMenuComponents, text: ReactNode) {
+  return (
+    <Label>
+      <span className="text-[11px] tracking-wider uppercase">{text}</span>
+    </Label>
+  )
+}
+
+function renderMenu(
+  menus: ChipMenuContext,
+  components: RefMenuComponents,
+  menu: ObjectMenu,
+  {
+    nested = [],
+    selection = null,
+  }: { nested?: ReactNode[]; selection?: ReactNode } = {},
+) {
+  const { Separator } = components
+  const currentBranch = menus.repository?.currentBranch
+  const blocks = Object.entries({
+    title: menu.title,
+    selection,
+    own: (
+      <>
+        {groupLabel(components, menu.label)}
+        {menu.own}
+      </>
+    ),
+    into: currentBranch && menu.into.length > 0 && (
+      <>
+        {groupLabel(
+          components,
+          <span className="normal-case">
+            <LabelText label={{ before: "Into ", name: currentBranch }} />
+          </span>,
+        )}
+        {menu.into}
+      </>
+    ),
+    nested: nested.length > 0 && nested,
+    danger: menu.danger.length > 0 && menu.danger,
+  }).filter(([, block]) => Boolean(block))
+  return blocks.map(([key, block], index) => (
+    <Fragment key={key}>
+      {index > 0 && <Separator />}
+      {block}
+    </Fragment>
+  ))
+}
+
+function submenu(
+  menus: ChipMenuContext,
+  components: RefMenuComponents,
+  menu: ObjectMenu & { trigger: Label },
+) {
+  const { Sub, SubContent, SubTrigger } = components
+  return (
+    <Sub key={menu.key}>
+      <SubTrigger>
+        <LabelText label={menu.trigger} />
+      </SubTrigger>
+      <SubContent>{renderMenu(menus, components, menu)}</SubContent>
+    </Sub>
   )
 }
 
@@ -209,15 +272,28 @@ function operations(menus: ChipMenuContext, target: Operand) {
     : []
 }
 
-function sectionOperations(entries: OperationEntry[]) {
-  const own = entries.filter(({ operation }) => operation.group !== "selection")
+function splitOperations(
+  menus: ChipMenuContext,
+  components: RefMenuComponents,
+  entries: OperationEntry[],
+) {
+  const pick = (test: (group: string) => boolean) =>
+    operationItems(
+      components,
+      entries.filter(({ operation }) => test(operation.group)),
+      menus.setRequest,
+    )
   return {
-    danger: own.filter(({ operation }) => operation.group === "danger"),
-    safe: own.filter(({ operation }) => operation.group !== "danger"),
+    danger: pick((group) => group === "danger"),
+    into: pick((group) => group === "integrate"),
+    own: pick(
+      (group) =>
+        group !== "danger" && group !== "integrate" && group !== "selection",
+    ),
   }
 }
 
-function selectionSection(
+function selectionGroup(
   menus: ChipMenuContext,
   target: Operand,
   components: RefMenuComponents,
@@ -229,23 +305,20 @@ function selectionSection(
   if (!menus.selection || entries.length === 0) {
     return null
   }
-  return {
-    key: "selection",
-    content: (
-      <>
-        <Label>
-          <span className="flex max-w-80 text-foreground">
-            <span className="shrink-0 whitespace-pre">With selected </span>
-            <LabelText label={selectionLabel(menus.selection)} />
-          </span>
-        </Label>
-        {operationItems(components, entries, menus.setRequest)}
-      </>
-    ),
-  }
+  return (
+    <>
+      {groupLabel(components, "With selected")}
+      <Label>
+        <span className="-mt-1.5 block font-normal">
+          <LabelText label={selectionLabel(menus.selection)} />
+        </span>
+      </Label>
+      {operationItems(components, entries, menus.setRequest)}
+    </>
+  )
 }
 
-function worktreeSection(
+function worktreeMenu(
   menus: ChipMenuContext,
   worktree: RowWorktree,
   components: RefMenuComponents,
@@ -255,83 +328,88 @@ function worktreeSection(
   // Stashing works on the checkout this graph belongs to, which is the current worktree.
   const stash =
     worktree.isCurrent ?
-      sectionOperations(operations(menus, { kind: "worktree" })).safe
+      splitOperations(
+        menus,
+        components,
+        operations(menus, { kind: "worktree" }),
+      ).own
     : []
+  const name = worktreeDisplayName(worktree)
   return {
+    danger: [],
+    into: [],
     key: `worktree-${worktree.path}`,
-    content: (
-      <>
-        {sectionHeader(
-          components,
-          { kind: "worktree", name: worktreeDisplayName(worktree) },
-          worktreeDescription(worktree),
-        )}
-        {changes > 0 && (
-          <Item onSelect={() => menus.openWorktreeDiff(worktree)}>
-            <FileDiff />
-            {`Show ${changes} uncommitted change${changes === 1 ? "" : "s"}`}
-          </Item>
-        )}
-        <Sub>
-          <SubTrigger>
-            <GitCompareArrows />
-            Compare with
-          </SubTrigger>
-          <SubContent>
-            <ComparePicker
-              branch={worktree.branch}
-              components={components}
-              exclude={worktree.branch ? `refs/heads/${worktree.branch}` : null}
-              menus={menus}
-              onPick={(revision) => menus.openWorktreeDiff(worktree, revision)}
-              sha={worktree.head}
-              upstream={null}
-            />
-          </SubContent>
-        </Sub>
-        <Item onSelect={() => menus.openWorkingTree(worktree)}>
-          <FilePen />
-          Stage and commit
+    label: "This worktree",
+    own: [
+      changes > 0 && (
+        <Item key="changes" onSelect={() => menus.openWorktreeDiff(worktree)}>
+          <FileDiff />
+          {`Show ${changes} uncommitted change${changes === 1 ? "" : "s"}`}
         </Item>
-        {operationItems(components, stash, menus.setRequest)}
-        {!worktree.isCurrent && (
-          <Item onSelect={() => menus.openWorktreeGraph(worktree)}>
-            <GitGraph />
-            Open Graph
-          </Item>
-        )}
-        <Sub>
-          <SubTrigger>
-            <ExternalLink />
-            Open in
-          </SubTrigger>
-          <SubContent>
-            <Item onSelect={() => menus.openWorktree(worktree.path, "vscode")}>
-              <CodeXml />
-              VS Code
-            </Item>
-            <Item
-              onSelect={() => menus.openWorktree(worktree.path, "terminal")}
-            >
-              <Terminal />
-              Terminal
-            </Item>
-            <Item onSelect={() => menus.openWorktree(worktree.path, "finder")}>
-              <FolderOpen />
-              File manager
-            </Item>
-          </SubContent>
-        </Sub>
-        <Item onSelect={() => menus.copyText(worktree.path)}>
-          <Copy />
-          Copy path
+      ),
+      <Sub key="compare">
+        <SubTrigger>
+          <GitCompareArrows />
+          Compare with
+        </SubTrigger>
+        <SubContent>
+          <ComparePicker
+            branch={worktree.branch}
+            components={components}
+            exclude={worktree.branch ? `refs/heads/${worktree.branch}` : null}
+            menus={menus}
+            onPick={(revision) => menus.openWorktreeDiff(worktree, revision)}
+            sha={worktree.head}
+            upstream={null}
+          />
+        </SubContent>
+      </Sub>,
+      <Item key="stage" onSelect={() => menus.openWorkingTree(worktree)}>
+        <FilePen />
+        Stage and commit
+      </Item>,
+      ...stash,
+      !worktree.isCurrent && (
+        <Item key="graph" onSelect={() => menus.openWorktreeGraph(worktree)}>
+          <GitGraph />
+          Open Graph
         </Item>
-      </>
+      ),
+      <Sub key="open">
+        <SubTrigger>
+          <ExternalLink />
+          Open in
+        </SubTrigger>
+        <SubContent>
+          <Item onSelect={() => menus.openWorktree(worktree.path, "vscode")}>
+            <CodeXml />
+            VS Code
+          </Item>
+          <Item onSelect={() => menus.openWorktree(worktree.path, "terminal")}>
+            <Terminal />
+            Terminal
+          </Item>
+          <Item onSelect={() => menus.openWorktree(worktree.path, "finder")}>
+            <FolderOpen />
+            File manager
+          </Item>
+        </SubContent>
+      </Sub>,
+      <Item key="path" onSelect={() => menus.copyText(worktree.path)}>
+        <Copy />
+        Copy path
+      </Item>,
+    ].filter(Boolean),
+    title: objectTitle(
+      components,
+      { kind: "worktree", name },
+      worktreeDescription(worktree).split("\n"),
     ),
+    trigger: { kind: "worktree" as const, name },
   }
 }
 
-function refSection(
+function refMenu(
   menus: ChipMenuContext,
   ref: DisplayRef,
   sha: string,
@@ -341,110 +419,112 @@ function refSection(
   const { Item, Sub, SubContent, SubTrigger } = components
   const Icon = CHIP_ICONS[ref.kind]
   const entries = operations(menus, refSelection(ref, sha))
-  const { danger, safe } = sectionOperations(entries)
+  const { danger, into, own } = splitOperations(menus, components, entries)
   const selected =
     menus.selectedRef !== null &&
     sameRef(menus.selectedRef.ref, ref) &&
     menus.selectedRef.sha === sha
-  return {
-    ids: entries.map(({ operation }) => operation.id),
-    section: {
-      key: `ref-${ref.kind}-${ref.label}`,
-      content: (
-        <>
-          {sectionHeader(
-            components,
-            { kind: ref.kind, name: refName(ref) },
-            syncDescription(ref) ?? SELECTION_LABELS[ref.kind],
-          )}
-          {!inSheet && (
-            <Item onSelect={() => menus.selectRef(ref, sha)}>
-              <Icon />
-              {selected ? "Clear selection" : "Select"}
-            </Item>
-          )}
-          <Sub>
-            <SubTrigger>
-              <GitCompareArrows />
-              Compare with
-            </SubTrigger>
-            <SubContent>
-              <ComparePicker
-                branch={ref.kind === "branch" ? refName(ref) : null}
-                components={components}
-                exclude={refRevision(ref)}
-                menus={menus}
-                onPick={(revision) => menus.openRefDiff(ref, revision)}
-                sha={sha}
-                upstream={
-                  ref.sync?.isGone ? null : (ref.sync?.upstream ?? null)
-                }
-              />
-            </SubContent>
-          </Sub>
-          {ref.pullRequests.map((pullRequest) => (
-            <Item
-              key={pullRequest.url}
-              onSelect={() => menus.openPullRequest(pullRequest.url)}
-            >
-              {pullRequestIcon(pullRequest.state)}
-              {`Open pull request ${ref.pullRequests.length > 1 ? pullRequest.repository : ""}#${pullRequest.number}`}
-            </Item>
-          ))}
-          {operationItems(components, safe, menus.setRequest)}
-          <Item onSelect={() => menus.copyText(refName(ref))}>
-            <Copy />
-            Copy name
-          </Item>
-          {operationItems(components, danger, menus.setRequest)}
-        </>
+  const stackParent =
+    ref.kind === "branch" ? menus.stackParent(refName(ref), sha) : null
+  const name = refName(ref)
+  const menu = {
+    danger,
+    into,
+    key: `ref-${ref.kind}-${ref.label}`,
+    label: `This ${REF_LABELS[ref.kind].toLowerCase()}`,
+    own: [
+      !inSheet && (
+        <Item key="select" onSelect={() => menus.selectRef(ref, sha)}>
+          <Icon />
+          {selected ? "Clear selection" : "Select"}
+        </Item>
       ),
-    },
+      <Sub key="compare">
+        <SubTrigger>
+          <GitCompareArrows />
+          Compare with
+        </SubTrigger>
+        <SubContent>
+          <ComparePicker
+            branch={ref.kind === "branch" ? name : null}
+            components={components}
+            exclude={refRevision(ref)}
+            menus={menus}
+            onPick={(revision) => menus.openRefDiff(ref, revision)}
+            sha={sha}
+            upstream={ref.sync?.isGone ? null : (ref.sync?.upstream ?? null)}
+          />
+        </SubContent>
+      </Sub>,
+      ...ref.pullRequests.map((pullRequest) => (
+        <Item
+          key={pullRequest.url}
+          onSelect={() => menus.openPullRequest(pullRequest.url)}
+        >
+          {pullRequestIcon(pullRequest.state)}
+          {`Open pull request ${ref.pullRequests.length > 1 ? pullRequest.repository : ""}#${pullRequest.number}`}
+        </Item>
+      )),
+      ...own,
+      <Item key="copy" onSelect={() => menus.copyText(name)}>
+        <Copy />
+        Copy name
+      </Item>,
+    ].filter(Boolean),
+    title: objectTitle(components, { kind: ref.kind, name }, [
+      syncDescription(ref) ?? REF_LABELS[ref.kind],
+      ...ref.worktrees.map((worktree) => `in ${worktree.name}`),
+      stackParent && `stacked on ${stackParent}`,
+    ]),
   }
+  return { ids: entries.map(({ operation }) => operation.id), menu }
 }
 
-function commitSection(
+function commitMenu(
   menus: ChipMenuContext,
   target: CommitSelection,
   components: RefMenuComponents,
   {
     exclude = [],
     inSheet = false,
-    select,
-  }: { exclude?: string[]; inSheet?: boolean; select?: ReactNode } = {},
+    select = [],
+  }: { exclude?: string[]; inSheet?: boolean; select?: ReactNode[] } = {},
 ) {
   const { Item } = components
   const single = target.commits.length === 1
-  const { danger, safe } = sectionOperations(
+  const { danger, into, own } = splitOperations(
+    menus,
+    components,
     operations(menus, target).filter(
       ({ operation }) => !exclude.includes(operation.id),
     ),
   )
+  const name: Label =
+    single ?
+      { kind: "commit", name: target.tip.hash.slice(0, 8) }
+    : `${target.commits.length} commits`
   return {
+    danger,
+    into,
     key: "commit",
-    content: (
-      <>
-        {sectionHeader(
-          components,
-          single ?
-            { kind: "commit", name: target.tip.hash.slice(0, 8) }
-          : `${target.commits.length} commits`,
-          single ? target.tip.subject || "(no subject)" : null,
-        )}
-        {select}
-        {!inSheet && (
-          <Item
-            onSelect={() =>
-              single ?
-                menus.openCommitDiff(target.tip)
-              : menus.openRangeDiff(target)
-            }
-          >
-            <FileDiff />
-            {single ? "Show diff" : "Show combined diff"}
-          </Item>
-        )}
-        {operationItems(components, safe, menus.setRequest)}
+    label: single ? "This commit" : `These ${target.commits.length} commits`,
+    own: [
+      ...select,
+      !inSheet && (
+        <Item
+          key="diff"
+          onSelect={() =>
+            single ?
+              menus.openCommitDiff(target.tip)
+            : menus.openRangeDiff(target)
+          }
+        >
+          <FileDiff />
+          {single ? "Show diff" : "Show combined diff"}
+        </Item>
+      ),
+      ...own,
+      <Fragment key="copy">
         {choiceItems(components, <Copy />, "Copy", [
           {
             key: "sha",
@@ -457,42 +537,46 @@ function commitSection(
             onSelect: () => menus.copyText(target.tip.subject),
           },
         ])}
-        {operationItems(components, danger, menus.setRequest)}
-      </>
-    ),
+      </Fragment>,
+    ].filter(Boolean),
+    title: objectTitle(components, name, [
+      single && (target.tip.subject || "(no subject)"),
+    ]),
+    trigger: name,
   }
 }
 
-function stashSection(
+function stashMenu(
   menus: ChipMenuContext,
   entry: StashEntry,
   components: RefMenuComponents,
 ) {
   const { Item } = components
-  const { danger, safe } = sectionOperations(
+  const { danger, into, own } = splitOperations(
+    menus,
+    components,
     operations(menus, { kind: "stash", entry }),
   )
   return {
+    danger,
+    into: [],
     key: `stash-${entry.sha}`,
-    content: (
-      <>
-        {sectionHeader(
-          components,
-          { kind: "stash", name: entry.name },
-          entry.message,
-        )}
-        <Item onSelect={() => menus.openStashDiff(entry)}>
-          <FileDiff />
-          Show stashed changes
-        </Item>
-        {operationItems(components, safe, menus.setRequest)}
-        {operationItems(components, danger, menus.setRequest)}
-      </>
-    ),
+    label: "This stash",
+    own: [
+      <Item key="show" onSelect={() => menus.openStashDiff(entry)}>
+        <FileDiff />
+        Show stashed changes
+      </Item>,
+      ...own,
+      ...into,
+    ],
+    title: objectTitle(components, { kind: "stash", name: entry.name }, [
+      entry.message,
+    ]),
   }
 }
 
-// Chip submenus inside a row menu omit the commit to avoid duplicating its actions.
+// Inside a row's menu the row already covers the commit, so the chip's submenu leaves it out.
 export function chipMenuSections(
   menus: ChipMenuContext,
   chip: RowChip,
@@ -502,58 +586,46 @@ export function chipMenuSections(
 ) {
   const { Item } = components
   if (chip.kind === "stash") {
-    return joinSections(components, [
-      stashSection(menus, chip.entry, components),
-    ])
+    return renderMenu(
+      menus,
+      components,
+      stashMenu(menus, chip.entry, components),
+    )
   }
   const ref = chip.kind === "worktree" ? null : chip.ref
   const worktrees =
     chip.kind === "worktree" ? [chip.worktree] : chip.ref.worktrees
-  const refPart = ref && refSection(menus, ref, sha, components, false)
+  const refPart = ref && refMenu(menus, ref, sha, components, false)
   const commit = includeCommit ? menus.commitTarget(sha) : null
   const selectionTarget = ref ? refSelection(ref, sha) : commit
   const nested = [
     ...(ref ? worktrees : []).map((worktree) =>
-      submenu(
-        components,
-        { kind: "worktree", name: worktreeDisplayName(worktree) },
-        worktreeSection(menus, worktree, components),
-      ),
+      submenu(menus, components, worktreeMenu(menus, worktree, components)),
     ),
     commit &&
       submenu(
+        menus,
         components,
-        { kind: "commit", name: commit.tip.hash.slice(0, 8) },
-        commitSection(menus, commit, components, {
+        commitMenu(menus, commit, components, {
           exclude: refPart?.ids,
-          select: (
-            <Item onSelect={() => menus.selectCommit(commit.tip)}>
+          select: [
+            <Item key="select" onSelect={() => menus.selectCommit(commit.tip)}>
               <CHIP_ICONS.commit />
               Select
-            </Item>
-          ),
+            </Item>,
+          ],
         }),
       ),
   ].filter(Boolean)
-  return joinSections(components, [
-    selectionTarget && selectionSection(menus, selectionTarget, components),
-    refPart?.section ?? worktreeSection(menus, worktrees[0], components),
-    nested.length > 0 ? { key: "nested", content: nested } : null,
-  ])
-}
-
-function submenu(
-  { Sub, SubContent, SubTrigger }: RefMenuComponents,
-  label: Label,
-  section: Section,
-) {
-  return (
-    <Sub key={section.key}>
-      <SubTrigger>
-        <LabelText label={label} />
-      </SubTrigger>
-      <SubContent>{section.content}</SubContent>
-    </Sub>
+  return renderMenu(
+    menus,
+    components,
+    refPart?.menu ?? worktreeMenu(menus, worktrees[0], components),
+    {
+      nested,
+      selection:
+        selectionTarget && selectionGroup(menus, selectionTarget, components),
+    },
   )
 }
 
@@ -591,60 +663,60 @@ export function rowMenuSections(
   chips: RowChip[],
   sha: string,
   components: RefMenuComponents,
-  select: ReactNode,
+  select: ReactNode[],
 ) {
   const clickedCommit =
-    commitTarget.commits.length > 1 ? menus.commitTarget(sha)! : null
-  return joinSections(components, [
-    selectionSection(menus, commitTarget, components),
-    commitSection(menus, commitTarget, components, { select }),
-    clickedCommit && {
-      key: "clicked-commit",
-      content: submenu(
-        components,
-        { kind: "commit", name: clickedCommit.tip.hash.slice(0, 8) },
-        commitSection(menus, clickedCommit, components),
-      ),
+    commitTarget.commits.length > 1 ? menus.commitTarget(sha) : null
+  const nested = chips.map((chip) =>
+    chipMenuEntry(menus, chip, sha, components),
+  )
+  if (clickedCommit) {
+    nested.unshift(
+      submenu(menus, components, commitMenu(menus, clickedCommit, components)),
+    )
+  }
+  return renderMenu(
+    menus,
+    components,
+    commitMenu(menus, commitTarget, components, { select }),
+    {
+      nested,
+      selection: selectionGroup(menus, commitTarget, components),
     },
-    chips.length > 0 ?
-      {
-        key: "chips",
-        content: chips.map((chip) =>
-          chipMenuEntry(menus, chip, sha, components),
-        ),
-      }
-    : null,
-  ])
+  )
 }
 
-// The sheet header already offers the selection's default diff.
+// The sheet header already offers the diff.
 export function selectionSections(
   menus: ChipMenuContext,
   selection: Selection,
   components: RefMenuComponents,
 ) {
+  const { Separator } = components
   if (selection.kind === "commits") {
-    return joinSections(components, [
-      commitSection(menus, selection, components, { inSheet: true }),
-    ])
+    return renderMenu(
+      menus,
+      components,
+      commitMenu(menus, selection, components, { inSheet: true }),
+    )
   }
-  const refPart = refSection(
-    menus,
-    selection.ref,
-    selection.sha,
-    components,
-    true,
-  )
+  const refPart = refMenu(menus, selection.ref, selection.sha, components, true)
   const commit = menus.commitTarget(selection.sha)
-  return joinSections(components, [
+  const objects = [
     ...selection.ref.worktrees.map((worktree) =>
-      worktreeSection(menus, worktree, components),
+      worktreeMenu(menus, worktree, components),
     ),
-    refPart.section,
+    refPart.menu,
     commit &&
-      commitSection(menus, commit, components, {
+      commitMenu(menus, commit, components, {
         exclude: refPart.ids,
         inSheet: true,
       }),
-  ])
+  ].filter((menu) => menu !== null)
+  return objects.map((menu, index) => (
+    <Fragment key={menu.key}>
+      {index > 0 && <Separator />}
+      {renderMenu(menus, components, menu)}
+    </Fragment>
+  ))
 }

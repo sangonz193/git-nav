@@ -202,16 +202,16 @@ const mockCommands = {
         return null
       }
       case "repository_state":
-        return testingMenus ?
+        return testingMenus || mode === "refresh" ?
             {
               currentBranch: "main",
-              defaultBranch: "main",
+              defaultBranch: "refs/heads/main",
               headSha: "commit-0",
               isDetached: false,
               isDirty: false,
               pendingOperation: null,
-              remote: "origin",
-              remotes: ["origin"],
+              remote: testingMenus ? "origin" : null,
+              remotes: testingMenus ? ["origin"] : [],
             }
           : null
       case "unwatch_repository":
@@ -423,10 +423,12 @@ async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
 
   await open(branchChip)
   assert.ok(labels(0).includes("Copy name"))
-  assert.ok(labels(0).includes("Checked out in feature"))
+  assert.ok(menu(0).textContent.includes("This branch"))
+  assert.ok(labels(0).includes("Check outChecked out in feature"))
   assert.ok(!labels(0).includes("Stage and commit"))
   assert.ok(!labels(0).includes("Show diff"))
   await expand(0, "feature")
+  assert.ok(menu(1).textContent.includes("This worktree"))
   assert.ok(labels(1).includes("Stage and commit"))
   await act(async () => menu(1).dispatchEvent(key("ArrowLeft")))
   await expand(0, "commit-1")
@@ -443,10 +445,12 @@ async function testMenus(branchChip: TestElement, rangeRows: TestElement[]) {
   assert.ok(
     rangeRows.every((row) => row.getAttribute("aria-selected") === "true"),
   )
-  assert.ok(menu(0).textContent.includes("3 commits"))
+  assert.ok(menu(0).textContent.includes("These 3 commits"))
+  assert.ok(labels(0).includes("Select only this commit"))
   assert.ok(labels(0).includes("Show combined diff"))
   assert.ok(labels(0).includes("Copy tip SHA"))
   await expand(0, "commit-1")
+  assert.ok(menu(1).textContent.includes("This commit"))
   assert.ok(menu(1).textContent.includes("Subject 1"))
   assert.ok(labels(1).includes("Show diff"))
   await expand(1, "Copy")
@@ -538,6 +542,30 @@ async function testRefresh() {
   assert.ok(row(0), "initial batches render before completion")
   await act(async () => send(0, 1, batch(500, 500)))
   if (mode === "refresh") {
+    const firstRow = row(1)!
+    const secondRow = row(2)!
+    await act(async () => firstRow.dispatchEvent(key("Enter")))
+    await act(async () => {
+      secondRow.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          bubbles: true,
+          key: "Enter",
+          shiftKey: true,
+        }),
+      )
+      secondRow.dispatchEvent(
+        new window.MouseEvent("contextmenu", { bubbles: true }),
+      )
+    })
+    const rangeMenu = document.querySelector('[role="menu"]')!
+    assert.ok(rangeMenu.textContent.includes("These 2 commits"))
+    assert.ok(rangeMenu.textContent.includes("Into main"))
+    const selectOnly = [
+      ...rangeMenu.querySelectorAll<HTMLDivElement>('[role="menuitem"]'),
+    ].find((item) => item.textContent === "Select only this commit")!
+    await act(async () => selectOnly.click())
+    assert.equal(firstRow.getAttribute("aria-selected"), "false")
+    assert.equal(secondRow.getAttribute("aria-selected"), "true")
     const laneCanvases = () => [...container.querySelectorAll("canvas")]
     const [first] = laneCanvases()
     const changeRatio = (ratio: number) =>
@@ -576,6 +604,11 @@ async function testRefresh() {
   const openMenu = () => window.document.querySelector('[role="menu"]')
   const menu = openMenu()
   assert.ok(menu)
+  assert.ok(
+    [...menu.querySelectorAll('[role="menuitem"]')].some(
+      (item) => item.textContent === "Select",
+    ),
+  )
   await act(async () => refresh())
   await act(async () => send(1, 0, batch(-200, 500)))
   await act(async () => streams[1].reject("git log failed"))

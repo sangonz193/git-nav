@@ -27,24 +27,25 @@ export function RowContextMenuBody({
   selectRangeTo: (commit: Commit) => void
   targetForRow: (index: number) => CommitSelection
 }) {
+  const target = targetForRow(index)
   return rowMenuSections(
     menus,
-    targetForRow(index),
+    target,
     chips,
     commit.hash,
     contextMenuComponents,
-    <>
-      <ContextMenuItem onSelect={() => menus.selectCommit(commit)}>
+    [
+      <ContextMenuItem key="select" onSelect={() => menus.selectCommit(commit)}>
         <GitCommitHorizontal />
-        Select commit
-      </ContextMenuItem>
-      {canSelectRange(index) && (
-        <ContextMenuItem onSelect={() => selectRangeTo(commit)}>
+        {target.commits.length > 1 ? "Select only this commit" : "Select"}
+      </ContextMenuItem>,
+      canSelectRange(index) && (
+        <ContextMenuItem key="range" onSelect={() => selectRangeTo(commit)}>
           <GitCompareArrows />
           Select range to here
         </ContextMenuItem>
-      )}
-    </>,
+      ),
+    ].filter(Boolean),
   )
 }
 

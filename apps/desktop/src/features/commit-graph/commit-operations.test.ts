@@ -168,7 +168,7 @@ describe("applicableOperations", () => {
   })
 
   test("rebases a selected range onto the clicked ref", () => {
-    expect(labelOf(range, tag, "rebaseOnto")).toBe("Rebase onto here")
+    expect(labelOf(range, tag, "rebaseOnto")).toBe("Rebase onto this tag")
     expect(titleOf(range, tag, "rebaseOnto")).toBe(
       "Rebase topic (2 commits) onto v1.0.0",
     )
@@ -181,7 +181,7 @@ describe("applicableOperations", () => {
   test("merges the selection into the clicked branch", () => {
     expect(
       labelOf(topic, ref(["refs/heads/main"], "a"), "mergeSelectedHere"),
-    ).toBe("Merge here")
+    ).toBe("Merge into this branch")
     expect(
       titleOf(topic, ref(["refs/heads/main"], "a"), "mergeSelectedHere"),
     ).toBe("Merge topic into main")

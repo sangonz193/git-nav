@@ -21,6 +21,7 @@ import type { ComponentType, ReactNode } from "react"
 
 import {
   PENDING_OPERATION_LABELS,
+  REF_LABELS,
   refName,
   refRevision,
   remoteBranchName,
@@ -153,9 +154,9 @@ export type Operation = {
     values: Values,
     state: OperationState,
   ) => Plan
-  // A label that leans on the menu around it ("Merge here") needs a title that stands alone in a dialog.
+  // A label that leans on the menu around it ("Merge into this branch") needs a title that stands alone in a dialog.
   title?: (request: OperationRequest) => string
-  // What the menu shows in place of the label when the ref alone already rules the operation out.
+  // The menu shows this reason under the label when the ref alone rules out the operation.
   unavailable?: (request: OperationRequest) => Label | null
   // Required, so every operation has to answer where it leaves the repository rather than let the user find out.
   warnings: (
@@ -850,7 +851,7 @@ const mergeSelectedHere = mergeOperation(
         reference: operandRef(source),
       }
     : null,
-  () => "Merge here",
+  () => "Merge into this branch",
 )
 
 // The click names what to bring into the checkout, whatever else is selected.
@@ -882,7 +883,8 @@ const rebaseOnto: Operation = {
     Boolean(rebaseSource(request)) &&
     (isRef(request.target) || isCommits(request.target)) &&
     !sameOperand(request.source, request.target),
-  label: () => "Rebase onto here",
+  label: ({ target }) =>
+    `Rebase onto this ${isRef(target) ? REF_LABELS[target.kind].toLowerCase() : "commit"}`,
   title: (request) => {
     const source = rebaseSource(request)!
     const moved = source.commits ? ` (${commitCount(source.commits)})` : ""
