@@ -25,27 +25,35 @@ type BranchSelection = { baseRef: string; headRef: string }
 
 export function diffTabs({
   containerApi,
+  defaultBranch,
   name,
   panel,
+  remotes,
   repoPath,
 }: {
   containerApi: DockviewApi
+  defaultBranch: string | null
   name: string
   panel: string
+  remotes: string[]
   repoPath: string
 }) {
   const repositoryPanelParams = { name, path: repoPath }
 
-  async function openRefDiff(ref: DisplayRef) {
+  async function openRefDiff(ref: DisplayRef, baseRef?: string) {
     try {
-      const selection = await invoke<BranchSelection>("select_branch_range", {
-        repoPath,
-        reference: refRevision(ref),
-      })
+      const selection =
+        baseRef ?
+          { baseRef, headRef: refRevision(ref) }
+        : await invoke<BranchSelection>("select_branch_range", {
+            repoPath,
+            reference: refRevision(ref),
+          })
       const referencePanel = containerApi.getPanel(panel)
       if (!referencePanel) {
         throw new Error("The graph tab is no longer open.")
       }
+      const refs = selectedRefs(selection.baseRef, selection.headRef, true)
       containerApi.addPanel({
         component: "diff",
         id: panelId("diff"),
@@ -57,9 +65,10 @@ export function diffTabs({
         },
         position: { direction: "within", referencePanel },
         tabComponent: "diff",
-        title: branchRangeTitle(
-          selectedRefs(selection.baseRef, selection.headRef, true),
-        ),
+        title:
+          baseRef ?
+            diffTitle(refs, defaultBranch, remotes)
+          : branchRangeTitle(refs),
       })
     } catch (message) {
       showErrorToast("Could not open a diff tab.", message)

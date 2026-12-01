@@ -33,6 +33,7 @@ import {
   remoteBranchName,
   rowChips,
   splitRefLabel,
+  stackParent,
   startsLane,
   syncDescription,
   unpushedHashes,
@@ -1635,5 +1636,41 @@ describe("worktreeTooltipFacts", () => {
         worktree({ pendingOperation: "rebase", changedFiles: 1 }),
       ),
     ).toEqual(["Not on a branch", "Currently rebasing", "1 changed"])
+  })
+})
+
+describe("stackParent", () => {
+  const DEFAULT = "refs/remotes/origin/main"
+  // main moved on after b branched off it; topic sits on b, and an old merged branch lies in main's history.
+  const stacked = [
+    commit("m2", ["m1"], ["refs/remotes/origin/main", "refs/heads/main"]),
+    commit("t2", ["t1"], ["refs/heads/topic"]),
+    commit("t1", ["b2"]),
+    commit("b2", ["b1"], ["refs/heads/base"]),
+    commit("b1", ["m1"]),
+    commit("m1", ["m0"], ["refs/heads/old"]),
+    commit("m0"),
+  ]
+
+  test("finds the branch a stacked branch starts on", () => {
+    expect(stackParent(stacked, "topic", "t2", DEFAULT)).toBe("base")
+  })
+
+  test("stops at the default branch's history", () => {
+    expect(stackParent(stacked, "base", "b2", DEFAULT)).toBeNull()
+  })
+
+  test("needs the default branch in view to tell where its history starts", () => {
+    expect(stackParent(stacked.slice(1), "topic", "t2", DEFAULT)).toBeNull()
+  })
+
+  test("skips the local copy of the default branch", () => {
+    const onLocalMain = [
+      commit("o", ["l"], ["refs/heads/topic"]),
+      commit("l", ["r"], ["refs/heads/main"]),
+      commit("r", [], ["refs/remotes/origin/main"]),
+    ]
+
+    expect(stackParent(onLocalMain, "topic", "o", DEFAULT)).toBeNull()
   })
 })

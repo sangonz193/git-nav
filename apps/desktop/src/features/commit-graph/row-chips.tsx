@@ -47,7 +47,7 @@ export type ChipMenuContext = {
   openCommitDiff: (commit: Commit) => void
   openPullRequest: (url: string) => void
   openRangeDiff: (selection: CommitSelection) => void
-  openRefDiff: (ref: DisplayRef) => void
+  openRefDiff: (ref: DisplayRef, baseRef?: string) => void
   openStashDiff: (entry: StashEntry) => void
   openWorkingTree: (worktree: RowWorktree) => void
   openWorktree: (path: string, target: WorktreeTarget) => void
@@ -59,6 +59,7 @@ export type ChipMenuContext = {
   selectedRef: { ref: DisplayRef; sha: string } | null
   selection: Selection | null
   setRequest: (request: OperationRequest) => void
+  stackParent: (branch: string, sha: string) => string | null
 }
 
 function worktreeMarker(worktree: RowWorktree) {

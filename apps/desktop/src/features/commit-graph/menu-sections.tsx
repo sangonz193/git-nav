@@ -326,6 +326,8 @@ function refSection(
   const entries = operations(menus, refSelection(ref, sha))
   const { danger, safe } = sectionOperations(entries)
   const defaultBranch = menus.repository?.defaultBranch
+  const stackParent =
+    ref.kind === "branch" ? menus.stackParent(refName(ref), sha) : null
   const selected =
     menus.selectedRef !== null &&
     sameRef(menus.selectedRef.ref, ref) &&
@@ -348,6 +350,15 @@ function refSection(
             </Item>
           )}
           {choiceItems(components, <GitCompareArrows />, "Compare with", [
+            stackParent !== null && {
+              key: "stack",
+              label: { kind: "branch", name: stackParent },
+              onSelect: () =>
+                menus.openRefDiff(
+                  ref,
+                  refRevision({ kind: "branch", label: stackParent }),
+                ),
+            },
             !inSheet &&
               refRevision(ref) !== defaultBranch && {
                 key: "default",
@@ -599,7 +610,7 @@ export function rowMenuSections(
   ])
 }
 
-// The sheet header already names the selection and offers its diff, so the sections skip selecting and comparing.
+// The sheet header already offers the selection's default diff.
 export function selectionSections(
   menus: ChipMenuContext,
   selection: Selection,

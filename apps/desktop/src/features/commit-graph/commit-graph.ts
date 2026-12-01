@@ -520,6 +520,58 @@ export function branchesContaining(commits: Commit[], tipIndex: number) {
   return branches
 }
 
+// Only first parents count so a branch merged along the way cannot become the base.
+export function stackParent(
+  commits: Commit[],
+  branch: string,
+  sha: string,
+  defaultBranch: string | null | undefined,
+) {
+  const defaultTip = commits.findIndex((commit) =>
+    commit.refs.some((decoration) => {
+      const ref = parseRef(decoration)
+      return (
+        ref !== null &&
+        refRevision({ kind: ref.kind, label: ref.name }) === defaultBranch
+      )
+    }),
+  )
+  if (defaultTip === -1 || !defaultBranch) {
+    return null
+  }
+  const onDefault = new Set([commits[defaultTip].hash])
+  for (let index = defaultTip; index < commits.length; index += 1) {
+    if (onDefault.has(commits[index].hash)) {
+      commits[index].parents.forEach((parent) => onDefault.add(parent))
+    }
+  }
+  const defaultName = defaultBranch.replace(
+    /^refs\/(heads\/|remotes\/[^/]+\/)/,
+    "",
+  )
+  const indexes = new Map(commits.map((commit, index) => [commit.hash, index]))
+  let hash = commits[indexes.get(sha) ?? -1]?.parents[0]
+  while (hash !== undefined && !onDefault.has(hash)) {
+    const commit = commits[indexes.get(hash) ?? -1]
+    if (!commit) {
+      return null
+    }
+    const parent = commit.refs
+      .map((decoration) => parseRef(decoration))
+      .find(
+        (ref) =>
+          ref?.kind === "branch" &&
+          ref.name !== branch &&
+          ref.name !== defaultName,
+      )
+    if (parent) {
+      return parent.name
+    }
+    hash = commit.parents[0]
+  }
+  return null
+}
+
 let relativeTimeFormatter: Intl.RelativeTimeFormat | null = null
 
 export function relativeDate(value: string) {

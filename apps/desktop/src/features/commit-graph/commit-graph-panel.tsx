@@ -73,6 +73,7 @@ import {
   refName,
   relativeDate,
   ROW_HEIGHT,
+  stackParent,
   unpushedHashes,
   unpushedLanes,
   visibleChipCount,
@@ -653,11 +654,20 @@ function CommitGraphPanelContent({
     () =>
       diffTabs({
         containerApi,
+        defaultBranch: repository?.defaultBranch ?? null,
         name: params.name,
         panel: api.id,
+        remotes: remotes ?? [],
         repoPath: params.path,
       }),
-    [api.id, containerApi, params.name, params.path],
+    [
+      api.id,
+      containerApi,
+      params.name,
+      params.path,
+      remotes,
+      repository?.defaultBranch,
+    ],
   )
   const cleanup = useBranchCleanup({
     cleanOptions,
@@ -1070,6 +1080,11 @@ function CommitGraphPanelContent({
     },
     [commitIndexesByHash, commits],
   )
+  const findStackParent = useCallback(
+    (branch: string, sha: string) =>
+      stackParent(commits, branch, sha, repository?.defaultBranch),
+    [commits, repository?.defaultBranch],
+  )
   const menus = useMemo<ChipMenuContext>(
     () => ({
       commitTarget,
@@ -1089,10 +1104,12 @@ function CommitGraphPanelContent({
       selectedRef,
       selection,
       setRequest,
+      stackParent: findStackParent,
     }),
     [
       commitTarget,
       copyText,
+      findStackParent,
       mutatePullRequest,
       openCommitDiff,
       openRangeDiff,
