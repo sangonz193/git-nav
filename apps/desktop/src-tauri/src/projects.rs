@@ -430,7 +430,7 @@ pub(crate) fn remove_sidebar_project(app: AppHandle, project: String) -> Result<
     remove_sidebar_project_at(&project, Some(&app))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn project_snapshot(path: String) -> Result<Project, String> {
     project_at(&path)
 }

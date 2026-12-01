@@ -20,6 +20,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react"
+import { flushSync } from "react-dom"
 
 import { Button } from "@workspace/shadcn/components/button"
 import {
@@ -298,6 +299,25 @@ function addGraphPanel(
   })
 }
 
+function showWorktreeGraph(
+  api: DockviewApi,
+  params: RepositoryPanelParams,
+  worktree: string,
+) {
+  const graphs = api.panels
+    .filter((panel) => panel.api.component === "graph")
+    .map((panel) => ({
+      id: panel.id,
+      path: (panel.params as RepositoryPanelParams).path,
+    }))
+  const panelId = worktreeGraphPanelId(graphs, worktree, api.activePanel?.id)
+  if (panelId) {
+    api.getPanel(panelId)?.api.setActive()
+  } else {
+    addGraphPanel(api, { name: params.name, path: worktree }, api.activePanel)
+  }
+}
+
 function addDiffPanel(
   containerApi: IDockviewHeaderActionsProps["containerApi"],
   params: RepositoryPanelParams,
@@ -565,26 +585,7 @@ export const RepositoryView = memo(function RepositoryView({
   useEffect(() => {
     const api = activeDockview.current
     if (!api || !params || restorePending || !openedWorktree) return
-    const graphs = api.panels
-      .filter((panel) => panel.api.component === "graph")
-      .map((panel) => ({
-        id: panel.id,
-        path: (panel.params as RepositoryPanelParams).path,
-      }))
-    const panelId = worktreeGraphPanelId(
-      graphs,
-      openedWorktree,
-      api.activePanel?.id,
-    )
-    if (panelId) {
-      api.getPanel(panelId)?.api.setActive()
-    } else {
-      addGraphPanel(
-        api,
-        { name: params.name, path: openedWorktree },
-        api.activePanel,
-      )
-    }
+    showWorktreeGraph(api, params, openedWorktree)
     onOpenedRepositoryShown()
   }, [onOpenedRepositoryShown, openedWorktree, params, restorePending])
 
@@ -721,7 +722,8 @@ export const RepositoryView = memo(function RepositoryView({
                       if (!isCurrent() || !layoutRestore.pending) {
                         return
                       }
-                      repositoryParams = repositoryParamsAt(stored.path)
+                      const storedParams = repositoryParamsAt(stored.path)
+                      repositoryParams = storedParams
                       setRepositoryPath(stored.path)
                       const layout = usableRepositoryLayout(stored.layout)
                       if (layout) {
@@ -736,23 +738,33 @@ export const RepositoryView = memo(function RepositoryView({
                         if (!isCurrent()) {
                           return
                         }
-                        layoutRestore.restored(() => {
-                          if (
-                            !restoreRepositoryLayout(
-                              event.api,
-                              layout,
-                              invalidPanelIds,
-                            )
-                          ) {
-                            addFallbackPanel()
-                          }
-                          // A tab the restore drops points at a revision that is gone, and nobody closed it.
-                          history.clear()
-                          syncReopenTab()
-                        })
+                        // Dockview renders a tab's React contents a render after the tab, which paints it empty.
+                        flushSync(() =>
+                          layoutRestore.restored(() => {
+                            if (
+                              !restoreRepositoryLayout(
+                                event.api,
+                                layout,
+                                invalidPanelIds,
+                              )
+                            ) {
+                              addFallbackPanel()
+                            }
+                            if (fallbackWorktree.current) {
+                              showWorktreeGraph(
+                                event.api,
+                                storedParams,
+                                fallbackWorktree.current,
+                              )
+                            }
+                            // A tab the restore drops points at a revision that is gone, and nobody closed it.
+                            history.clear()
+                            syncReopenTab()
+                          }),
+                        )
                         return
                       }
-                      layoutRestore.restored(addFallbackPanel)
+                      flushSync(() => layoutRestore.restored(addFallbackPanel))
                     } catch (error) {
                       if (!isCurrent()) return
                       if (!repositoryParams) {
@@ -765,7 +777,9 @@ export const RepositoryView = memo(function RepositoryView({
                           setRepositoryPath(home.path)
                         }
                       }
-                      if (!layoutRestore.failed(addFallbackPanel)) {
+                      if (
+                        !flushSync(() => layoutRestore.failed(addFallbackPanel))
+                      ) {
                         return
                       }
                       toast.error("Could not load repository layout", {

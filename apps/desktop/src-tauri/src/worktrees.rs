@@ -91,16 +91,35 @@ pub(crate) fn branch_sync(repo_path: String) -> Result<Vec<BranchSync>, String> 
     Ok(parse_branch_sync(&output))
 }
 
-pub(crate) fn existing_git_path(worktree: &str, name: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(git_output(worktree, &["rev-parse", "--git-path", name])?);
+// One rev-parse answers every name, which matters when this runs for each of a project's worktrees.
+pub(crate) fn existing_git_paths(worktree: &str, names: &[&str]) -> Vec<Option<PathBuf>> {
+    let arguments = std::iter::once("rev-parse")
+        .chain(names.iter().flat_map(|name| ["--git-path", name]))
+        .collect::<Vec<_>>();
+    let output = git_output(worktree, &arguments).unwrap_or_default();
+    let lines = output.lines().collect::<Vec<_>>();
+    if lines.len() != names.len() {
+        return names.iter().map(|name| existing_git_path(worktree, name)).collect();
+    }
+    lines.into_iter().map(|line| existing_path(worktree, line)).collect()
+}
+
+fn existing_git_path(worktree: &str, name: &str) -> Option<PathBuf> {
+    git_output(worktree, &["rev-parse", "--git-path", name]).and_then(|path| existing_path(worktree, &path))
+}
+
+// Git does not escape newlines in the paths it prints, so a path can span several lines of output.
+fn existing_path(worktree: &str, path: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(path);
     let path = if path.is_absolute() { path } else { Path::new(worktree).join(path) };
     path.exists().then_some(path)
 }
 
 fn rebasing_branch(worktree: &str) -> Option<String> {
-    ["rebase-merge/head-name", "rebase-apply/head-name"]
+    existing_git_paths(worktree, &["rebase-merge/head-name", "rebase-apply/head-name"])
         .into_iter()
-        .find_map(|name| existing_git_path(worktree, name))
+        .flatten()
+        .next()
         .and_then(|path| fs::read_to_string(path).ok())
         .and_then(|head| head.trim().strip_prefix("refs/heads/").map(str::to_string))
 }
@@ -126,16 +145,17 @@ pub(crate) fn worktree_for_branch(repo_path: &str, branch: &str) -> Result<Optio
 }
 
 pub(crate) fn pending_operation(worktree: &str) -> Option<PendingOperation> {
-    [
+    let operations = [
         ("rebase-merge", PendingOperation::Rebase),
         ("rebase-apply", PendingOperation::Rebase),
         ("MERGE_HEAD", PendingOperation::Merge),
         ("CHERRY_PICK_HEAD", PendingOperation::CherryPick),
         ("BISECT_LOG", PendingOperation::Bisect),
-    ]
-    .into_iter()
-    .find(|(name, _)| existing_git_path(worktree, name).is_some())
-    .map(|(_, operation)| operation)
+    ];
+    existing_git_paths(worktree, &operations.map(|(name, _)| name))
+        .into_iter()
+        .zip(operations)
+        .find_map(|(path, (_, operation))| path.map(|_| operation))
 }
 
 pub(crate) fn worktree_is_dirty(worktree: &str) -> Result<bool, String> {
@@ -230,7 +250,7 @@ fn branch_operability(repo_path: &str, branch: &str) -> Result<BranchOperability
 }
 
 #[git_nav_macros::http_command]
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn branch_operation_state(repo_path: String, branch: String) -> Result<BranchOperability, String> {
     branch_operability(&repo_path, &branch)
 }
@@ -293,6 +313,53 @@ mod tests {
     use super::*;
     use std::env;
     use crate::git::git_result;
+
+    #[test]
+    fn reads_each_linked_worktree_state_from_its_own_git_directory() {
+        let (path, run) = crate::test_support::scratch_repository("pending-operations");
+        run(&["commit", "--allow-empty", "--quiet", "--message", "base"]);
+        let linked = format!("{path}-linked");
+        let _ = fs::remove_dir_all(&linked);
+        run(&["worktree", "add", "--quiet", "--detach", &linked]);
+        let git_dir = PathBuf::from(git_output(&linked, &["rev-parse", "--absolute-git-dir"]).unwrap());
+        fs::write(git_dir.join("CHERRY_PICK_HEAD"), "").unwrap();
+        fs::write(git_dir.join("BISECT_LOG"), "").unwrap();
+        fs::create_dir(git_dir.join("rebase-apply")).unwrap();
+        fs::write(git_dir.join("rebase-apply/head-name"), "refs/heads/topic\n").unwrap();
+
+        let linked_state = pending_operation(&linked);
+        let main_state = pending_operation(&path);
+        let rebasing = rebasing_branch(&linked);
+        fs::remove_dir_all(git_dir.join("rebase-apply")).unwrap();
+        let cherry_picking = pending_operation(&linked);
+        run(&["worktree", "remove", "--force", &linked]);
+        crate::test_support::remove_scratch_repository(&path);
+
+        assert!(matches!(linked_state, Some(PendingOperation::Rebase)));
+        assert!(main_state.is_none());
+        assert_eq!(rebasing.as_deref(), Some("topic"));
+        assert!(matches!(cherry_picking, Some(PendingOperation::CherryPick)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_git_paths_when_the_repository_path_contains_a_newline() {
+        let (scratch, run) = crate::test_support::scratch_repository("pending-newline");
+        run(&["commit", "--allow-empty", "--quiet", "--message", "base"]);
+        let path = format!("{scratch}\nrepo");
+        fs::rename(&scratch, &path).unwrap();
+        let linked = format!("{path}-linked");
+        let _ = fs::remove_dir_all(&linked);
+        assert!(git_result(&path, &["worktree", "add", "--quiet", "--detach", &linked]).unwrap().status.success());
+        let git_dir = PathBuf::from(git_output(&linked, &["rev-parse", "--absolute-git-dir"]).unwrap());
+        fs::write(git_dir.join("MERGE_HEAD"), "").unwrap();
+
+        let merging = pending_operation(&linked);
+        crate::test_support::remove_scratch_repository(&linked);
+        crate::test_support::remove_scratch_repository(&path);
+
+        assert!(matches!(merging, Some(PendingOperation::Merge)));
+    }
 
     #[test]
     fn reads_the_upstream_state_of_each_branch() {

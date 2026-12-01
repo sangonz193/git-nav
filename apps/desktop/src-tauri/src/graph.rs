@@ -404,18 +404,22 @@ pub(crate) enum CommitGraphEvent {
 }
 
 #[tauri::command]
-pub(crate) fn stream_commit_graph(
+pub(crate) async fn stream_commit_graph(
     repo_path: String,
     on_batch: Channel<CommitGraphEvent>,
 ) -> Result<(), String> {
-    walk_commit_graph(&repo_path, |batch| {
+    tauri::async_runtime::spawn_blocking(move || {
+        walk_commit_graph(&repo_path, |batch| {
+            on_batch
+                .send(CommitGraphEvent::Batch(batch))
+                .map_err(|error| error.to_string())
+        })?;
         on_batch
-            .send(CommitGraphEvent::Batch(batch))
+            .send(CommitGraphEvent::Done { has_more: false })
             .map_err(|error| error.to_string())
-    })?;
-    on_batch
-        .send(CommitGraphEvent::Done { has_more: false })
-        .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 // Lane 0 belongs to the default branch, and a local branch that is only ahead of its remote is the same
