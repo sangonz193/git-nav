@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
-import { invoke, isDesktop } from "@/lib/ipc"
+import { invoke } from "@/lib/ipc"
 import { toast } from "@workspace/shadcn/components/sonner"
 import { useEffect, useState } from "react"
 
@@ -36,7 +36,6 @@ export function useBranchFastForward({
 }) {
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
   const fastForwardMutation = useMutation({
-    networkMode: isDesktop ? "always" : "online",
     mutationFn: () =>
       invoke<BranchFastForward>("fast_forward_merged_branches", {
         repoPath,
@@ -73,7 +72,6 @@ export function useBranchFastForward({
   const [readState, setReadState] = useState<string | null>(null)
   const previewQuery = useQuery({
     queryKey: ["fastForwardCandidates", repoPath, cleanOptions],
-    networkMode: isDesktop ? "always" : "online",
     queryFn: () => {
       setReadState(repositoryState)
       return invoke<FastForwardCandidate[]>("preview_fast_forward_candidates", {

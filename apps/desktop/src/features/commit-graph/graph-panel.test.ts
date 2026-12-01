@@ -15,6 +15,7 @@ const modes = [
   "worktree",
   "undo",
   "undo-late",
+  "undo-offline",
   "compare-picker",
   "failed-branch-lookup",
 ]
