@@ -69,6 +69,7 @@ export function RefPicker({
     function redirectTyping(event: KeyboardEvent) {
       if (
         event.target === input.current ||
+        event.key === " " ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey

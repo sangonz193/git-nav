@@ -1145,7 +1145,10 @@ async function testComparePicker() {
   })
   assert.equal(field.value, "")
   assert.equal(window.document.activeElement, field)
-  await act(async () => search()!.dispatchEvent(press("Enter")))
+  await act(async () => field.dispatchEvent(press("ArrowDown")))
+  await act(async () =>
+    window.document.activeElement!.dispatchEvent(press(" ")),
+  )
   await waitUntil(() => !window.document.querySelector('[role="menu"]'))
   assert.deepEqual(actions, ["main"])
 
