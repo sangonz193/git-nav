@@ -9,9 +9,14 @@ import {
 } from "react"
 
 import type { Reference } from "../diff/reference-search"
-import { refRevision } from "./commit-graph"
+import { refName, refRevision } from "./commit-graph"
 import { LabelText } from "./commit-operation-menu"
-import { CHIP_ICONS, type RefMenuComponents } from "./commit-operations"
+import {
+  CHIP_ICONS,
+  type OperationRequest,
+  type RefMenuComponents,
+} from "./commit-operations"
+import { blockedReason } from "./ref-picker-branches"
 import { rankCandidates, type PickerCandidate } from "./ref-picker-search"
 import type { ChipMenuContext } from "./row-chips"
 
@@ -106,7 +111,7 @@ export function RefPicker({
               onSelect={hit.onSelect}
             >
               <Icon />
-              <span className="flex min-w-0 flex-col">
+              <span className="flex min-w-0 flex-1 flex-col">
                 <LabelText label={hit.name} />
                 {hit.disabled && (
                   <span className="max-w-80 truncate text-xs text-muted-foreground">
@@ -114,6 +119,11 @@ export function RefPicker({
                   </span>
                 )}
               </span>
+              {hit.hint && !hit.disabled && (
+                <span className="ml-auto shrink-0 pl-3 text-xs text-muted-foreground">
+                  {hit.hint}
+                </span>
+              )}
             </Item>
           )
         })}
@@ -184,4 +194,72 @@ export function ComparePicker({
       loading={references.isPending}
     />
   )
+}
+
+export function BranchPicker({
+  components,
+  menus,
+  request,
+  stackParent,
+}: {
+  components: RefMenuComponents
+  menus: ChipMenuContext
+  request: OperationRequest
+  stackParent: string | null
+}) {
+  const references = useReferences(menus.repoPath)
+  const own = isOwnBranch(request)
+  const defaultBranch = menus.repository?.defaultBranch?.replace(
+    /^refs\/(heads\/|remotes\/[^/]+\/)/,
+    "",
+  )
+  const pinned = [menus.repository?.currentBranch, stackParent, defaultBranch]
+  const candidates = (references.data ?? [])
+    .filter(
+      (reference) => reference.kind === "branch" && reference.name !== own,
+    )
+    .map((reference) => {
+      const worktree = menus.worktrees.find(
+        (candidate) => candidate.branch === reference.name,
+      )
+      const pin = pinned.indexOf(reference.name)
+      return {
+        disabled: blockedReason(
+          request.id,
+          request.target,
+          reference.name,
+          reference.sha,
+          worktree,
+        ),
+        hint:
+          worktree?.isCurrent ? "here"
+          : worktree ? `in ${worktree.name}`
+          : "not checked out",
+        key: reference.revision,
+        kind: reference.kind,
+        name: reference.name,
+        onSelect: () =>
+          window.setTimeout(() =>
+            menus.setRequest({
+              ...request,
+              into: {
+                branch: reference.name,
+                worktreePath: worktree?.path ?? null,
+              },
+            }),
+          ),
+        pinned: pin === -1 ? undefined : pin,
+      }
+    })
+  return (
+    <RefPicker
+      candidates={candidates}
+      components={components}
+      loading={references.isPending}
+    />
+  )
+}
+
+function isOwnBranch({ target }: OperationRequest) {
+  return target.kind === "branch" ? refName(target.ref) : null
 }

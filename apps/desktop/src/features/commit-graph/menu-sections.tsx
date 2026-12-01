@@ -52,7 +52,7 @@ import {
   type StashEntry,
 } from "./commit-graph"
 import { LabelText } from "./commit-operation-menu"
-import { ComparePicker } from "./ref-picker"
+import { BranchPicker, ComparePicker } from "./ref-picker"
 import {
   applicableOperations,
   CHIP_ICONS,
@@ -209,7 +209,6 @@ function groupLabel({ Label }: RefMenuComponents, text: ReactNode) {
 }
 
 function renderMenu(
-  menus: ChipMenuContext,
   components: RefMenuComponents,
   menu: ObjectMenu,
   {
@@ -218,7 +217,6 @@ function renderMenu(
   }: { nested?: ReactNode[]; selection?: ReactNode } = {},
 ) {
   const { Separator } = components
-  const currentBranch = menus.repository?.currentBranch
   const blocks = Object.entries({
     title: menu.title,
     selection,
@@ -228,14 +226,9 @@ function renderMenu(
         {menu.own}
       </>
     ),
-    into: currentBranch && menu.into.length > 0 && (
+    into: menu.into.length > 0 && (
       <>
-        {groupLabel(
-          components,
-          <span className="normal-case">
-            <LabelText label={{ before: "Into ", name: currentBranch }} />
-          </span>,
-        )}
+        {groupLabel(components, "Into a branch")}
         {menu.into}
       </>
     ),
@@ -251,7 +244,6 @@ function renderMenu(
 }
 
 function submenu(
-  menus: ChipMenuContext,
   components: RefMenuComponents,
   menu: ObjectMenu & { trigger: Label },
 ) {
@@ -261,7 +253,7 @@ function submenu(
       <SubTrigger>
         <LabelText label={menu.trigger} />
       </SubTrigger>
-      <SubContent>{renderMenu(menus, components, menu)}</SubContent>
+      <SubContent>{renderMenu(components, menu)}</SubContent>
     </Sub>
   )
 }
@@ -276,13 +268,47 @@ function splitOperations(
   menus: ChipMenuContext,
   components: RefMenuComponents,
   entries: OperationEntry[],
+  stackParent: string | null = null,
 ) {
-  const pick = (test: (group: string) => boolean) =>
-    operationItems(
-      components,
-      entries.filter(({ operation }) => test(operation.group)),
-      menus.setRequest,
-    )
+  const { Sub, SubContent, SubTrigger } = components
+  const pick = (test: (group: string) => boolean) => {
+    const picked = entries.filter(({ operation }) => test(operation.group))
+    return [
+      ...picked
+        .filter(({ operation }) => operation.picksBranch)
+        .map(({ operation, request }) => {
+          const Icon = operation.icon
+          return (
+            <Sub key={operation.id}>
+              <SubTrigger>
+                <span
+                  className={cn(
+                    "contents",
+                    operation.destructive && "text-destructive",
+                  )}
+                >
+                  <Icon />
+                  <LabelText label={operation.label(request)} />
+                </span>
+              </SubTrigger>
+              <SubContent>
+                <BranchPicker
+                  components={components}
+                  menus={menus}
+                  request={request}
+                  stackParent={stackParent}
+                />
+              </SubContent>
+            </Sub>
+          )
+        }),
+      ...operationItems(
+        components,
+        picked.filter(({ operation }) => !operation.picksBranch),
+        menus.setRequest,
+      ),
+    ]
+  }
   return {
     danger: pick((group) => group === "danger"),
     into: pick((group) => group === "integrate"),
@@ -419,7 +445,6 @@ function refMenu(
   const { Item, Sub, SubContent, SubTrigger } = components
   const Icon = CHIP_ICONS[ref.kind]
   const entries = operations(menus, refSelection(ref, sha))
-  const { danger, into, own } = splitOperations(menus, components, entries)
   const selected =
     menus.selectedRef !== null &&
     sameRef(menus.selectedRef.ref, ref) &&
@@ -427,6 +452,12 @@ function refMenu(
   const stackParent =
     ref.kind === "branch" ? menus.stackParent(refName(ref), sha) : null
   const name = refName(ref)
+  const { danger, into, own } = splitOperations(
+    menus,
+    components,
+    entries,
+    stackParent,
+  )
   const menu = {
     danger,
     into,
@@ -586,11 +617,7 @@ export function chipMenuSections(
 ) {
   const { Item } = components
   if (chip.kind === "stash") {
-    return renderMenu(
-      menus,
-      components,
-      stashMenu(menus, chip.entry, components),
-    )
+    return renderMenu(components, stashMenu(menus, chip.entry, components))
   }
   const ref = chip.kind === "worktree" ? null : chip.ref
   const worktrees =
@@ -600,11 +627,10 @@ export function chipMenuSections(
   const selectionTarget = ref ? refSelection(ref, sha) : commit
   const nested = [
     ...(ref ? worktrees : []).map((worktree) =>
-      submenu(menus, components, worktreeMenu(menus, worktree, components)),
+      submenu(components, worktreeMenu(menus, worktree, components)),
     ),
     commit &&
       submenu(
-        menus,
         components,
         commitMenu(menus, commit, components, {
           exclude: refPart?.ids,
@@ -618,7 +644,6 @@ export function chipMenuSections(
       ),
   ].filter(Boolean)
   return renderMenu(
-    menus,
     components,
     refPart?.menu ?? worktreeMenu(menus, worktrees[0], components),
     {
@@ -672,11 +697,10 @@ export function rowMenuSections(
   )
   if (clickedCommit) {
     nested.unshift(
-      submenu(menus, components, commitMenu(menus, clickedCommit, components)),
+      submenu(components, commitMenu(menus, clickedCommit, components)),
     )
   }
   return renderMenu(
-    menus,
     components,
     commitMenu(menus, commitTarget, components, { select }),
     {
@@ -695,7 +719,6 @@ export function selectionSections(
   const { Separator } = components
   if (selection.kind === "commits") {
     return renderMenu(
-      menus,
       components,
       commitMenu(menus, selection, components, { inSheet: true }),
     )
@@ -716,7 +739,7 @@ export function selectionSections(
   return objects.map((menu, index) => (
     <Fragment key={menu.key}>
       {index > 0 && <Separator />}
-      {renderMenu(menus, components, menu)}
+      {renderMenu(components, menu)}
     </Fragment>
   ))
 }

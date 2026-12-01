@@ -4,6 +4,7 @@ export type PickerCandidate = {
   disabled?: string | null
   // Remote branches and tags would bury the local branches, so unless pinned they only show once searched for.
   hiddenUntilSearched?: boolean
+  hint?: string
   key: string
   kind: NameKind
   name: string

@@ -35,7 +35,7 @@ import {
 } from "./commit-graph"
 import {
   CHIP_ICONS,
-  type OperationRequest,
+  type DialogRequest,
   type RepositoryState,
 } from "./commit-operations"
 import { pullRequestIcon } from "./menu-sections"
@@ -59,8 +59,9 @@ export type ChipMenuContext = {
   selectRef: (ref: DisplayRef, sha: string) => void
   selectedRef: { ref: DisplayRef; sha: string } | null
   selection: Selection | null
-  setRequest: (request: OperationRequest) => void
+  setRequest: (request: DialogRequest) => void
   stackParent: (branch: string, sha: string) => string | null
+  worktrees: RowWorktree[]
 }
 
 function worktreeMarker(worktree: RowWorktree) {

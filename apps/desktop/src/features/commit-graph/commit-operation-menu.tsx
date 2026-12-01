@@ -17,6 +17,7 @@ import { useEffect, useEffectEvent, useMemo, useState } from "react"
 
 import { splitRefLabel } from "./commit-graph"
 import {
+  branchOperationById,
   CHIP_ICONS,
   flag,
   operationById,
@@ -25,8 +26,10 @@ import {
   resolveFields,
   type BranchOperationState,
   type CompletedOperation,
+  type DialogRequest,
   type Label,
   type NameKind,
+  type Operation,
   type OperationRequest,
   type OperationResult,
   type OperationState,
@@ -75,23 +78,42 @@ export function LabelText({ label }: { label: Label }) {
   )
 }
 
-export function OperationDialog({
-  onClose,
-  onCompleted,
-  repoPath,
-  request,
-}: {
+type OperationDialogProps = {
   onClose: () => void
   onCompleted: (completed: CompletedOperation) => void
   repoPath: string
-  request: OperationRequest
+  request: DialogRequest
+}
+
+export function OperationDialog({ request, ...props }: OperationDialogProps) {
+  return "into" in request ?
+      <OperationForm
+        {...props}
+        operation={branchOperationById(request.id)}
+        request={request}
+      />
+    : <OperationForm
+        {...props}
+        operation={operationById(request.id)}
+        request={request}
+      />
+}
+
+function OperationForm<Request extends OperationRequest>({
+  onClose,
+  onCompleted,
+  operation,
+  repoPath,
+  request,
+}: Omit<OperationDialogProps, "request"> & {
+  operation: Operation<Request>
+  request: Request
 }) {
-  const operation = operationById(request.id)
   const fail = (reason: unknown) => {
     showErrorToast(`${operationTitle(operation, request)} failed`, reason)
     onClose()
   }
-  const failMergeBase = useEffectEvent(fail)
+  const failLookup = useEffectEvent(fail)
   const [entered, setEntered] = useState<Values>({})
   const [state, setState] = useState<OperationState>({
     branch: null,
@@ -141,7 +163,7 @@ export function OperationDialog({
         (branch) =>
           !disposed && setState((current) => ({ ...current, branch })),
       )
-      .catch(() => undefined)
+      .catch((message: unknown) => !disposed && failLookup(message))
     return () => {
       disposed = true
     }
@@ -158,7 +180,7 @@ export function OperationDialog({
         (mergeBase) =>
           !disposed && setState((current) => ({ ...current, mergeBase })),
       )
-      .catch((message: unknown) => !disposed && failMergeBase(message))
+      .catch((message: unknown) => !disposed && failLookup(message))
     return () => {
       disposed = true
     }
@@ -185,6 +207,7 @@ export function OperationDialog({
   }, [needs, repoPath])
 
   const waiting =
+    (Boolean(needs.branch) && !state.branch) ||
     (Boolean(needs.prediction) && state.prediction === null) ||
     (Boolean(needs.mergeBase) && state.mergeBase === null)
 

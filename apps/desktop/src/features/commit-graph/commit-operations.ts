@@ -66,12 +66,15 @@ export type ConflictPrediction =
 
 export type Operand =
   Selection | { entry: StashEntry; kind: "stash" } | { kind: "worktree" }
+export type IntoBranch = { branch: string; worktreePath: string | null }
 export type OperationRequest = {
   id: string
   repository: RepositoryState
   source: Selection | null
   target: Operand
 }
+type PickedBranchRequest = OperationRequest & { into: IntoBranch }
+export type DialogRequest = OperationRequest | PickedBranchRequest
 export type Field =
   | {
       choices: { description?: string; label: string; value: string }[]
@@ -100,7 +103,7 @@ type Needs = {
 }
 type PredictionRequest =
   | { branch: string; kind: "rebase"; onto: string; upstream: string }
-  | { base: string; kind: "revert"; tip: string }
+  | { base: string; kind: "revert"; onto: string; tip: string }
   | { into: string; kind: "merge"; source: string }
 export type Plan = {
   argv: string[]
@@ -132,39 +135,33 @@ export const CHIP_ICONS = {
 }
 export type Label =
   string | { after?: string; before?: string; kind?: NameKind; name: string }
-export type Operation = {
-  action: (request: OperationRequest, values: Values) => string
+export type Operation<Request extends OperationRequest = OperationRequest> = {
+  action: (request: Request, values: Values) => string
   applicable: (request: OperationRequest) => boolean
-  blocks: (
-    request: OperationRequest,
-    state: OperationState,
-    values: Values,
-  ) => Block[]
-  description: (request: OperationRequest, values: Values) => string
+  blocks: (request: Request, state: OperationState, values: Values) => Block[]
+  description: (request: Request, values: Values) => string
   destructive?: boolean
   // A field can depend on what another field is set to, so an outcome that needs more input can ask for it.
-  fields?: (request: OperationRequest, values: Values) => Field[]
+  fields?: (request: Request, values: Values) => Field[]
   group: OperationGroup
   icon: ComponentType
   id: string
   label: (request: OperationRequest) => Label
-  needs?: (request: OperationRequest, values: Values) => Needs
-  plan: (
-    request: OperationRequest,
-    values: Values,
-    state: OperationState,
-  ) => Plan
+  needs?: (request: Request, values: Values) => Needs
+  plan: (request: Request, values: Values, state: OperationState) => Plan
   // A label that leans on the menu around it ("Merge into this branch") needs a title that stands alone in a dialog.
-  title?: (request: OperationRequest) => string
+  title?: (request: Request) => string
   // The menu shows this reason under the label when the ref alone rules out the operation.
   unavailable?: (request: OperationRequest) => Label | null
   // Required, so every operation has to answer where it leaves the repository rather than let the user find out.
   warnings: (
-    request: OperationRequest,
+    request: Request,
     state: OperationState,
     values: Values,
   ) => Warning[]
 }
+
+type BranchOperation = Operation<PickedBranchRequest> & { picksBranch: true }
 
 export function labelText(label: Label) {
   return typeof label === "string" ? label : (
@@ -172,9 +169,9 @@ export function labelText(label: Label) {
     )
 }
 
-export function operationTitle(
-  operation: Operation,
-  request: OperationRequest,
+export function operationTitle<Request extends OperationRequest>(
+  operation: Operation<Request>,
+  request: Request,
 ) {
   return operation.title?.(request) ?? labelText(operation.label(request))
 }
@@ -218,6 +215,10 @@ function isCommits(operand: Operand): operand is CommitSelection {
 
 function isSingleCommit(operand: Operand) {
   return isCommits(operand) && operand.commits.length === 1
+}
+
+function intoBranch({ into }: PickedBranchRequest) {
+  return into.branch
 }
 
 function isTrackable(operand: Operand) {
@@ -672,18 +673,17 @@ type MergeOperands = {
   reference: string
 }
 
-function mergeOperation(
+function mergeOperation<Request extends OperationRequest>(
   id: string,
   group: OperationGroup,
-  mergeOperands: (request: OperationRequest) => MergeOperands | null,
-  label: (operands: MergeOperands) => Label,
-): Operation {
+  mergeOperands: (request: Request) => MergeOperands | null,
+  menu: Pick<Operation, "applicable" | "label">,
+) {
   return {
     id,
     icon: GitMerge,
     group,
-    applicable: (request) => Boolean(mergeOperands(request)),
-    label: (request) => label(mergeOperands(request)!),
+    ...menu,
     title: (request) => {
       const operands = mergeOperands(request)!
       return `Merge ${operands.name} into ${operands.into}`
@@ -744,9 +744,6 @@ function mergeOperation(
       return [
         ...(operands.kind === "branch" && operands.name === operands.into ?
           [{ reason: "a branch cannot merge into itself" }]
-        : []),
-        ...(state.branch && !state.branch.worktreePath ?
-          [{ reason: `${operands.into} is not checked out in any worktree` }]
         : []),
         ...(values.mode === "squash" && !values.message?.trim() ?
           [{ reason: "write the commit message" }]
@@ -835,45 +832,47 @@ function mergeOperation(
         },
       }
     },
-  }
+  } satisfies Operation<Request>
 }
 
-// The click names the destination for what is selected elsewhere in the graph.
-const mergeSelectedHere = mergeOperation(
-  "mergeSelectedHere",
-  "selection",
-  ({ source, target }) =>
-    source && !sameOperand(source, target) && target.kind === "branch" ?
+function selectedMergeOperands({ source, target }: OperationRequest) {
+  return source && !sameOperand(source, target) && target.kind === "branch" ?
       {
         into: operandName(target),
         kind: source.kind,
         name: operandName(source),
         reference: operandRef(source),
       }
-    : null,
-  () => "Merge into this branch",
+    : null
+}
+
+const mergeSelectedHere = mergeOperation(
+  "mergeSelectedHere",
+  "selection",
+  selectedMergeOperands,
+  {
+    applicable: (request) => Boolean(selectedMergeOperands(request)),
+    label: () => "Merge into this branch",
+  },
 )
 
-// The click names what to bring into the checkout, whatever else is selected.
-const mergeIntoCurrent = mergeOperation(
-  "mergeIntoCurrent",
-  "integrate",
-  ({ repository, target }) =>
-    (
-      repository.currentBranch &&
-      (isRef(target) || isCommits(target)) &&
-      (target.kind !== "branch" ||
-        operandName(target) !== repository.currentBranch)
-    ) ?
-      {
-        into: repository.currentBranch,
-        kind: target.kind,
-        name: operandName(target),
-        reference: operandRef(target),
-      }
-    : null,
-  ({ into }) => ({ before: "Merge into ", name: into }),
-)
+const mergeInto: BranchOperation = {
+  ...mergeOperation<PickedBranchRequest>(
+    "mergeInto",
+    "integrate",
+    ({ target, into }) => ({
+      into: into.branch,
+      kind: target.kind,
+      name: operandName(target),
+      reference: operandRef(target),
+    }),
+    {
+      applicable: ({ target }) => isRef(target) || isCommits(target),
+      label: () => "Merge into",
+    },
+  ),
+  picksBranch: true,
+}
 
 const rebaseOnto: Operation = {
   id: "rebaseOnto",
@@ -1081,61 +1080,51 @@ function droppedBranch(selection: CommitSelection, values: Values) {
   )
 }
 
-const cherryPick: Operation = {
+function containsTip(target: CommitSelection, state: OperationState) {
+  return target.commits.some((commit) => commit.hash === state.branch?.sha)
+}
+
+const cherryPick: BranchOperation = {
   id: "cherryPick",
   icon: Copy,
   group: "integrate",
-  applicable: ({ repository, target }) =>
-    isCommits(target) &&
-    Boolean(repository.currentBranch) &&
-    Boolean(target.base),
-  label: ({ repository }) => ({
-    before: "Copy onto ",
-    name: repository.currentBranch ?? "",
-  }),
-  description: ({ repository, target }) =>
-    `This replays the selected ${commitCount((target as CommitSelection).commits)} as new commits on ${repository.currentBranch}.`,
-  blocks: ({ repository, target }) => [
-    ...(repository.isDirty ?
-      [{ reason: "this worktree has uncommitted changes" }]
-    : []),
-    ...(repository.pendingOperation ?
-      [
-        {
-          reason: `this worktree is ${PENDING_OPERATION_LABELS[repository.pendingOperation]}`,
-        },
-      ]
-    : []),
-    ...((
-      (target as CommitSelection).commits.some(
-        (commit) => commit.hash === repository.headSha,
-      )
-    ) ?
-      [{ reason: "the selection is already checked out" }]
+  picksBranch: true,
+  applicable: ({ target }) => isCommits(target) && Boolean(target.base),
+  label: () => "Copy onto",
+  title: (request) =>
+    `Copy ${commitCount((request.target as CommitSelection).commits)} onto ${intoBranch(request)}`,
+  description: (request) =>
+    `This replays the selected ${commitCount((request.target as CommitSelection).commits)} as new commits on ${intoBranch(request)}.`,
+  blocks: (request, state) => [
+    ...worktreeBlocks(state, intoBranch(request)),
+    ...(containsTip(request.target as CommitSelection, state) ?
+      [{ reason: `the selection already ends at ${intoBranch(request)}` }]
     : []),
   ],
-  needs: ({ repository, target }) => {
-    const selection = target as CommitSelection
-    return repository.headSha && selection.base ?
+  needs: (request) => {
+    const selection = request.target as CommitSelection
+    const into = intoBranch(request)
+    return selection.base ?
         {
+          branch: into,
           prediction: {
             kind: "rebase",
             branch: selection.tip.hash,
-            onto: repository.headSha,
+            onto: `refs/heads/${into}`,
             upstream: selection.base.hash,
           },
         }
-      : {}
+      : { branch: into }
   },
-  warnings: ({ repository }, state) =>
+  warnings: (request, state) =>
     predictionWarnings(
       state,
       "Copying",
-      `The copy is undone when that happens, so nothing lands on ${repository.currentBranch}.`,
+      `The copy is undone when that happens, so nothing lands on ${intoBranch(request)}.`,
     ),
   action: () => "Copy commits",
-  plan: ({ target }) => {
-    const selection = target as CommitSelection
+  plan: (request) => {
+    const selection = request.target as CommitSelection
     return {
       argv: [
         "git",
@@ -1143,65 +1132,60 @@ const cherryPick: Operation = {
         `${selection.base!.hash.slice(0, 8)}..${selection.tip.hash.slice(0, 8)}`,
       ],
       command: "cherry_pick_range",
-      args: { base: selection.base!.hash, tip: selection.tip.hash },
+      args: {
+        base: selection.base!.hash,
+        tip: selection.tip.hash,
+        into: intoBranch(request),
+      },
     }
   },
 }
 
-const revert: Operation = {
+const revert: BranchOperation = {
   id: "revert",
   icon: Undo2,
   group: "integrate",
-  applicable: ({ repository, target }) =>
-    isCommits(target) &&
-    Boolean(repository.currentBranch) &&
-    Boolean(target.base),
-  label: ({ repository }) => ({
-    before: "Revert on ",
-    name: repository.currentBranch ?? "",
-  }),
-  description: ({ repository, target }) =>
-    `This adds commits to ${repository.currentBranch} that undo the selected ${commitCount((target as CommitSelection).commits)}, leaving the originals in place.`,
-  blocks: ({ repository, target }) => [
-    ...(repository.isDirty ?
-      [{ reason: "this worktree has uncommitted changes" }]
-    : []),
-    ...(repository.pendingOperation ?
-      [
-        {
-          reason: `this worktree is ${PENDING_OPERATION_LABELS[repository.pendingOperation]}`,
-        },
-      ]
-    : []),
+  picksBranch: true,
+  applicable: ({ target }) => isCommits(target) && Boolean(target.base),
+  label: () => "Revert on",
+  title: (request) =>
+    `Revert ${commitCount((request.target as CommitSelection).commits)} on ${intoBranch(request)}`,
+  description: (request) =>
+    `This adds commits to ${intoBranch(request)} that undo the selected ${commitCount((request.target as CommitSelection).commits)}, leaving the originals in place.`,
+  blocks: (request, state) => [
+    ...worktreeBlocks(state, intoBranch(request)),
     ...((
-      (target as CommitSelection).commits.some(
+      (request.target as CommitSelection).commits.some(
         (commit) => commit.parents.length > 1,
       )
     ) ?
       [{ reason: "reverting a merge commit needs a mainline to keep" }]
     : []),
   ],
-  needs: ({ target }) => {
-    const selection = target as CommitSelection
+  needs: (request) => {
+    const selection = request.target as CommitSelection
+    const into = intoBranch(request)
     return selection.base ?
         {
+          branch: into,
           prediction: {
             kind: "revert",
             base: selection.base.hash,
+            onto: `refs/heads/${into}`,
             tip: selection.tip.hash,
           },
         }
-      : {}
+      : { branch: into }
   },
-  warnings: ({ repository }, state) =>
+  warnings: (request, state) =>
     predictionWarnings(
       state,
       "Undoing",
-      `The revert is undone when that happens, so nothing lands on ${repository.currentBranch}.`,
+      `The revert is undone when that happens, so nothing lands on ${intoBranch(request)}.`,
     ),
   action: () => "Revert",
-  plan: ({ target }) => {
-    const selection = target as CommitSelection
+  plan: (request) => {
+    const selection = request.target as CommitSelection
     return {
       argv: [
         "git",
@@ -1210,83 +1194,110 @@ const revert: Operation = {
         `${selection.base!.hash.slice(0, 8)}..${selection.tip.hash.slice(0, 8)}`,
       ],
       command: "revert_range",
-      args: { base: selection.base!.hash, tip: selection.tip.hash },
+      args: {
+        base: selection.base!.hash,
+        tip: selection.tip.hash,
+        into: intoBranch(request),
+      },
     }
   },
 }
 
-const resetCurrent: Operation = {
-  id: "resetCurrent",
+// A branch checked out nowhere has no files to keep or discard, so resetting it only moves the branch.
+function resetsFiles({ into }: PickedBranchRequest) {
+  return into.worktreePath !== null
+}
+
+const resetBranch: BranchOperation = {
+  id: "resetBranch",
   group: "danger",
   icon: Undo2,
   destructive: true,
-  applicable: ({ repository, target }) =>
-    Boolean(repository.currentBranch) &&
-    isSingleCommit(target) &&
-    operandSha(target) !== repository.headSha,
-  label: ({ repository }) => ({
-    before: "Reset ",
-    name: repository.currentBranch ?? "",
-    after: " to here",
-  }),
-  description: ({ repository, target }) =>
-    `This moves ${repository.currentBranch} to ${operandName(target)} without replaying anything.`,
-  fields: () => [
-    {
-      key: "mode",
-      kind: "choice",
-      label: "What happens to the difference",
-      choices: [
-        {
-          value: "mixed",
-          label: "Keep as uncommitted changes",
-          description: "Leaves the files as they are and unstages them.",
-        },
-        {
-          value: "soft",
-          label: "Keep staged",
-          description:
-            "Leaves the files as they are with the difference staged.",
-        },
-        {
-          value: "hard",
-          label: "Discard",
-          description:
-            "Overwrites the working tree. Uncommitted work is lost and cannot be undone.",
-        },
-      ],
-    },
-  ],
-  blocks: ({ repository }) =>
-    repository.pendingOperation ?
+  picksBranch: true,
+  applicable: ({ target }) => isSingleCommit(target),
+  label: () => "Reset a branch to here",
+  title: (request) =>
+    `Reset ${intoBranch(request)} to ${operandName(request.target)}`,
+  description: (request) =>
+    resetsFiles(request) ?
+      `This moves ${intoBranch(request)} to ${operandName(request.target)} without replaying anything.`
+    : `This moves ${intoBranch(request)} to ${operandName(request.target)}. It is not checked out anywhere, so no files change.`,
+  fields: (request) =>
+    resetsFiles(request) ?
       [
         {
-          reason: `this worktree is ${PENDING_OPERATION_LABELS[repository.pendingOperation]}`,
+          key: "mode",
+          kind: "choice",
+          label: "What happens to the difference",
+          choices: [
+            {
+              value: "mixed",
+              label: "Keep as uncommitted changes",
+              description: "Leaves the files as they are and unstages them.",
+            },
+            {
+              value: "soft",
+              label: "Keep staged",
+              description:
+                "Leaves the files as they are with the difference staged.",
+            },
+            {
+              value: "hard",
+              label: "Discard",
+              description:
+                "Overwrites the working tree. Uncommitted work is lost and cannot be undone.",
+            },
+          ],
         },
       ]
     : [],
-  warnings: ({ repository, target }, _state, values) => {
+  needs: (request) => ({ branch: intoBranch(request) }),
+  blocks: (request, state) =>
+    state.branch?.pendingOperation ?
+      [
+        {
+          reason: `${intoBranch(request)} is ${PENDING_OPERATION_LABELS[state.branch.pendingOperation]}`,
+        },
+      ]
+    : [],
+  warnings: (request, state, values) => {
+    if (!resetsFiles(request)) {
+      return []
+    }
     if (values.mode === "hard") {
-      return repository.isDirty ?
+      return state.branch?.isDirty ?
           [
             {
-              message:
-                "The uncommitted changes in this worktree will be discarded, and undo cannot bring them back.",
+              message: `The uncommitted changes where ${intoBranch(request)} is checked out will be discarded, and undo cannot bring them back.`,
             },
           ]
         : []
     }
     return [
       {
-        message: `Everything between ${operandName(target)} and ${repository.currentBranch} is left in the working tree, so this worktree ends up with uncommitted changes.`,
+        message: `Everything between ${operandName(request.target)} and ${intoBranch(request)} is left in the working tree where ${intoBranch(request)} is checked out, so it ends up with uncommitted changes.`,
       },
     ]
   },
   action: () => "Reset",
-  plan: ({ target }, values) => ({
-    argv: ["git", "reset", `--${values.mode}`, operandRef(target)],
+  plan: (request, values) => ({
+    argv:
+      resetsFiles(request) ?
+        ["git", "reset", `--${values.mode}`, operandRef(request.target)]
+      : [
+          "git",
+          "branch",
+          "--force",
+          intoBranch(request),
+          operandRef(request.target),
+        ],
     command: "reset_current",
-    args: { target: operandRef(target), mode: values.mode },
+    args: {
+      target: operandRef(request.target),
+      mode: values.mode ?? "mixed",
+      moveOnly: !resetsFiles(request),
+      branch: intoBranch(request),
+    },
   }),
 }
 
@@ -1631,46 +1642,47 @@ function stashOperation(
   }
 }
 
-const OPERATIONS: Operation[] = [
-  checkout,
-  push,
-  pushTag,
-  pull,
-  mergeSelectedHere,
-  rebaseOnto,
-  mergeIntoCurrent,
-  dropCommits,
-  cherryPick,
-  revert,
-  createBranch,
-  createTag,
-  renameBranch,
-  resetCurrent,
-  stashChanges,
-  stashOperation(
-    "stashApply",
-    "apply",
-    "Apply",
-    (name) => `This restores the changes in ${name} and keeps the entry.`,
-  ),
-  stashOperation(
-    "stashPop",
-    "pop",
-    "Restore",
-    (name) => `This restores the changes in ${name} and removes the entry.`,
-  ),
-  stashOperation(
-    "stashDrop",
-    "drop",
-    "Drop",
-    (name) => `This deletes ${name} without restoring anything.`,
-    true,
-  ),
-  deleteBranch,
-  deleteRemoteRef,
-  deleteOrphanedRemoteRef,
-  deleteTag,
-]
+const OPERATIONS: (BranchOperation | (Operation & { picksBranch?: false }))[] =
+  [
+    checkout,
+    push,
+    pushTag,
+    pull,
+    mergeSelectedHere,
+    rebaseOnto,
+    mergeInto,
+    dropCommits,
+    cherryPick,
+    revert,
+    createBranch,
+    createTag,
+    renameBranch,
+    resetBranch,
+    stashChanges,
+    stashOperation(
+      "stashApply",
+      "apply",
+      "Apply",
+      (name) => `This restores the changes in ${name} and keeps the entry.`,
+    ),
+    stashOperation(
+      "stashPop",
+      "pop",
+      "Restore",
+      (name) => `This restores the changes in ${name} and removes the entry.`,
+    ),
+    stashOperation(
+      "stashDrop",
+      "drop",
+      "Drop",
+      (name) => `This deletes ${name} without restoring anything.`,
+      true,
+    ),
+    deleteBranch,
+    deleteRemoteRef,
+    deleteOrphanedRemoteRef,
+    deleteTag,
+  ]
 
 function fieldDefault(field: Field) {
   return (
@@ -1692,9 +1704,9 @@ function fieldValues(fields: Field[], entered: Values): Values {
 }
 
 // A field can appear once another field has a value, so the list and the values it holds settle in two passes.
-export function resolveFields(
-  operation: Operation,
-  request: OperationRequest,
+export function resolveFields<Request extends OperationRequest>(
+  operation: Operation<Request>,
+  request: Request,
   entered: Values,
 ) {
   const settling = fieldValues(
@@ -1705,7 +1717,10 @@ export function resolveFields(
   return { fields, values: fieldValues(fields, entered) }
 }
 
-export function initialValues(operation: Operation, request: OperationRequest) {
+export function initialValues<Request extends OperationRequest>(
+  operation: Operation<Request>,
+  request: Request,
+) {
   return resolveFields(operation, request, {}).values
 }
 
@@ -1743,7 +1758,7 @@ function predictionKey(repoPath: string, request: PredictionRequest) {
     return `${repoPath} rebase ${request.onto} ${request.upstream} ${request.branch}`
   }
   return request.kind === "revert" ?
-      `${repoPath} revert ${request.base} ${request.tip}`
+      `${repoPath} revert ${request.base} ${request.tip} ${request.onto}`
     : `${repoPath} merge ${request.source} ${request.into}`
 }
 
@@ -1760,6 +1775,7 @@ function predictionInvocation(repoPath: string, request: PredictionRequest) {
     return invoke<ConflictPrediction>("predict_revert_conflicts", {
       repoPath,
       base: request.base,
+      onto: request.onto,
       tip: request.tip,
     })
   }
@@ -1783,7 +1799,15 @@ function predict(repoPath: string, request: PredictionRequest) {
 }
 
 export function operationById(id: string) {
-  return OPERATIONS.find((operation) => operation.id === id)!
+  return OPERATIONS.filter((operation) => !operation.picksBranch).find(
+    (operation) => operation.id === id,
+  )!
+}
+
+export function branchOperationById(id: string) {
+  return OPERATIONS.filter((operation) => operation.picksBranch).find(
+    (operation) => operation.id === id,
+  )!
 }
 
 export function predictConflicts(repoPath: string, request: PredictionRequest) {

@@ -106,7 +106,7 @@ import { OperationDialog } from "./commit-operation-menu"
 import {
   clearConflictPredictions,
   type CompletedOperation,
-  type OperationRequest,
+  type DialogRequest,
   type RefUpdate,
 } from "./commit-operations"
 import type { GraphPanelParams } from "@/lib/panel-params"
@@ -271,7 +271,7 @@ function CommitGraphPanelContent({
 }) {
   const [error, setError] = useState<string | null>(null)
   const cleanOptions = config.cleanOptions
-  const [request, setRequest] = useState<OperationRequest | null>(null)
+  const [request, setRequest] = useState<DialogRequest | null>(null)
   const [graphWidth, setGraphWidth] = useState(GRAPH_WIDTH)
   const pixelRatio = useSyncExternalStore(subscribeToPixelRatio, getPixelRatio)
   const [isResizingGraph, setIsResizingGraph] = useState(false)
@@ -1111,6 +1111,7 @@ function CommitGraphPanelContent({
       selection,
       setRequest,
       stackParent: findStackParent,
+      worktrees,
     }),
     [
       commitTarget,
@@ -1132,6 +1133,7 @@ function CommitGraphPanelContent({
       selectedRef,
       selection,
       setRequest,
+      worktrees,
     ],
   )
   const openSelectionDiff = useCallback(

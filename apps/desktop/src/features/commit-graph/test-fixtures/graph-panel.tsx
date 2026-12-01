@@ -559,7 +559,7 @@ async function testRefresh() {
     })
     const rangeMenu = document.querySelector('[role="menu"]')!
     assert.ok(rangeMenu.textContent.includes("These 2 commits"))
-    assert.ok(rangeMenu.textContent.includes("Into main"))
+    assert.ok(rangeMenu.textContent.includes("Into a branch"))
     const selectOnly = [
       ...rangeMenu.querySelectorAll<HTMLDivElement>('[role="menuitem"]'),
     ].find((item) => item.textContent === "Select only this commit")!
@@ -1070,8 +1070,64 @@ async function testComparePicker() {
   assert.deepEqual(actions, ["main", "main"])
 }
 
+async function testFailedBranchLookup() {
+  const { OperationDialog } = await import("../commit-operation-menu")
+  const commit = {
+    activeLanes: [],
+    author: "Ada",
+    date: "2026-01-01T00:00:00Z",
+    hash: "commit-1",
+    incomingLanes: [],
+    lane: 0,
+    laneCount: 1,
+    parentLanes: [],
+    parents: ["commit-2"],
+    refs: [],
+    subject: "Subject 1",
+  }
+  let closed = false
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <OperationDialog
+          onClose={() => {
+            closed = true
+          }}
+          onCompleted={() => {}}
+          repoPath={repoPath}
+          request={{
+            id: "resetBranch",
+            into: { branch: "release", worktreePath: "/code/release" },
+            repository: {
+              currentBranch: "main",
+              defaultBranch: "refs/heads/main",
+              headSha: "commit-0",
+              isDetached: false,
+              isDirty: false,
+              pendingOperation: null,
+              remote: null,
+              remotes: [],
+            },
+            source: null,
+            target: {
+              base: null,
+              branches: [],
+              commits: [commit],
+              kind: "commits",
+              tip: commit,
+            },
+          }}
+        />
+      </QueryClientProvider>,
+    ),
+  )
+  await waitUntil(() => closed)
+}
+
 try {
   if (mode === "compare-picker") await testComparePicker()
+  else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
   else if (testingRefresh || testingStash) await testRefresh()
