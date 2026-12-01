@@ -198,7 +198,12 @@ export type RefMenuComponents = {
   Separator: ComponentType
   Sub: ComponentType<{ children: ReactNode }>
   SubContent: ComponentType<{ children: ReactNode }>
-  SubTrigger: ComponentType<{ children: ReactNode }>
+  SubTrigger: ComponentType<{
+    "aria-describedby"?: string
+    "aria-label"?: string
+    children: ReactNode
+    textValue?: string
+  }>
 }
 
 function isRef(operand: Operand): operand is RefSelection {

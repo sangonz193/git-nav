@@ -11,16 +11,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import { AppWindow, Archive, Cloud, CloudOff, FilePen } from "lucide-react"
+import { AppWindow, Archive, Cloud, CloudOff } from "lucide-react"
 
 import { worktreeTooltip } from "../working-tree/working-tree-state"
+import { chipBody, chipClassName, pullRequestIcon } from "./chip-body"
 import {
   chipKey,
   chipLabel,
-  PULL_REQUEST_STATE_LABELS,
-  refSyncLabel,
+  pullRequestStatus,
   sameRef,
-  splitRefLabel,
   syncDescription,
   worktreeChanges,
   worktreeDescription,
@@ -38,7 +37,6 @@ import {
   type DialogRequest,
   type RepositoryState,
 } from "./commit-operations"
-import { pullRequestIcon } from "./menu-sections"
 import { ChipMenuBody } from "./row-context-menu"
 
 export type ChipMenuContext = {
@@ -62,29 +60,6 @@ export type ChipMenuContext = {
   setRequest: (request: DialogRequest) => void
   stackParent: (branch: string, sha: string) => string | null
   worktrees: RowWorktree[]
-}
-
-function worktreeMarker(worktree: RowWorktree) {
-  const changes = worktreeChanges(worktree)
-  const classes = [
-    "commit-ref-worktree",
-    worktree.pendingOperation && "commit-ref-worktree-pending",
-  ]
-    .filter(Boolean)
-    .join(" ")
-  return (
-    <span className={classes} key={worktree.path}>
-      <span className="commit-ref-worktree-icon">
-        <AppWindow />
-      </span>
-      {changes > 0 && (
-        <span className="commit-ref-worktree-changes">
-          <FilePen />
-          <span className="commit-ref-worktree-count">{changes}</span>
-        </span>
-      )}
-    </span>
-  )
 }
 
 function chipAriaLabel(chip: RowChip) {
@@ -173,7 +148,7 @@ function chipTooltip(chip: RowChip) {
           pullRequestIcon(pullRequest.state),
           <>
             <span className="text-popover-foreground">
-              {`${ref.pullRequests.length > 1 ? pullRequest.repository : ""}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]}`}
+              {pullRequestStatus(pullRequest, ref)}
             </span>
             <span className="line-clamp-2">{pullRequest.title}</span>
           </>,
@@ -216,18 +191,8 @@ export function overflowTooltip(chips: RowChip[]) {
 }
 
 export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
-  const Icon = CHIP_ICONS[chip.kind]
   const ref =
     chip.kind === "stash" || chip.kind === "worktree" ? null : chip.ref
-  // A ref name is distinguished by its tail, so the middle of it goes first. A stash message and a worktree
-  // name read the other way round and keep their opening characters instead.
-  const { start, end } =
-    ref ? splitRefLabel(ref.label) : { start: chipLabel(chip), end: "" }
-  const sync = ref && refSyncLabel(ref)
-  const pullRequests = ref?.pullRequests ?? []
-  // A worktree holding no branch is a chip of its own; one holding a branch is a marker inside that chip.
-  const chipWorktrees =
-    chip.kind === "worktree" ? [chip.worktree] : (ref?.worktrees ?? [])
   const selected =
     ref !== null &&
     menus.selectedRef !== null &&
@@ -258,12 +223,7 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
               aria-label={chipAriaLabel(chip)}
               aria-pressed={ref === null ? undefined : selected}
               className={cn(
-                "commit-ref",
-                `commit-ref-${chip.kind}`,
-                ref?.checkedOut && "commit-ref-current",
-                chip.kind === "worktree" &&
-                  !chip.worktree.branch &&
-                  "commit-ref-detached",
+                chipClassName(chip),
                 selected && "commit-ref-selected",
               )}
               // Keyboard activation arrives as a click with no pointer behind it.
@@ -277,32 +237,7 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
               }}
               type="button"
             >
-              {ref?.checkedOut && <span className="commit-ref-head">HEAD</span>}
-              {chipWorktrees.map(worktreeMarker)}
-              <Icon />
-              <span className="commit-ref-label">
-                <span className="commit-ref-label-start">{start}</span>
-                {end && <span className="commit-ref-label-end">{end}</span>}
-              </span>
-              {pullRequests.map((pullRequest) => (
-                <span
-                  className={`commit-ref-pull-request commit-ref-pull-request-${pullRequest.state}`}
-                  key={pullRequest.url}
-                >
-                  {pullRequestIcon(pullRequest.state)}
-                  {`#${pullRequest.number}`}
-                </span>
-              ))}
-              {sync && (
-                <span
-                  className={cn(
-                    "commit-ref-sync",
-                    ref?.sync?.isGone && "commit-ref-sync-gone",
-                  )}
-                >
-                  {sync}
-                </span>
-              )}
+              {chipBody(chip)}
             </button>
           </TooltipTrigger>
         </ContextMenuTrigger>

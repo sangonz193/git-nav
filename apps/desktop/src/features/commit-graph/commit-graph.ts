@@ -918,6 +918,13 @@ export function pullRequestLabel({ pullRequests }: DisplayRef) {
   return pullRequests.map((request) => `#${request.number}`).join(" ") || null
 }
 
+export function pullRequestStatus(
+  pullRequest: BranchPullRequest,
+  { pullRequests }: DisplayRef,
+) {
+  return `${pullRequests.length > 1 ? pullRequest.repository : ""}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]}`
+}
+
 export function pullRequestDescription(pullRequest: BranchPullRequest) {
   return `${pullRequest.host}/${pullRequest.repository}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]} · ${pullRequest.title}`
 }
@@ -956,6 +963,28 @@ export function syncDescription({ sync }: DisplayRef) {
   return counts.length > 0 ?
       `${sync.upstream}: ${counts.join(", ")}`
     : `In sync with ${sync.upstream}`
+}
+
+export function chipDescription(chip: RowChip) {
+  if (chip.kind === "stash") {
+    return null
+  }
+  if (chip.kind === "worktree") {
+    return worktreeDescription(chip.worktree).split("\n").join(". ")
+  }
+  const { ref } = chip
+  const facts = [
+    ref.checkedOut && "Currently checked out",
+    ...ref.worktrees.flatMap((worktree) =>
+      worktreeDescription(worktree).split("\n"),
+    ),
+    ...ref.pullRequests.map((pullRequest) =>
+      pullRequestStatus(pullRequest, ref),
+    ),
+    // A branch level with its upstream draws no sync marker, so it is not described either.
+    refSyncLabel(ref) && syncDescription(ref),
+  ].filter(Boolean)
+  return facts.length > 0 ? facts.join(". ") : null
 }
 
 function branchPullRequests(

@@ -779,11 +779,25 @@ body {
   flex: none;
 }
 
-.commit-ref-sync {
+.commit-ref-sync,
+.commit-ref-stash-source {
   color: var(--muted-foreground);
   flex: none;
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* A menu stash's message and branch share the leftover width so neither can squeeze the other out. */
+.commit-ref-menu.commit-ref-stash .commit-ref-label,
+.commit-ref-stash-branch {
+  flex: 1 1 0;
+  max-width: max-content;
+}
+
+.commit-ref-stash-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The pull request a branch carries is state, not identity, so it is divided off from the name and reads a
@@ -1004,6 +1018,10 @@ button.commit-ref-selected:hover {
     color-mix(in srgb, var(--commit-ref-color) 12%, var(--background));
 }
 
+.commit-ref-menu .commit-ref-worktree-pending .commit-ref-worktree-icon::after {
+  box-shadow: 0 0 0 1.5px var(--popover);
+}
+
 .commit-ref-worktree-changes {
   align-items: center;
   color: #fbbf24;
@@ -1021,6 +1039,10 @@ button.commit-ref-selected:hover {
    is parked on a commit rather than following a ref. */
 .commit-ref-detached {
   border-left-style: dashed;
+}
+
+.commit-ref-menu {
+  max-width: 20rem;
 }
 
 .commit-graph-status {

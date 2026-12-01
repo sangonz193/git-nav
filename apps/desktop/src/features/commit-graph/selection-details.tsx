@@ -111,9 +111,9 @@ const listComponents: RefMenuComponents = {
     : <DropdownMenuContent align="start" side="left">
         <InDropdown.Provider value>{children}</InDropdown.Provider>
       </DropdownMenuContent>,
-  SubTrigger: ({ children }) =>
+  SubTrigger: ({ children, ...props }) =>
     useContext(InDropdown) ?
-      <dropdownMenuComponents.SubTrigger>
+      <dropdownMenuComponents.SubTrigger {...props}>
         {children}
       </dropdownMenuComponents.SubTrigger>
     : <DropdownMenuTrigger asChild>

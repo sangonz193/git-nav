@@ -1442,7 +1442,13 @@ function CommitGraphPanelContent({
                                 {overflowTooltip(overflowChips)}
                               </TooltipContent>
                             </Tooltip>
-                            <DropdownMenuContent>
+                            <DropdownMenuContent
+                              style={
+                                {
+                                  "--commit-ref-color": refColor,
+                                } as CSSProperties
+                              }
+                            >
                               {overflowChips.map((chip) =>
                                 chipMenuEntry(
                                   menus,
@@ -1476,7 +1482,9 @@ function CommitGraphPanelContent({
                     </code>
                   </article>
                 </ContextMenuTrigger>
-                <ContextMenuContent>
+                <ContextMenuContent
+                  style={{ "--commit-ref-color": refColor } as CSSProperties}
+                >
                   <RowContextMenuBody
                     canSelectRange={canSelectRange}
                     chips={chips}

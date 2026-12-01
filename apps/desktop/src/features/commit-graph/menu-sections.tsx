@@ -7,10 +7,6 @@ import {
   FolderOpen,
   GitCompareArrows,
   GitGraph,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   MousePointerClick,
   Terminal,
 } from "lucide-react"
@@ -46,12 +42,13 @@ import {
   worktreeDescription,
   type CommitSelection,
   type DisplayRef,
-  type PullRequestState,
   type RowChip,
   type RowWorktree,
   type Selection,
   type StashEntry,
 } from "./commit-graph"
+import { pullRequestIcon } from "./chip-body"
+import { ChipMenuTrigger } from "./chip-menu-trigger"
 import { LabelText } from "./commit-operation-menu"
 import { BranchPicker, ComparePicker } from "./ref-picker"
 import {
@@ -94,18 +91,6 @@ export const dropdownMenuComponents: RefMenuComponents = {
     <DropdownMenuSubTrigger className={MUTED_ICONS} {...props} />
   ),
 }
-const PULL_REQUEST_ICONS = {
-  open: GitPullRequest,
-  draft: GitPullRequestDraft,
-  merged: GitMerge,
-  closed: GitPullRequestClosed,
-}
-
-export function pullRequestIcon(state: PullRequestState) {
-  const Icon = PULL_REQUEST_ICONS[state]
-  return <Icon />
-}
-
 type OperationEntry = ReturnType<typeof applicableOperations>[number]
 
 export function operationItems(
@@ -702,20 +687,9 @@ export function chipMenuEntry(
   components: RefMenuComponents,
 ) {
   const { Sub, SubContent, SubTrigger } = components
-  const label: Label =
-    chip.kind === "stash" ?
-      {
-        kind: "stash",
-        name: `${chip.entry.name}${chip.entry.branch ? ` · ${chip.entry.branch}` : ""}`,
-      }
-    : chip.kind === "worktree" ?
-      { kind: "worktree", name: worktreeDisplayName(chip.worktree) }
-    : { kind: chip.ref.kind, name: chip.ref.label }
   return (
     <Sub key={chipKey(chip)}>
-      <SubTrigger>
-        <LabelText label={label} />
-      </SubTrigger>
+      <ChipMenuTrigger chip={chip} SubTrigger={SubTrigger} />
       <SubContent>
         {chipMenuSections(menus, chip, sha, components, false)}
       </SubContent>
