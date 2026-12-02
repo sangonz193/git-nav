@@ -59,6 +59,8 @@ const MENU_OPEN: &str = "open-repository";
 #[cfg(target_os = "macos")]
 const MENU_CLEAR_RECENT: &str = "clear-recent-projects";
 #[cfg(target_os = "macos")]
+const MENU_RELOAD: &str = "reload";
+#[cfg(target_os = "macos")]
 const MENU_ZOOM_IN: &str = "zoom-in";
 #[cfg(target_os = "macos")]
 const MENU_ZOOM_OUT: &str = "zoom-out";
@@ -761,6 +763,8 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
     replace_close_window_item(&file, &[&close_tab, &close_window])?;
     replace_close_window_item(&window, &[&close_window])?;
 
+    let reload = MenuItem::with_id(app, MENU_RELOAD, "Reload", true, Some("CmdOrCtrl+R"))
+        .map_err(|error| error.to_string())?;
     let zoom_in = MenuItem::with_id(app, MENU_ZOOM_IN, "Zoom In", true, Some("CmdOrCtrl+="))
         .map_err(|error| error.to_string())?;
     let zoom_out = MenuItem::with_id(app, MENU_ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))
@@ -774,7 +778,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let view_separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
-    view.prepend_items(&[&zoom_in, &zoom_out, &actual_size, &view_separator])
+    view.prepend_items(&[&reload, &zoom_in, &zoom_out, &actual_size, &view_separator])
         .map_err(|error| error.to_string())?;
 
     let window_separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
@@ -796,6 +800,14 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
         let result = match id {
             MENU_NEW_WINDOW => create_new_window(app).and_then(|window| reveal_window(&window)),
             MENU_CLEAR_RECENT => clear_recent_paths(Some(app)),
+            MENU_RELOAD => match app
+                .webview_windows()
+                .into_values()
+                .find(|window| window.is_focused().unwrap_or(false))
+            {
+                Some(window) => window.reload().map_err(|error| error.to_string()),
+                None => Ok(()),
+            },
             MENU_ZOOM_IN => set_app_zoom(app, ZoomDirection::In),
             MENU_ZOOM_OUT => set_app_zoom(app, ZoomDirection::Out),
             MENU_ACTUAL_SIZE => set_app_zoom(app, ZoomDirection::ActualSize),
