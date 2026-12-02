@@ -41,6 +41,23 @@ export function fileName(file: ChangedFile) {
   return file.newPath ?? file.oldPath ?? "Unknown file"
 }
 
+export function fileKey(file: ChangedFile) {
+  return `${file.status}:${file.oldPath}:${file.newPath}`
+}
+
+export function savedDiffFilePath(
+  files: ChangedFile[],
+  activeKey: string | null,
+  pendingPath: string | null,
+  savedPath: string | null,
+) {
+  if (activeKey === null || pendingPath !== null) {
+    return savedPath
+  }
+  const index = files.findIndex((file) => fileKey(file) === activeKey)
+  return index > 0 ? fileName(files[index]) : null
+}
+
 export function movedPath(file: ChangedFile) {
   const { oldPath, newPath } = file
   if (!oldPath || !newPath || oldPath === newPath) {

@@ -88,6 +88,7 @@ import {
   carriedKeys,
   changedFilesLabel,
   fileIdentity,
+  fileKey,
   fileName,
   initialDiffLayout,
   isFoldedFile,
@@ -96,6 +97,7 @@ import {
   NARROW_DIFF_PANEL_WIDTH,
   persistedDiffPanelParams,
   sameMarks,
+  savedDiffFilePath,
   toggledDiffFileTree,
   WIDE_DIFF_PANEL_WIDTH,
   type ChangedFile,
@@ -179,10 +181,6 @@ function HeadPickerLabel({
         )}
     </span>
   )
-}
-
-function fileKey(file: ChangedFile) {
-  return `${file.status}:${file.oldPath}:${file.newPath}`
 }
 
 // Branches move on commit or fetch, and the working tree on any edit.
@@ -877,6 +875,13 @@ export function DiffPanel({
       scrollToFile(file)
     }
   }, [comparison, files, scrollToFile])
+
+  useEffect(() => {
+    const pendingPath = pendingRestoredFilePath.current
+    setSelectedFilePath((savedPath) =>
+      savedDiffFilePath(files, activeKey, pendingPath, savedPath),
+    )
+  }, [activeKey, files])
   const fileList = useMemo(
     () => (
       <FileTree
