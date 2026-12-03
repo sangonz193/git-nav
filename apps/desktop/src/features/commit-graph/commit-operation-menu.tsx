@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@workspace/shadcn/components/alert-dialog"
 import { Button } from "@workspace/shadcn/components/button"
+import { Checkbox } from "@workspace/shadcn/components/checkbox"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { TriangleAlert } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
@@ -243,16 +244,15 @@ function OperationForm<Request extends OperationRequest>({
                 </label>
               : field.kind === "toggle" ?
                 <label className="flex items-start gap-2" key={field.key}>
-                  <input
+                  <Checkbox
                     checked={flag(values, field.key)}
-                    className="mt-0.5 size-4 accent-primary"
-                    onChange={(event) =>
+                    className="mt-0.5"
+                    onCheckedChange={(checked) =>
                       setEntered((current) => ({
                         ...current,
-                        [field.key]: String(event.target.checked),
+                        [field.key]: String(checked === true),
                       }))
                     }
-                    type="checkbox"
                   />
                   <span>{field.label}</span>
                 </label>

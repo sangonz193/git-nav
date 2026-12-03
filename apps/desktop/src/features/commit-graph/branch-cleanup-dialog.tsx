@@ -8,6 +8,7 @@ import {
   AlertDialogTitle,
 } from "@workspace/shadcn/components/alert-dialog"
 import { Button } from "@workspace/shadcn/components/button"
+import { Checkbox } from "@workspace/shadcn/components/checkbox"
 
 import type { CleanOptions, ViewConfigChange } from "./commit-graph-view"
 import { cleanupSections } from "./cleanup-sections"
@@ -37,17 +38,16 @@ export function BranchCleanupDialog({
         </AlertDialogHeader>
         <div className="grid gap-3 text-sm">
           <label className="flex items-start gap-2">
-            <input
+            <Checkbox
               checked={cleanOptions.deleteMergedPullRequestBranches}
-              className="mt-0.5 size-4 accent-primary"
-              onChange={(event) =>
+              className="mt-0.5"
+              onCheckedChange={(checked) =>
                 updateConfig({
                   cleanOptions: {
-                    deleteMergedPullRequestBranches: event.target.checked,
+                    deleteMergedPullRequestBranches: checked === true,
                   },
                 })
               }
-              type="checkbox"
             />
             <span>
               Delete branches whose merged pull request head matches the local
@@ -55,17 +55,16 @@ export function BranchCleanupDialog({
             </span>
           </label>
           <label className="flex items-start gap-2">
-            <input
+            <Checkbox
               checked={cleanOptions.deleteMergedBranches}
-              className="mt-0.5 size-4 accent-primary"
-              onChange={(event) =>
+              className="mt-0.5"
+              onCheckedChange={(checked) =>
                 updateConfig({
                   cleanOptions: {
-                    deleteMergedBranches: event.target.checked,
+                    deleteMergedBranches: checked === true,
                   },
                 })
               }
-              type="checkbox"
             />
             <span>
               Delete branches with no commits ahead of the default branch that
@@ -73,17 +72,16 @@ export function BranchCleanupDialog({
             </span>
           </label>
           <label className="flex items-start gap-2">
-            <input
+            <Checkbox
               checked={cleanOptions.deleteSquashMergedBranches}
-              className="mt-0.5 size-4 accent-primary"
-              onChange={(event) =>
+              className="mt-0.5"
+              onCheckedChange={(checked) =>
                 updateConfig({
                   cleanOptions: {
-                    deleteSquashMergedBranches: event.target.checked,
+                    deleteSquashMergedBranches: checked === true,
                   },
                 })
               }
-              type="checkbox"
             />
             <span>
               Delete branches whose changes already sit on the default branch as
