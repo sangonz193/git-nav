@@ -194,7 +194,7 @@ body {
 
 .commit-graph-header {
   background: var(--background);
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  border-bottom: 1px solid var(--border);
   height: 32px;
   min-width: 100%;
   position: sticky;
@@ -220,7 +220,7 @@ body {
 
 .commit-graph-header-cell {
   align-items: center;
-  color: #a1a1aa;
+  color: var(--muted-foreground);
   display: flex;
   font-size: 0.75rem;
   font-weight: 600;
@@ -244,7 +244,7 @@ body {
 }
 
 .commit-graph-resize-handle::after {
-  background: #60a5fa;
+  background: var(--primary);
   bottom: 5px;
   content: "";
   opacity: 0;
@@ -296,7 +296,8 @@ body {
 
 .commit-graph-row {
   align-items: center;
-  border-bottom: 1px solid rgb(255 255 255 / 4%);
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 4%, transparent);
   display: grid;
   height: var(--commit-row-height, 32px);
   left: 0;
@@ -356,7 +357,7 @@ body {
 
 @media (hover: hover) {
   .commit-graph-row:hover {
-    background: rgb(255 255 255 / 4%);
+    background: color-mix(in oklch, var(--foreground) 4%, transparent);
   }
 }
 
@@ -394,7 +395,7 @@ body {
 
 @media (hover: hover) {
   .commit-graph-row-collapsed:hover {
-    background: rgb(255 255 255 / 4%);
+    background: color-mix(in oklch, var(--foreground) 4%, transparent);
     color: var(--foreground);
   }
 }

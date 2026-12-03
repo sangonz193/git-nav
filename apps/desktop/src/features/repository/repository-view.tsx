@@ -493,7 +493,7 @@ const repositoryPanels = {
 const repositoryDockviewTheme = {
   name: "git-nav",
   className: "git-nav-dockview-theme",
-  dndOverlayBorder: "2px solid #3b82f6",
+  dndOverlayBorder: "2px solid var(--primary)",
   dndOverlayMounting: "absolute" as const,
   dndPanelOverlay: "group" as const,
   tabGroupIndicator: "none" as const,
