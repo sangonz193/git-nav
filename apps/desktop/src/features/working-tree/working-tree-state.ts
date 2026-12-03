@@ -101,7 +101,7 @@ export function workingTreeFiles(tree: WorkingTree | null): WorkingTreeFile[] {
 export function filePaths(files: ChangedFile[]) {
   const paths = new Set<string>()
   for (const file of files) {
-    if (file.oldPath && file.status !== "copied") {
+    if (file.oldPath) {
       paths.add(file.oldPath)
     }
     if (file.newPath) {

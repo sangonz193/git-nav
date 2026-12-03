@@ -1,6 +1,5 @@
 const STATUS_COLORS: Record<string, string> = {
   A: "text-emerald-400",
-  C: "text-violet-400",
   D: "text-rose-400",
   M: "text-blue-400",
   R: "text-violet-400",

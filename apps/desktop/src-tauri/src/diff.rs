@@ -148,12 +148,12 @@ fn parse_patch_stats(patch: &str) -> Vec<FileStat> {
     files
 }
 
-// --raw carries the blob each side of a file is, which is what a file being marked as read is read at.
-const RAW_ARGUMENTS: [&str; 7] = ["diff", "--no-ext-diff", "--find-renames", "--find-copies", "--raw", "--abbrev=40", "-z"];
-const PATCH_ARGUMENTS: [&str; 6] = ["diff", "--no-ext-diff", "--find-renames", "--find-copies", "--no-color", "--unified=3"];
+// Copy detection would display new files that reuse edited code as diffs against unrelated files.
+const RAW_ARGUMENTS: [&str; 6] = ["diff", "--no-ext-diff", "--find-renames", "--raw", "--abbrev=40", "-z"];
+const PATCH_ARGUMENTS: [&str; 5] = ["diff", "--no-ext-diff", "--find-renames", "--no-color", "--unified=3"];
 
-const NUMSTAT_ARGUMENTS: [&str; 6] = ["diff", "--no-ext-diff", "--find-renames", "--find-copies", "--numstat", "-z"];
-const DIFF_STAT_ARGUMENTS: [&str; 8] = ["diff", "--no-ext-diff", "--find-renames", "--find-copies", "--raw", "--abbrev=40", "--numstat", "-z"];
+const NUMSTAT_ARGUMENTS: [&str; 5] = ["diff", "--no-ext-diff", "--find-renames", "--numstat", "-z"];
+const DIFF_STAT_ARGUMENTS: [&str; 7] = ["diff", "--no-ext-diff", "--find-renames", "--raw", "--abbrev=40", "--numstat", "-z"];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,7 +217,7 @@ fn parse_diff_stat(output: &[u8]) -> Vec<DiffStatFile> {
         };
         index += 1;
         let first_path = String::from_utf8_lossy(first_path).into_owned();
-        let (old_path, path) = if matches!(status.as_str(), "R" | "C") {
+        let (old_path, path) = if status == "R" {
             let Some(path) = fields.get(index) else { break };
             index += 1;
             (Some(first_path), String::from_utf8_lossy(path).into_owned())
@@ -295,11 +295,6 @@ fn parse_changed_files(raw: &[u8], patch: &str, kept: Option<&HashSet<String>>) 
                 let new_path = fields.get(index).ok_or_else(|| "Invalid renamed path.".to_string())?.clone();
                 index += 1;
                 (Some(first_path), Some(new_path), "renamed")
-            }
-            'C' => {
-                let new_path = fields.get(index).ok_or_else(|| "Invalid copied path.".to_string())?.clone();
-                index += 1;
-                (Some(first_path), Some(new_path), "copied")
             }
             'U' => (Some(first_path.clone()), Some(first_path), "unmerged"),
             _ => (Some(first_path.clone()), Some(first_path), "modified"),
