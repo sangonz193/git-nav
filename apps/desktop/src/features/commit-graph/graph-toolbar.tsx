@@ -210,8 +210,8 @@ export function GraphToolbar({
       applicableOperations(menus.repository, null, { kind: "worktree" })
     : []
   return (
-    <div className="flex items-center justify-between gap-1 border-b px-2 py-1">
-      <div className="flex min-w-0 items-center gap-1">
+    <div className="commit-graph-toolbar flex items-center justify-between gap-1 border-b px-2 py-1">
+      <div className="flex min-w-[calc(--spacing(24)+2px)] items-center gap-1">
         <Popover
           onOpenChange={(open) =>
             open ? search.open() : search.setIsOpen(false)

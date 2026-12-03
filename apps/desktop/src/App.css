@@ -166,6 +166,16 @@ body {
   background: var(--background);
 }
 
+/* Narrower than its buttons, the toolbar scrolls sideways rather than drawing one group over the other. */
+.commit-graph-toolbar {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.commit-graph-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
 .commit-graph-scroll {
   flex: 1;
   height: 100%;
