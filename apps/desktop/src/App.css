@@ -678,8 +678,9 @@ body {
   background: var(--muted);
 }
 
+/* Faded rather than recoloured, as menu items are, so a destructive action still reads as disabled. */
 .commit-graph-details-action:disabled {
-  color: var(--muted-foreground);
+  opacity: 0.5;
 }
 
 .commit-graph-details-action svg {
