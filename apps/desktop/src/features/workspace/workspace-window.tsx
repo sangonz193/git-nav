@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useRef } from "react"
 import { isDesktop } from "@/lib/ipc"
 import { closeRepositoryWindowAfterSaving } from "@/lib/repository-layout"
 import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@workspace/shadcn/components/sheet"
+import {
   repositoryShortcutIndex,
   usesNativeMenu,
 } from "../app-menu/app-menu-shortcuts"
@@ -29,7 +34,9 @@ export function WorkspaceWindow() {
     clearOpenedRepository,
   } = useWorkspace(layoutFlush)
   const active = state?.active ?? null
+  const sheetContent = useRef<HTMLDivElement>(null)
   const sidebar = useSidebar()
+  const setMobileSidebarOpen = sidebar.setMobileOpen
   const repositorySidebar = useMemo(
     () => (
       <RepositorySidebar
@@ -37,7 +44,10 @@ export function WorkspaceWindow() {
         onCollapse={sidebar.toggle}
         onOpenInNewWindow={(target) => void openInNewWindow(target)}
         onRemove={(project) => void remove(project)}
-        onSelect={(target) => void show(target)}
+        onSelect={(target) => {
+          setMobileSidebarOpen(false)
+          void show(target)
+        }}
         projects={projects}
         projectsError={projectsError}
       />
@@ -49,12 +59,17 @@ export function WorkspaceWindow() {
       openInNewWindow,
       remove,
       show,
+      setMobileSidebarOpen,
       sidebar.toggle,
     ],
   )
   const sidebarToggle = useMemo(
-    () => ({ collapsed: sidebar.collapsed, toggle: sidebar.toggle }),
-    [sidebar.collapsed, sidebar.toggle],
+    () => ({
+      collapsed: sidebar.collapsed,
+      isMobile: sidebar.isMobile,
+      toggle: sidebar.toggle,
+    }),
+    [sidebar.collapsed, sidebar.isMobile, sidebar.toggle],
   )
   const projectsRef = useRef(projects)
   useEffect(() => {
@@ -127,22 +142,42 @@ export function WorkspaceWindow() {
   return (
     <SidebarToggleContext.Provider value={sidebarToggle}>
       <div className="flex h-svh overflow-hidden">
-        <div
-          className="h-full shrink-0 overflow-hidden"
-          style={{
-            width: sidebar.collapsed ? 0 : sidebar.width,
-            visibility: sidebar.collapsed ? "hidden" : undefined,
-          }}
-        >
-          <div className="h-full" style={{ width: sidebar.width }}>
-            {repositorySidebar}
-          </div>
-        </div>
-        <SidebarHandle
-          collapsed={sidebar.collapsed}
-          onResize={sidebar.resize}
-          width={sidebar.width}
-        />
+        {sidebar.isMobile ?
+          <Sheet onOpenChange={sidebar.setMobileOpen} open={sidebar.mobileOpen}>
+            <SheetContent
+              aria-describedby={undefined}
+              className="gap-0 bg-sidebar p-0"
+              onOpenAutoFocus={(event) => {
+                event.preventDefault()
+                sheetContent.current?.focus()
+              }}
+              ref={sheetContent}
+              showCloseButton={false}
+              side="left"
+            >
+              <SheetTitle className="sr-only">Projects</SheetTitle>
+              {repositorySidebar}
+            </SheetContent>
+          </Sheet>
+        : <>
+            <div
+              className="h-full shrink-0 overflow-hidden"
+              style={{
+                width: sidebar.collapsed ? 0 : sidebar.width,
+                visibility: sidebar.collapsed ? "hidden" : undefined,
+              }}
+            >
+              <div className="h-full" style={{ width: sidebar.width }}>
+                {repositorySidebar}
+              </div>
+            </div>
+            <SidebarHandle
+              collapsed={sidebar.collapsed}
+              onResize={sidebar.resize}
+              width={sidebar.width}
+            />
+          </>
+        }
         <div className="h-full min-w-0 flex-1">
           {active ?
             <RepositoryView

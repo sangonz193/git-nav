@@ -23,6 +23,7 @@ import {
 import { flushSync } from "react-dom"
 
 import { Button } from "@workspace/shadcn/components/button"
+import { useIsMobile } from "@workspace/shadcn/hooks/use-mobile"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -46,6 +47,7 @@ import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import { DiffPanel } from "../diff/diff-panel"
 import { WorkingTreePanel } from "../working-tree/working-tree-panel"
 import { closedTabHistory, reopenedPanel } from "../../lib/closed-tabs"
+import { compactLayout } from "../../lib/compact-layout"
 import { dependsOnWorktree } from "../diff/diff-title"
 import { panelId } from "../../lib/panel-id"
 import {
@@ -523,6 +525,8 @@ export const RepositoryView = memo(function RepositoryView({
 }) {
   const [repositoryPath, setRepositoryPath] = useState<string | null>(null)
   const [layoutDrafts] = useState(repositoryLayoutDrafts)
+  const [compact] = useState(compactLayout)
+  const isMobile = useIsMobile()
   const activeDockview = useRef<DockviewApi | null>(null)
   const container = useRef<HTMLDivElement | null>(null)
   const disposeDockviewListeners = useRef<() => void>(() => undefined)
@@ -555,6 +559,17 @@ export const RepositoryView = memo(function RepositoryView({
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+
+  useEffect(() => {
+    const api = activeDockview.current
+    if (!api || restorePending) return
+    if (isMobile) {
+      compact.compact(api)
+    } else {
+      layoutDrafts.flush()
+      compact.expand(api)
+    }
+  }, [compact, isMobile, layoutDrafts, restorePending])
 
   const reopenTab = useCallback(() => {
     const api = activeDockview.current
@@ -604,6 +619,7 @@ export const RepositoryView = memo(function RepositoryView({
                   components={repositoryPanels}
                   disableAutoResizing
                   disableDnd={false}
+                  disableFloatingGroups={isMobile}
                   disableTabsOverflowList
                   dndStrategy="pointer"
                   onReady={(event) => {
@@ -626,7 +642,7 @@ export const RepositoryView = memo(function RepositoryView({
                             project,
                             layout: {
                               version: REPOSITORY_LAYOUT_VERSION,
-                              layout: event.api.toJSON(),
+                              layout: compact.snapshot(event.api),
                             },
                           }
                         : null,
@@ -673,6 +689,13 @@ export const RepositoryView = memo(function RepositoryView({
                     const panelAddedSubscription = event.api.onDidAddPanel(() =>
                       layoutRestore.userAction(),
                     )
+                    const overlaySubscription = event.api.onWillShowOverlay(
+                      (overlay) => {
+                        if (compact.active && overlay.position !== "center") {
+                          overlay.preventDefault()
+                        }
+                      },
+                    )
                     const history = closedTabHistory()
                     closedTabs.current = history
                     const syncReopenTab = () =>
@@ -705,6 +728,7 @@ export const RepositoryView = memo(function RepositoryView({
                       pageHideUnlisten()
                       layoutSubscription.dispose()
                       panelAddedSubscription.dispose()
+                      overlaySubscription.dispose()
                       willMutateSubscription.dispose()
                       didMutateSubscription.dispose()
                       panelRemovedSubscription.dispose()

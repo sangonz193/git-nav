@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 
+import { useIsMobile } from "@workspace/shadcn/hooks/use-mobile"
 import { isDesktop } from "@/lib/ipc"
 import { togglesSidebar, usesNativeMenu } from "../app-menu/app-menu-shortcuts"
 
@@ -56,7 +57,17 @@ export function useSidebar() {
   const [collapsed, setCollapsed] = useState(
     () => readStored(SIDEBAR_COLLAPSED_KEY) === "true",
   )
-  const toggle = useCallback(() => setCollapsed((current) => !current), [])
+  const isMobile = useIsMobile()
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [wasMobile, setWasMobile] = useState(isMobile)
+  if (wasMobile !== isMobile) {
+    setWasMobile(isMobile)
+    setMobileOpen(false)
+  }
+  const toggle = useCallback(
+    () => (isMobile ? setMobileOpen : setCollapsed)((current) => !current),
+    [isMobile],
+  )
   const resize = useCallback((proposed: number) => {
     const folds = proposed < SIDEBAR_MIN_WIDTH / 2
     setCollapsed(folds)
@@ -83,5 +94,13 @@ export function useSidebar() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [toggle])
 
-  return { collapsed, resize, toggle, width }
+  return {
+    collapsed,
+    isMobile,
+    mobileOpen,
+    resize,
+    setMobileOpen,
+    toggle,
+    width,
+  }
 }
