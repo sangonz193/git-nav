@@ -11,6 +11,10 @@ import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@workspace/shadcn/components/native-select"
 import { Checkbox } from "@workspace/shadcn/components/checkbox"
 import {
   Dialog,
@@ -203,8 +207,8 @@ function SharingSettingsDialog({
           </label>
           <label className="grid gap-1.5">
             <span className="font-medium">Reachable from</span>
-            <select
-              className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            <NativeSelect
+              className="w-full"
               disabled={isSaving}
               onChange={(event) =>
                 void updateSetting(
@@ -214,9 +218,13 @@ function SharingSettingsDialog({
               }
               value={settings.host}
             >
-              <option value="0.0.0.0">This network</option>
-              <option value="127.0.0.1">This computer only</option>
-            </select>
+              <NativeSelectOption value="0.0.0.0">
+                This network
+              </NativeSelectOption>
+              <NativeSelectOption value="127.0.0.1">
+                This computer only
+              </NativeSelectOption>
+            </NativeSelect>
           </label>
           <label className="flex items-start gap-2">
             <Checkbox

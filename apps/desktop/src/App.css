@@ -1522,29 +1522,6 @@ button.commit-ref-selected:hover {
   padding: 12px;
 }
 
-.working-tree-message {
-  background: transparent;
-  border: 1px solid var(--input);
-  border-radius: 8px;
-  color: inherit;
-  font: inherit;
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  min-height: 64px;
-  outline: none;
-  padding: 6px 8px;
-  resize: vertical;
-}
-
-.working-tree-message:focus-visible {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
-}
-
-.working-tree-message:disabled {
-  opacity: 0.5;
-}
-
 .working-tree-commit-actions {
   align-items: center;
   display: flex;

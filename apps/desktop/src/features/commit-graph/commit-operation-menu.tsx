@@ -12,6 +12,11 @@ import {
 } from "@workspace/shadcn/components/alert-dialog"
 import { Button } from "@workspace/shadcn/components/button"
 import { Checkbox } from "@workspace/shadcn/components/checkbox"
+import { Input } from "@workspace/shadcn/components/input"
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@workspace/shadcn/components/radio-group"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { TriangleAlert } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
@@ -229,9 +234,8 @@ function OperationForm<Request extends OperationRequest>({
               field.kind === "text" ?
                 <label className="grid gap-1" key={field.key}>
                   <span className="text-muted-foreground">{field.label}</span>
-                  <input
+                  <Input
                     autoFocus={field.key === firstTextField}
-                    className="rounded-lg border bg-transparent px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onChange={(event) =>
                       setEntered((current) => ({
                         ...current,
@@ -260,33 +264,35 @@ function OperationForm<Request extends OperationRequest>({
                   <legend className="text-muted-foreground">
                     {field.label}
                   </legend>
-                  {field.choices.map((choice) => (
-                    <label
-                      className="flex items-start gap-2"
-                      key={choice.value}
-                    >
-                      <input
-                        checked={values[field.key] === choice.value}
-                        className="mt-0.5 size-4 accent-primary"
-                        name={field.key}
-                        onChange={() =>
-                          setEntered((current) => ({
-                            ...current,
-                            [field.key]: choice.value,
-                          }))
-                        }
-                        type="radio"
-                      />
-                      <span className="min-w-0">
-                        <span className="block">{choice.label}</span>
-                        {choice.description && (
-                          <span className="block text-xs text-muted-foreground">
-                            {choice.description}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  ))}
+                  <RadioGroup
+                    onValueChange={(choice) =>
+                      setEntered((current) => ({
+                        ...current,
+                        [field.key]: choice,
+                      }))
+                    }
+                    value={values[field.key] ?? ""}
+                  >
+                    {field.choices.map((choice) => (
+                      <label
+                        className="flex items-start gap-2"
+                        key={choice.value}
+                      >
+                        <RadioGroupItem
+                          className="mt-0.5"
+                          value={choice.value}
+                        />
+                        <span className="min-w-0">
+                          <span className="block">{choice.label}</span>
+                          {choice.description && (
+                            <span className="block text-xs text-muted-foreground">
+                              {choice.description}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    ))}
+                  </RadioGroup>
                 </fieldset>,
             )}
           </div>
