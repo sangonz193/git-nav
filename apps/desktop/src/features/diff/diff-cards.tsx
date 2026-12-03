@@ -385,7 +385,9 @@ function MoveHint({
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-        <bdi>{file.oldPath}</bdi> → <bdi>{file.newPath}</bdi>
+        <span>
+          <bdi>{file.oldPath}</bdi> → <bdi>{file.newPath}</bdi>
+        </span>
       </TooltipContent>
     </Tooltip>
   )

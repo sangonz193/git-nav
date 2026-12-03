@@ -1,4 +1,4 @@
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect, useSyncExternalStore } from "react"
 

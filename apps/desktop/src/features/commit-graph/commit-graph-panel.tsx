@@ -26,7 +26,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import {
   Tooltip,
   TooltipContent,
@@ -1443,6 +1443,7 @@ function CommitGraphPanelContent({
                               </TooltipContent>
                             </Tooltip>
                             <DropdownMenuContent
+                              align="end"
                               style={
                                 {
                                   "--commit-ref-color": refColor,

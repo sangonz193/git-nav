@@ -30,7 +30,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@workspace/shadcn/components/context-menu"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -383,7 +383,7 @@ function NewTabAction({
       >
         <Plus className="size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent>
+      <DropdownMenuContent align="end">
         <DropdownMenuItem
           onSelect={() => addGraphPanel(containerApi, params(), activePanel)}
         >

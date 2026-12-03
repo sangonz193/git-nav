@@ -1,6 +1,5 @@
+import { cn } from "cn"
 import * as ResizablePrimitive from "react-resizable-panels"
-
-import { cn } from "@workspace/shadcn/lib/utils"
 
 function ResizablePanelGroup({
   className,

@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@workspace/shadcn/components/dialog"
 import { Input } from "@workspace/shadcn/components/input"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import {
   Tooltip,
   TooltipContent,

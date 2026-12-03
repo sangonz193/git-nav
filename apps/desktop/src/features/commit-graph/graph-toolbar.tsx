@@ -364,6 +364,7 @@ export function GraphToolbar({
           </Tooltip>
           {/* Stashes listed here are not tied to a graph lane. */}
           <DropdownMenuContent
+            align="end"
             style={
               {
                 "--commit-ref-color": "var(--muted-foreground)",
@@ -480,7 +481,7 @@ export function GraphToolbar({
               </DropdownMenuTrigger>
               <TooltipContent>Fetch options</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent>
+            <DropdownMenuContent align="end">
               <DropdownMenuItem disabled={isFetching} onSelect={() => fetch()}>
                 <RefreshCw />
                 Fetch remotes

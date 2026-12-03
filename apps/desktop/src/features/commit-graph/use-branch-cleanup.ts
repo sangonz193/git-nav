@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { useEffect, useState } from "react"
 
 import type { CleanOptions } from "./commit-graph-view"

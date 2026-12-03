@@ -22,7 +22,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { openRepository } from "@/lib/navigation"
 import { FolderPicker } from "../launcher/folder-picker"

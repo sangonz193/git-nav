@@ -1,7 +1,7 @@
 import * as React from "react"
+import { cn } from "cn"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
-import { cn } from "@workspace/shadcn/lib/utils"
 import { Button } from "@workspace/shadcn/components/button"
 import { XIcon } from "lucide-react"
 

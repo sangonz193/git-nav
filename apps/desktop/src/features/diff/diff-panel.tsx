@@ -45,7 +45,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { Hinted } from "@/components/hinted"
 import {
   FoldButtons,
@@ -1182,7 +1182,7 @@ export function DiffPanel({
             </PopoverTrigger>
             <TooltipContent>Choose how the diff is laid out</TooltipContent>
           </Tooltip>
-          <PopoverContent align="end" className="w-64 p-0">
+          <PopoverContent align="end" className="w-64 gap-0 p-0">
             <PanelSection>
               <PanelHeading>Layout</PanelHeading>
               {isNarrow && (

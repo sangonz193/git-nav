@@ -46,7 +46,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
 import { RepositoryLayoutDraftsContext } from "@/lib/repository-layout-drafts"
