@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { invoke } from "@/lib/ipc"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@workspace/shadcn/components/input-group"
 import { Search } from "lucide-react"
 import {
   useEffect,
@@ -105,18 +110,19 @@ export function RefPicker({
 
   return (
     <div className="flex min-w-64 flex-col">
-      <label className="flex items-center gap-2 border-b px-2 pt-1 pb-1.5 text-sm [&_svg]:size-4 [&_svg]:text-muted-foreground">
-        <Search />
-        <input
+      <InputGroup>
+        <InputGroupInput
           aria-label="Search"
-          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onInputKeyDown}
           placeholder="Search"
           ref={input}
           value={query}
         />
-      </label>
+        <InputGroupAddon>
+          <Search />
+        </InputGroupAddon>
+      </InputGroup>
       <div className="flex flex-col pt-1" ref={list}>
         {hits.map((hit) => {
           const Icon = CHIP_ICONS[hit.kind]
