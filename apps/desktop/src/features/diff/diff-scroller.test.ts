@@ -87,6 +87,43 @@ describe("TabVirtualizer", () => {
     return element
   }
 
+  test("realigns the target as soon as a preceding diff resizes", async () => {
+    const root = placed(0, 600)
+    Object.defineProperty(root, "scrollHeight", { value: 2000 })
+    const preceding = placed(0, 300)
+    const target = placed(300, 300)
+    let targetTop = 300
+    Object.defineProperty(target, "offsetTop", { get: () => targetTop })
+    root.append(preceding, target)
+    window.document.body.append(root)
+
+    const virtualizer = new TabVirtualizer()
+    const originalObserver = globalThis.ResizeObserver
+    let resize!: () => void
+    try {
+      virtualizer.setup(root as unknown as HTMLElement)
+      globalThis.ResizeObserver = class extends originalObserver {
+        constructor(callback: ResizeObserverCallback) {
+          super(callback)
+          resize = () => callback([], this)
+        }
+      }
+      virtualizer.scrollToCard(target as unknown as HTMLElement)
+      await nextFrame()
+      expect(root.scrollTop).toBe(300)
+
+      targetTop = 450
+      resize()
+
+      expect(root.scrollTop).toBe(450)
+    } finally {
+      globalThis.ResizeObserver = originalObserver
+      virtualizer.cancelScroll()
+      virtualizer.cleanUp()
+      root.remove()
+    }
+  })
+
   test("redraws the diffs near the restored offset on the frame after the tab comes back", async () => {
     const root = placed(0, 600)
     Object.defineProperties(root, {

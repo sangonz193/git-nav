@@ -48,6 +48,9 @@ export class TabVirtualizer extends Virtualizer {
     this.precedingCards = new ResizeObserver(() => {
       const nextTop = card.offsetTop
       if (card.isConnected && nextTop !== top) {
+        // The request below lands a frame later, which would show the card out of place until then.
+        this.markDOMDirty()
+        this.scrollTo({ behavior: "instant", top: nextTop })
         top = nextTop
         aim()
       }
