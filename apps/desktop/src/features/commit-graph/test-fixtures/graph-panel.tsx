@@ -510,7 +510,7 @@ function batch(start: number, count: number) {
 async function testStashMenu() {
   const trigger = [
     ...container.querySelectorAll('[aria-haspopup="menu"]'),
-  ].find((element) => element.textContent === String(stashes.length))!
+  ].find((element) => element.textContent === `Stash${stashes.length}`)!
   const key = (value: string) =>
     new KeyboardEvent("keydown", { bubbles: true, key: value })
   const stashTrigger = (index: number) =>
