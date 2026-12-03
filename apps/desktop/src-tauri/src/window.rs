@@ -137,10 +137,15 @@ fn replace_close_window_item(
 }
 
 #[cfg(target_os = "macos")]
-fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
+fn actually_focused_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.webview_windows()
         .into_values()
         .find(|window| window.is_focused().unwrap_or(false))
+}
+
+#[cfg(target_os = "macos")]
+fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
+    actually_focused_window(app)
         .or_else(|| target_window(app, None))
 }
 
@@ -896,11 +901,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
         let result = match id {
             MENU_NEW_WINDOW => create_new_window(app).and_then(|window| reveal_window(&window)),
             MENU_CLEAR_RECENT => clear_recent_paths(Some(app)),
-            MENU_RELOAD => match app
-                .webview_windows()
-                .into_values()
-                .find(|window| window.is_focused().unwrap_or(false))
-            {
+            MENU_RELOAD => match actually_focused_window(app) {
                 Some(window) => window.reload().map_err(|error| error.to_string()),
                 None => Ok(()),
             },
@@ -909,11 +910,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
             MENU_ACTUAL_SIZE => set_app_zoom(app, ZoomDirection::ActualSize),
             // Which tab is active, which ones closed, and whether there are any at all, is only
             // known to the window.
-            MENU_CLOSE_TAB => match app
-                .webview_windows()
-                .into_values()
-                .find(|window| window.is_focused().unwrap_or(false))
-            {
+            MENU_CLOSE_TAB => match actually_focused_window(app) {
                 Some(window) => app
                     .emit_to(window.label(), CLOSE_TAB_EVENT, ())
                     .map_err(|error| error.to_string()),
@@ -925,11 +922,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
                     .map_err(|error| error.to_string()),
                 None => Ok(()),
             },
-            MENU_CLOSE_WINDOW => match app
-                .webview_windows()
-                .into_values()
-                .find(|window| window.is_focused().unwrap_or(false))
-            {
+            MENU_CLOSE_WINDOW => match actually_focused_window(app) {
                 Some(window) => window.close().map_err(|error| error.to_string()),
                 None => Ok(()),
             },
