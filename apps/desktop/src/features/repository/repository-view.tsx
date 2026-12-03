@@ -47,7 +47,11 @@ import { WorkingTreePanel } from "../working-tree/working-tree-panel"
 import { closedTabHistory, reopenedPanel } from "../../lib/closed-tabs"
 import { dependsOnWorktree } from "../diff/diff-title"
 import { panelId } from "../../lib/panel-id"
-import { tabsToClose, type TabCloseScope } from "../../lib/tab-closing"
+import {
+  emptyGroupsToDrop,
+  tabsToClose,
+  type TabCloseScope,
+} from "../../lib/tab-closing"
 import { useTabShortcuts } from "../../lib/tab-shortcuts"
 import { invoke, isDesktop } from "../../lib/ipc"
 import {
@@ -656,6 +660,9 @@ export const RepositoryView = memo(function RepositoryView({
                   }
                   const unsubscribeDraftChanges = layoutDrafts.subscribe(save)
                   const layoutSubscription = event.api.onDidLayoutChange(() => {
+                    for (const group of emptyGroupsToDrop(event.api.groups)) {
+                      event.api.removeGroup(group)
+                    }
                     save()
                   })
                   const panelAddedSubscription = event.api.onDidAddPanel(() =>
