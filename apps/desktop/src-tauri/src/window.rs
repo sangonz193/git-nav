@@ -59,6 +59,8 @@ const MENU_OPEN: &str = "open-repository";
 #[cfg(target_os = "macos")]
 const MENU_CLEAR_RECENT: &str = "clear-recent-projects";
 #[cfg(target_os = "macos")]
+const MENU_RELOAD: &str = "reload";
+#[cfg(target_os = "macos")]
 const MENU_ZOOM_IN: &str = "zoom-in";
 #[cfg(target_os = "macos")]
 const MENU_ZOOM_OUT: &str = "zoom-out";
@@ -135,10 +137,15 @@ fn replace_close_window_item(
 }
 
 #[cfg(target_os = "macos")]
-fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
+fn actually_focused_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.webview_windows()
         .into_values()
         .find(|window| window.is_focused().unwrap_or(false))
+}
+
+#[cfg(target_os = "macos")]
+fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
+    actually_focused_window(app)
         .or_else(|| target_window(app, None))
 }
 
@@ -365,6 +372,98 @@ fn watch_window_theme(window: &WebviewWindow) {
 #[cfg(not(target_os = "macos"))]
 fn watch_window_theme(_: &WebviewWindow) {}
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn reload_window(window: &WebviewWindow) {
+    if let Err(error) = window.reload() {
+        log::error!("Could not reload the window: {error}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn install_reload_shortcut(window: &WebviewWindow) -> tauri::Result<()> {
+    use gtk::prelude::*;
+
+    let window = window.clone();
+    window.clone().run_on_main_thread(move || {
+        let gtk_window = match window.gtk_window() {
+            Ok(gtk_window) => gtk_window,
+            Err(error) => {
+                log::error!("Could not install the reload shortcut: {error}");
+                return;
+            }
+        };
+        let accelerators = gtk::AccelGroup::new();
+        let (key, modifiers) = gtk::accelerator_parse("<Control>r");
+        accelerators.connect_accel_group(
+            key,
+            modifiers,
+            gtk::AccelFlags::empty(),
+            move |_, _, _, _| {
+                reload_window(&window);
+                true
+            },
+        );
+        gtk_window.add_accel_group(&accelerators);
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn is_reload_key(
+    key: u32,
+    is_down: impl Fn(windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool,
+) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        VK_CONTROL, VK_LWIN, VK_MENU, VK_R, VK_RWIN, VK_SHIFT,
+    };
+
+    key == u32::from(VK_R.0)
+        && is_down(VK_CONTROL)
+        && ![VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].into_iter().any(is_down)
+}
+
+#[cfg(target_os = "windows")]
+fn install_reload_shortcut(window: &WebviewWindow) -> tauri::Result<()> {
+    use webview2_com::{
+        AcceleratorKeyPressedEventHandler,
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+            COREWEBVIEW2_PHYSICAL_KEY_STATUS,
+        },
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+
+    let window = window.clone();
+    window.clone().with_webview(move |webview| unsafe {
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+            args.KeyEventKind(&mut kind)?;
+            let mut key = 0;
+            args.VirtualKey(&mut key)?;
+            if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && is_reload_key(key, |key| GetKeyState(i32::from(key.0)) < 0)
+            {
+                let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                args.PhysicalKeyStatus(&mut status)?;
+                args.SetHandled(true)?;
+                if !status.WasKeyDown.as_bool() {
+                    reload_window(&window);
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        if let Err(error) = webview
+            .controller()
+            .add_AcceleratorKeyPressed(&handler, &mut token)
+        {
+            log::error!("Could not install the reload shortcut: {error}");
+        }
+    })
+}
+
 #[cfg(all(target_os = "windows", not(debug_assertions)))]
 fn disable_browser_accelerator_keys(window: &WebviewWindow) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
@@ -551,6 +650,10 @@ fn create_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> 
     watch_window_theme(&window);
     watch_sharing_close(&window);
     watch_window_session(&window);
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    if let Err(error) = install_reload_shortcut(&window) {
+        log::error!("Could not install the reload shortcut: {error}");
+    }
     Ok(window)
 }
 
@@ -761,6 +864,8 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
     replace_close_window_item(&file, &[&close_tab, &close_window])?;
     replace_close_window_item(&window, &[&close_window])?;
 
+    let reload = MenuItem::with_id(app, MENU_RELOAD, "Reload", true, Some("CmdOrCtrl+R"))
+        .map_err(|error| error.to_string())?;
     let zoom_in = MenuItem::with_id(app, MENU_ZOOM_IN, "Zoom In", true, Some("CmdOrCtrl+="))
         .map_err(|error| error.to_string())?;
     let zoom_out = MenuItem::with_id(app, MENU_ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))
@@ -774,7 +879,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let view_separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
-    view.prepend_items(&[&zoom_in, &zoom_out, &actual_size, &view_separator])
+    view.prepend_items(&[&reload, &zoom_in, &zoom_out, &actual_size, &view_separator])
         .map_err(|error| error.to_string())?;
 
     let window_separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
@@ -796,16 +901,16 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
         let result = match id {
             MENU_NEW_WINDOW => create_new_window(app).and_then(|window| reveal_window(&window)),
             MENU_CLEAR_RECENT => clear_recent_paths(Some(app)),
+            MENU_RELOAD => match actually_focused_window(app) {
+                Some(window) => window.reload().map_err(|error| error.to_string()),
+                None => Ok(()),
+            },
             MENU_ZOOM_IN => set_app_zoom(app, ZoomDirection::In),
             MENU_ZOOM_OUT => set_app_zoom(app, ZoomDirection::Out),
             MENU_ACTUAL_SIZE => set_app_zoom(app, ZoomDirection::ActualSize),
             // Which tab is active, which ones closed, and whether there are any at all, is only
             // known to the window.
-            MENU_CLOSE_TAB => match app
-                .webview_windows()
-                .into_values()
-                .find(|window| window.is_focused().unwrap_or(false))
-            {
+            MENU_CLOSE_TAB => match actually_focused_window(app) {
                 Some(window) => app
                     .emit_to(window.label(), CLOSE_TAB_EVENT, ())
                     .map_err(|error| error.to_string()),
@@ -817,11 +922,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
                     .map_err(|error| error.to_string()),
                 None => Ok(()),
             },
-            MENU_CLOSE_WINDOW => match app
-                .webview_windows()
-                .into_values()
-                .find(|window| window.is_focused().unwrap_or(false))
-            {
+            MENU_CLOSE_WINDOW => match actually_focused_window(app) {
                 Some(window) => window.close().map_err(|error| error.to_string()),
                 None => Ok(()),
             },
@@ -1010,6 +1111,22 @@ mod tests {
     use super::*;
     use crate::git::project_id;
     use std::env;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn reload_shortcut_requires_ctrl_r_without_other_modifiers() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            VK_CONTROL, VK_LWIN, VK_MENU, VK_R, VK_RWIN, VK_S, VK_SHIFT,
+        };
+
+        let r = u32::from(VK_R.0);
+        assert!(is_reload_key(r, |key| key == VK_CONTROL));
+        assert!(!is_reload_key(r, |_| false));
+        assert!(!is_reload_key(u32::from(VK_S.0), |key| key == VK_CONTROL));
+        for modifier in [VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
+            assert!(!is_reload_key(r, |key| [VK_CONTROL, modifier].contains(&key)));
+        }
+    }
 
     fn active(project: &str) -> ActiveProject {
         ActiveProject { project: project.to_string() }
