@@ -1,6 +1,5 @@
 import { useRef } from "react"
 
-import { cn } from "@workspace/shadcn/lib/utils"
 import {
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MAX_WIDTH,
@@ -26,10 +25,7 @@ export function SidebarHandle({
       aria-valuemax={SIDEBAR_MAX_WIDTH}
       aria-valuemin={0}
       aria-valuenow={shownWidth}
-      className={cn(
-        "relative z-10 shrink-0 cursor-col-resize outline-none after:absolute after:inset-y-0 after:-left-1 after:w-2 focus-visible:bg-ring",
-        collapsed ? "w-0" : "w-px bg-border",
-      )}
+      className="group relative z-10 w-0 shrink-0 cursor-col-resize outline-none after:absolute after:inset-y-0 after:left-0 after:w-2"
       onDoubleClick={() => onResize(SIDEBAR_DEFAULT_WIDTH)}
       onKeyDown={(event) => {
         const nextWidth = sidebarKeyboardWidth(event.key, collapsed, width)
@@ -51,6 +47,8 @@ export function SidebarHandle({
       }}
       role="separator"
       tabIndex={0}
-    />
+    >
+      <span className="pointer-events-none absolute top-1/2 left-1 h-8 w-1 -translate-1/2 rounded-full group-hover:bg-muted-foreground group-focus-visible:bg-ring group-active:bg-muted-foreground" />
+    </div>
   )
 }

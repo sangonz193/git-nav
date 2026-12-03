@@ -1,8 +1,7 @@
-/* The strip carries the same fill as the panel below it, so the window reads as one surface and the selected
-   tab is the only thing that lifts off it. */
+/* Panels sit as rounded cards on the strip's fill, so their gaps stand in for the dividers. */
 .git-nav-dockview-theme {
-  --dv-group-view-background-color: var(--background);
-  --dv-tabs-and-actions-container-background-color: var(--background);
+  --dv-group-view-background-color: var(--sidebar);
+  --dv-tabs-and-actions-container-background-color: var(--sidebar);
   --dv-activegroup-visiblepanel-tab-background-color: var(--accent);
   --dv-activegroup-hiddenpanel-tab-background-color: transparent;
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--accent);
@@ -12,7 +11,8 @@
   --dv-inactivegroup-visiblepanel-tab-color: var(--foreground);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground);
   --dv-icon-hover-background-color: var(--accent);
-  --dv-separator-border: var(--border);
+  --dv-separator-border: transparent;
+  --dv-active-sash-color: transparent;
   --dv-tab-divider-color: transparent;
   --dv-tab-font-size: 0.875rem;
   --dv-tab-margin: 4px;
@@ -23,6 +23,44 @@
 
 .git-nav-dockview-theme .dv-tabs-and-actions-container {
   padding: 4px 12px 4px 8px;
+}
+
+.git-nav-dockview-theme .dv-content-container {
+  margin: 0 5px 5px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+}
+
+@media (width < 768px) {
+  .git-nav-dockview-theme .dv-content-container {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+.git-nav-dockview-theme .dv-sash:not(.dv-disabled)::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 32px;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+  content: "";
+  translate: -50% -50%;
+}
+
+.git-nav-dockview-theme .dv-vertical > .dv-sash-container > .dv-sash::after {
+  width: 32px;
+  height: 4px;
+}
+
+.git-nav-dockview-theme .dv-sash:hover::after,
+.git-nav-dockview-theme .dv-sash:active::after {
+  background: var(--muted-foreground);
 }
 
 .git-nav-dockview-theme .dv-tabs-container {
@@ -128,7 +166,12 @@
   font-size: 16px;
   /* Overscrolling the viewport would pull-to-refresh and discard the loaded graph. */
   overscroll-behavior: none;
-  scrollbar-color: var(--muted-foreground) var(--background);
+  --scrollbar-thumb: color-mix(
+    in oklch,
+    var(--muted-foreground) 35%,
+    transparent
+  );
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 body {
@@ -151,19 +194,20 @@ body {
 }
 
 ::-webkit-scrollbar {
-  background: var(--background);
+  background: transparent;
   height: 12px;
   width: 12px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--muted-foreground);
-  border: 3px solid var(--background);
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+  border: 3px solid transparent;
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-corner {
-  background: var(--background);
+  background: transparent;
 }
 
 /* Narrower than its buttons, the toolbar scrolls sideways rather than drawing one group over the other. */
@@ -1096,7 +1140,7 @@ button.commit-ref-selected:hover {
   border-bottom: 1px solid var(--border);
   display: flex;
   gap: 8px;
-  padding: 4px 12px;
+  padding: 8px 12px;
 }
 
 .diff-content {
@@ -1117,7 +1161,7 @@ button.commit-ref-selected:hover {
 }
 
 .diff-main .diff-toolbar {
-  flex: 0 0 37px;
+  flex: 0 0 45px;
 }
 
 .diff-drawer-backdrop {
@@ -1154,7 +1198,7 @@ button.commit-ref-selected:hover {
   flex: 0 0 auto;
   font-size: 0.75rem;
   gap: 6px;
-  height: 37px;
+  height: 45px;
   padding: 0 16px;
 }
 

@@ -7,7 +7,7 @@ import { useTabShortcuts } from "@/lib/tab-shortcuts"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { openRepository } from "@/lib/navigation"
 import { FolderPicker } from "./folder-picker"
-import { ShowSidebarControls } from "../workspace/sidebar-toggle"
+import { EmptyTile } from "../workspace/empty-tile"
 
 export function Launcher({ hasProjects }: { hasProjects: boolean }) {
   const [error, setError] = useState<string | null>(null)
@@ -39,25 +39,24 @@ export function Launcher({ hasProjects }: { hasProjects: boolean }) {
   }
 
   return (
-    <main className="relative flex h-full items-center justify-center bg-background p-8">
-      <div className="absolute top-1 left-2">
-        <ShowSidebarControls />
-      </div>
-      {hasProjects ?
-        <p className="text-sm text-muted-foreground">Select a project</p>
-      : <section className="flex flex-col items-center gap-4">
-          <p className="text-sm text-muted-foreground">
-            Open a repository to get started
-          </p>
-          <Button disabled={isChoosing} onClick={chooseRepository}>
-            {isChoosing ?
-              <FolderOpen />
-            : <Plus />}
-            {isChoosing ? "Opening folder picker…" : "Choose folder"}
-          </Button>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-        </section>
-      }
+    <main className="h-full bg-sidebar px-0.75 pb-0.75 max-md:p-0">
+      <EmptyTile>
+        {hasProjects ?
+          <p className="text-sm text-muted-foreground">Select a project</p>
+        : <section className="flex flex-col items-center gap-4">
+            <p className="text-sm text-muted-foreground">
+              Open a repository to get started
+            </p>
+            <Button disabled={isChoosing} onClick={chooseRepository}>
+              {isChoosing ?
+                <FolderOpen />
+              : <Plus />}
+              {isChoosing ? "Opening folder picker…" : "Choose folder"}
+            </Button>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+          </section>
+        }
+      </EmptyTile>
       <FolderPicker
         onCancel={() => setIsPickerOpen(false)}
         onChoose={(path) => {

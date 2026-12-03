@@ -40,6 +40,7 @@ import {
 } from "@workspace/shadcn/components/dropdown-menu"
 import { usesNativeMenu } from "../app-menu/app-menu-shortcuts"
 import { ShowSidebarControls } from "../workspace/sidebar-toggle"
+import { EmptyTile } from "../workspace/empty-tile"
 import { CommitGraphPanel } from "../commit-graph/commit-graph-panel"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import { DiffPanel } from "../diff/diff-panel"
@@ -464,15 +465,12 @@ function EmptyRepository({ containerApi }: IWatermarkPanelProps) {
   const reopenTab = useContext(ReopenTabContext)
   const restorePending = useContext(LayoutRestorePendingContext)
   if (!params || restorePending) {
-    return null
+    return <EmptyTile />
   }
 
   return (
-    <div className="empty-repository relative h-full">
-      <div className="absolute top-1 left-2">
-        <ShowSidebarControls />
-      </div>
-      <div className="flex h-full items-center justify-center gap-1">
+    <EmptyTile>
+      <div className="flex items-center gap-1">
         <Button onClick={() => addGraphPanel(containerApi, params)}>
           <Plus />
           New tab
@@ -484,7 +482,7 @@ function EmptyRepository({ containerApi }: IWatermarkPanelProps) {
           </Button>
         )}
       </div>
-    </div>
+    </EmptyTile>
   )
 }
 
@@ -526,7 +524,7 @@ export const RepositoryView = memo(function RepositoryView({
   const [repositoryPath, setRepositoryPath] = useState<string | null>(null)
   const [layoutDrafts] = useState(repositoryLayoutDrafts)
   const activeDockview = useRef<DockviewApi | null>(null)
-  const container = useRef<HTMLElement | null>(null)
+  const container = useRef<HTMLDivElement | null>(null)
   const disposeDockviewListeners = useRef<() => void>(() => undefined)
   const closedTabs = useRef<ReturnType<typeof closedTabHistory> | null>(null)
   const [canReopenTab, setCanReopenTab] = useState(false)
@@ -594,217 +592,230 @@ export const RepositoryView = memo(function RepositoryView({
   }, [onOpenedRepositoryShown, openedWorktree, params, restorePending])
 
   return (
-    <main className="h-full min-w-0 flex-1" ref={container}>
-      <RepositoryContext.Provider value={params}>
-        <ReopenTabContext.Provider value={canReopenTab ? reopenTab : undefined}>
-          <LayoutRestorePendingContext.Provider value={restorePending}>
-            <RepositoryLayoutDraftsContext.Provider value={layoutDrafts}>
-              <DockviewReact
-                components={repositoryPanels}
-                disableAutoResizing
-                disableDnd={false}
-                disableTabsOverflowList
-                dndStrategy="pointer"
-                onReady={(event) => {
-                  disposeDockviewListeners.current()
-                  activeDockview.current = event.api
-                  setRestorePending(true)
-                  if (container.current) {
-                    event.api.layout(
-                      container.current.clientWidth,
-                      container.current.clientHeight,
-                    )
-                  }
-                  const clientId = settingsClientId(isDesktop, localStorage)
-                  let repositoryParams = params
-                  const isCurrent = () => activeDockview.current === event.api
-                  const layoutSave = repositoryLayoutSaveScheduler(
-                    () =>
-                      isCurrent() && layoutRestore.canSave ?
-                        {
-                          project,
-                          layout: {
-                            version: REPOSITORY_LAYOUT_VERSION,
-                            layout: event.api.toJSON(),
+    <main className="h-full min-w-0 flex-1 bg-sidebar px-0.75 pb-0.75 max-md:p-0">
+      <div className="h-full" ref={container}>
+        <RepositoryContext.Provider value={params}>
+          <ReopenTabContext.Provider
+            value={canReopenTab ? reopenTab : undefined}
+          >
+            <LayoutRestorePendingContext.Provider value={restorePending}>
+              <RepositoryLayoutDraftsContext.Provider value={layoutDrafts}>
+                <DockviewReact
+                  components={repositoryPanels}
+                  disableAutoResizing
+                  disableDnd={false}
+                  disableTabsOverflowList
+                  dndStrategy="pointer"
+                  onReady={(event) => {
+                    disposeDockviewListeners.current()
+                    activeDockview.current = event.api
+                    setRestorePending(true)
+                    if (container.current) {
+                      event.api.layout(
+                        container.current.clientWidth,
+                        container.current.clientHeight,
+                      )
+                    }
+                    const clientId = settingsClientId(isDesktop, localStorage)
+                    let repositoryParams = params
+                    const isCurrent = () => activeDockview.current === event.api
+                    const layoutSave = repositoryLayoutSaveScheduler(
+                      () =>
+                        isCurrent() && layoutRestore.canSave ?
+                          {
+                            project,
+                            layout: {
+                              version: REPOSITORY_LAYOUT_VERSION,
+                              layout: event.api.toJSON(),
+                            },
+                          }
+                        : null,
+                      (snapshot, keepalive) =>
+                        invoke<void>(
+                          "save_project_layout",
+                          {
+                            clientId,
+                            ...snapshot,
                           },
-                        }
-                      : null,
-                    (snapshot, keepalive) =>
-                      invoke<void>(
-                        "save_project_layout",
-                        {
-                          clientId,
-                          ...snapshot,
-                        },
-                        { keepalive },
-                      ),
-                    (error) => {
-                      toast.error("Could not save repository layout", {
-                        description: String(error),
-                      })
-                    },
-                    layoutDrafts.flush,
-                  )
-                  const layoutRestore = repositoryLayoutRestoreController(
-                    () => {
-                      if (isCurrent()) layoutSave.schedule()
-                    },
-                    () => {
-                      if (isCurrent()) setRestorePending(false)
-                    },
-                  )
-                  const save = () => {
-                    if (isCurrent()) {
-                      layoutRestore.changed()
-                    }
-                  }
-                  const unsubscribeDraftChanges = layoutDrafts.subscribe(save)
-                  const layoutSubscription = event.api.onDidLayoutChange(() => {
-                    for (const group of emptyGroupsToDrop(event.api.groups)) {
-                      event.api.removeGroup(group)
-                    }
-                    save()
-                  })
-                  const panelAddedSubscription = event.api.onDidAddPanel(() =>
-                    layoutRestore.userAction(),
-                  )
-                  const history = closedTabHistory()
-                  closedTabs.current = history
-                  const syncReopenTab = () => setCanReopenTab(history.size > 0)
-                  const willMutateSubscription = event.api.onWillMutateLayout(
-                    (mutation) => {
-                      layoutDrafts.flush()
-                      history.beginMutation(mutation.kind, event.api.panels)
-                    },
-                  )
-                  const didMutateSubscription = event.api.onDidMutateLayout(
-                    () => {
-                      history.endMutation()
-                      syncReopenTab()
-                    },
-                  )
-                  const panelRemovedSubscription = event.api.onDidRemovePanel(
-                    (panel) => history.closePanel(panel),
-                  )
-                  const pageHideUnlisten = listenForRepositoryLayoutPageHide(
-                    window,
-                    layoutSave.flushOnPageHide,
-                  )
-                  const unregisterLayoutFlush = registerLayoutFlush(
-                    layoutSave.flush,
-                  )
-                  disposeDockviewListeners.current = () => {
-                    unregisterLayoutFlush()
-                    unsubscribeDraftChanges()
-                    pageHideUnlisten()
-                    layoutSubscription.dispose()
-                    panelAddedSubscription.dispose()
-                    willMutateSubscription.dispose()
-                    didMutateSubscription.dispose()
-                    panelRemovedSubscription.dispose()
-                    layoutSave.dispose()
-                  }
-                  const addFallbackPanel = () => {
-                    if (!repositoryParams) return
-                    event.api.addPanel({
-                      component: "graph",
-                      id: "repository-graph",
-                      params: fallbackGraphParams(
-                        repositoryParams,
-                        fallbackWorktree.current,
-                      ),
-                      tabComponent: "graph",
-                      title: "Graph",
-                    })
-                  }
-                  void (async () => {
-                    try {
-                      const stored = await invoke<{
-                        path: string
-                        layout: unknown
-                      }>("project_layout", {
-                        clientId,
-                        project,
-                      })
-                      if (!isCurrent() || !layoutRestore.pending) {
-                        return
+                          { keepalive },
+                        ),
+                      (error) => {
+                        toast.error("Could not save repository layout", {
+                          description: String(error),
+                        })
+                      },
+                      layoutDrafts.flush,
+                    )
+                    const layoutRestore = repositoryLayoutRestoreController(
+                      () => {
+                        if (isCurrent()) layoutSave.schedule()
+                      },
+                      () => {
+                        if (isCurrent()) setRestorePending(false)
+                      },
+                    )
+                    const save = () => {
+                      if (isCurrent()) {
+                        layoutRestore.changed()
                       }
-                      const storedParams = repositoryParamsAt(stored.path)
-                      repositoryParams = storedParams
-                      setRepositoryPath(stored.path)
-                      const layout = usableRepositoryLayout(stored.layout)
-                      if (layout) {
-                        const invalidPanelIds = await unresolvablePanelIds(
-                          layout,
-                          (panelPath, revision) =>
-                            invoke("resolve_revision", {
-                              repoPath: panelPath,
-                              revision,
-                            }),
-                        )
-                        if (!isCurrent()) {
+                    }
+                    const unsubscribeDraftChanges = layoutDrafts.subscribe(save)
+                    const layoutSubscription = event.api.onDidLayoutChange(
+                      () => {
+                        for (const group of emptyGroupsToDrop(
+                          event.api.groups,
+                        )) {
+                          event.api.removeGroup(group)
+                        }
+                        save()
+                      },
+                    )
+                    const panelAddedSubscription = event.api.onDidAddPanel(() =>
+                      layoutRestore.userAction(),
+                    )
+                    const history = closedTabHistory()
+                    closedTabs.current = history
+                    const syncReopenTab = () =>
+                      setCanReopenTab(history.size > 0)
+                    const willMutateSubscription = event.api.onWillMutateLayout(
+                      (mutation) => {
+                        layoutDrafts.flush()
+                        history.beginMutation(mutation.kind, event.api.panels)
+                      },
+                    )
+                    const didMutateSubscription = event.api.onDidMutateLayout(
+                      () => {
+                        history.endMutation()
+                        syncReopenTab()
+                      },
+                    )
+                    const panelRemovedSubscription = event.api.onDidRemovePanel(
+                      (panel) => history.closePanel(panel),
+                    )
+                    const pageHideUnlisten = listenForRepositoryLayoutPageHide(
+                      window,
+                      layoutSave.flushOnPageHide,
+                    )
+                    const unregisterLayoutFlush = registerLayoutFlush(
+                      layoutSave.flush,
+                    )
+                    disposeDockviewListeners.current = () => {
+                      unregisterLayoutFlush()
+                      unsubscribeDraftChanges()
+                      pageHideUnlisten()
+                      layoutSubscription.dispose()
+                      panelAddedSubscription.dispose()
+                      willMutateSubscription.dispose()
+                      didMutateSubscription.dispose()
+                      panelRemovedSubscription.dispose()
+                      layoutSave.dispose()
+                    }
+                    const addFallbackPanel = () => {
+                      if (!repositoryParams) return
+                      event.api.addPanel({
+                        component: "graph",
+                        id: "repository-graph",
+                        params: fallbackGraphParams(
+                          repositoryParams,
+                          fallbackWorktree.current,
+                        ),
+                        tabComponent: "graph",
+                        title: "Graph",
+                      })
+                    }
+                    void (async () => {
+                      try {
+                        const stored = await invoke<{
+                          path: string
+                          layout: unknown
+                        }>("project_layout", {
+                          clientId,
+                          project,
+                        })
+                        if (!isCurrent() || !layoutRestore.pending) {
                           return
                         }
-                        // Dockview renders a tab's React contents a render after the tab, which paints it empty.
-                        flushSync(() =>
-                          layoutRestore.restored(() => {
-                            if (
-                              !restoreRepositoryLayout(
-                                event.api,
-                                layout,
-                                invalidPanelIds,
-                              )
-                            ) {
-                              addFallbackPanel()
-                            }
-                            if (fallbackWorktree.current) {
-                              showWorktreeGraph(
-                                event.api,
-                                storedParams,
-                                fallbackWorktree.current,
-                              )
-                            }
-                            // A tab the restore drops points at a revision that is gone, and nobody closed it.
-                            history.clear()
-                            syncReopenTab()
-                          }),
-                        )
-                        return
-                      }
-                      flushSync(() => layoutRestore.restored(addFallbackPanel))
-                    } catch (error) {
-                      if (!isCurrent()) return
-                      if (!repositoryParams) {
-                        const home = await invoke<Project>("project_by_id", {
-                          project,
-                        }).catch(() => null)
-                        if (!isCurrent()) return
-                        if (home) {
-                          repositoryParams = repositoryParamsAt(home.path)
-                          setRepositoryPath(home.path)
+                        const storedParams = repositoryParamsAt(stored.path)
+                        repositoryParams = storedParams
+                        setRepositoryPath(stored.path)
+                        const layout = usableRepositoryLayout(stored.layout)
+                        if (layout) {
+                          const invalidPanelIds = await unresolvablePanelIds(
+                            layout,
+                            (panelPath, revision) =>
+                              invoke("resolve_revision", {
+                                repoPath: panelPath,
+                                revision,
+                              }),
+                          )
+                          if (!isCurrent()) {
+                            return
+                          }
+                          // Dockview renders a tab's React contents a render after the tab, which paints it empty.
+                          flushSync(() =>
+                            layoutRestore.restored(() => {
+                              if (
+                                !restoreRepositoryLayout(
+                                  event.api,
+                                  layout,
+                                  invalidPanelIds,
+                                )
+                              ) {
+                                addFallbackPanel()
+                              }
+                              if (fallbackWorktree.current) {
+                                showWorktreeGraph(
+                                  event.api,
+                                  storedParams,
+                                  fallbackWorktree.current,
+                                )
+                              }
+                              // A tab the restore drops points at a revision that is gone, and nobody closed it.
+                              history.clear()
+                              syncReopenTab()
+                            }),
+                          )
+                          return
                         }
+                        flushSync(() =>
+                          layoutRestore.restored(addFallbackPanel),
+                        )
+                      } catch (error) {
+                        if (!isCurrent()) return
+                        if (!repositoryParams) {
+                          const home = await invoke<Project>("project_by_id", {
+                            project,
+                          }).catch(() => null)
+                          if (!isCurrent()) return
+                          if (home) {
+                            repositoryParams = repositoryParamsAt(home.path)
+                            setRepositoryPath(home.path)
+                          }
+                        }
+                        if (
+                          !flushSync(() =>
+                            layoutRestore.failed(addFallbackPanel),
+                          )
+                        ) {
+                          return
+                        }
+                        toast.error("Could not load repository layout", {
+                          description: String(error),
+                        })
                       }
-                      if (
-                        !flushSync(() => layoutRestore.failed(addFallbackPanel))
-                      ) {
-                        return
-                      }
-                      toast.error("Could not load repository layout", {
-                        description: String(error),
-                      })
-                    }
-                  })()
-                }}
-                prefixHeaderActionsComponent={RepositoryPrefixHeaderActions}
-                rightHeaderActionsComponent={RepositoryHeaderActions}
-                tabComponents={repositoryTabs}
-                theme={repositoryDockviewTheme}
-                watermarkComponent={EmptyRepository}
-              />
-            </RepositoryLayoutDraftsContext.Provider>
-          </LayoutRestorePendingContext.Provider>
-        </ReopenTabContext.Provider>
-      </RepositoryContext.Provider>
+                    })()
+                  }}
+                  prefixHeaderActionsComponent={RepositoryPrefixHeaderActions}
+                  rightHeaderActionsComponent={RepositoryHeaderActions}
+                  tabComponents={repositoryTabs}
+                  theme={repositoryDockviewTheme}
+                  watermarkComponent={EmptyRepository}
+                />
+              </RepositoryLayoutDraftsContext.Provider>
+            </LayoutRestorePendingContext.Provider>
+          </ReopenTabContext.Provider>
+        </RepositoryContext.Provider>
+      </div>
     </main>
   )
 })
