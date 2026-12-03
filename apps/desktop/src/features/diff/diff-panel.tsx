@@ -1020,7 +1020,7 @@ export function DiffPanel({
   const pickerMenu = (side: PickerSide) => (
     <PopoverContent
       align="start"
-      className="w-auto"
+      className="w-auto p-0"
       collisionBoundary={panel}
       collisionPadding={8}
       onOpenAutoFocus={(event) => event.preventDefault()}
@@ -1035,6 +1035,7 @@ export function DiffPanel({
           : "Search for a head to compare to"
         }
         items={menuItems}
+        onActiveIndexChange={setHitIndex}
         onClose={() => setPicker(null)}
         onHighlight={setHitIndex}
         onQueryChange={setSearchInput}

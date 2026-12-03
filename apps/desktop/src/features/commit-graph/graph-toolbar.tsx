@@ -243,7 +243,7 @@ export function GraphToolbar({
           </Tooltip>
           <PopoverContent
             align="start"
-            className="w-80"
+            className="w-80 p-0"
             onOpenAutoFocus={(event) => event.preventDefault()}
           >
             <SearchMenu
@@ -251,6 +251,7 @@ export function GraphToolbar({
               inputLabel="Search refs and commits"
               inputRef={search.field}
               items={search.menuItems}
+              onActiveIndexChange={search.setHitIndex}
               onClose={() => search.setIsOpen(false)}
               onHighlight={(index) => {
                 search.setHitIndex(index)
