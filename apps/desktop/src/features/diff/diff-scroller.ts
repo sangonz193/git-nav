@@ -15,6 +15,7 @@ import type { ChangedFile } from "./diff-panel-state"
 type Anchor = { card: HTMLElement; offset: number }
 
 type DiffInstance = Parameters<Virtualizer["connect"]>[1]
+type OnScrollDone = NonNullable<Parameters<Virtualizer["cancelScroll"]>[0]>
 
 // Detached by dockview, every diff swaps its lines for a placeholder, and the visibility check restores them a frame late.
 export class TabVirtualizer extends Virtualizer {
@@ -29,20 +30,20 @@ export class TabVirtualizer extends Virtualizer {
     super.cancelScroll(onDone)
   }
 
-  scrollToCard(card: HTMLElement) {
+  scrollToCard(card: HTMLElement, onDone?: OnScrollDone) {
     this.cancelScroll()
-    const aim = () => {
+    const aim = (onDone: OnScrollDone = () => {}) => {
       this.markDOMDirty()
       this.scrollSpanIntoView({
         align: "start",
-        onDone: () => {},
+        onDone,
         resolveSpan: () =>
           card.isConnected ?
             { top: card.offsetTop, height: card.offsetHeight }
           : undefined,
       })
     }
-    aim()
+    aim(onDone)
     let top = card.offsetTop
     // A diff can replace its placeholder after the virtualizer has settled its scroll request.
     this.precedingCards = new ResizeObserver(() => {
@@ -358,10 +359,10 @@ export function useDiffScroller({
   })
 
   const scrollToFile = useCallback(
-    (file: ChangedFile) => {
+    (file: ChangedFile, onDone?: OnScrollDone) => {
       const card = cards.current.get(keyOf(file))
       if (card) {
-        virtualizer.scrollToCard(card)
+        virtualizer.scrollToCard(card, onDone)
       }
     },
     [keyOf, virtualizer],

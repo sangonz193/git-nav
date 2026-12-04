@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { WORKTREE_REF } from "@/lib/repository-constants"
+import { workingTreeFileKey } from "../working-tree/working-tree-state"
 import {
   carriedFolds,
   carriedKeys,
@@ -61,6 +62,43 @@ describe("savedDiffFilePath", () => {
 
   test("keeps the saved file when a hidden tab has no active file", () => {
     expect(savedDiffFilePath(files, null, null, saved)).toBe(saved)
+  })
+
+  const staged = { ...first, area: "staged" } as const
+  const unstaged = { ...first, area: "unstaged" } as const
+  const workingTreeFiles = [staged, unstaged]
+
+  test("distinguishes staged and unstaged keys for the same path", () => {
+    expect(
+      savedDiffFilePath(
+        workingTreeFiles,
+        workingTreeFileKey(unstaged),
+        null,
+        saved,
+        workingTreeFileKey,
+      ),
+    ).toBe(unstaged.newPath)
+    expect(
+      savedDiffFilePath(
+        workingTreeFiles,
+        workingTreeFileKey(staged),
+        null,
+        saved,
+        workingTreeFileKey,
+      ),
+    ).toBeNull()
+  })
+
+  test("keeps the restored path when the top staged file is reported before restore", () => {
+    expect(
+      savedDiffFilePath(
+        workingTreeFiles,
+        workingTreeFileKey(staged),
+        saved,
+        saved,
+        workingTreeFileKey,
+      ),
+    ).toBe(saved)
   })
 })
 
