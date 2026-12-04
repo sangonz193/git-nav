@@ -8,6 +8,7 @@ import {
 import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual"
 import { useMutation } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
+import { isMacOS } from "@/lib/platform"
 import { invoke } from "@/lib/ipc"
 import {
   openPullRequest,
@@ -41,12 +42,12 @@ import {
 } from "lucide-react"
 import {
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type TouchEvent as ReactTouchEvent,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -404,6 +405,28 @@ function CommitGraphPanelContent({
   )
 
   const search = useGraphSearch({ commits, remotes, stashesByBase })
+  const openSearch = useEffectEvent(search.open)
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!api.isActive || event.key !== "f" || event.shiftKey || event.altKey)
+        return
+      const modifier =
+        isMacOS(window.navigator.userAgent) ?
+          event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey
+      if (
+        modifier &&
+        !document.querySelector(
+          '[data-state="open"]:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"])',
+        )
+      ) {
+        event.preventDefault()
+        openSearch()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [api])
   const unpushed = useMemo(
     () => unpushedHashes(commits, remotes),
     [commits, remotes],
@@ -851,13 +874,6 @@ function CommitGraphPanelContent({
     })
   }
 
-  function onPanelKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
-    if ((event.metaKey || event.ctrlKey) && event.key === "f") {
-      event.preventDefault()
-      search.open()
-    }
-  }
-
   function activateSearchHit(hit: SearchHit) {
     const commit = commits[hit.commitIndex]
     if (!commit) {
@@ -1151,7 +1167,6 @@ function CommitGraphPanelContent({
   return (
     <main
       className="relative flex h-full flex-col overflow-hidden bg-background"
-      onKeyDown={onPanelKeyDown}
       style={
         {
           "--commit-graph-sheet-peek": `${selection ? sheetPeekHeight + scroll.scrollbarHeight : 0}px`,

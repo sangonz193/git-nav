@@ -837,8 +837,12 @@ async function testRefresh() {
   const { CommitGraphPanel } = await import("../commit-graph-panel")
   const { TooltipProvider } =
     await import("@workspace/shadcn/components/tooltip")
+  let active = false
   const props = {
     api: {
+      get isActive() {
+        return active
+      },
       id: "app",
       onDidVisibilityChange: () => ({ dispose() {} }),
       updateParameters() {},
@@ -897,6 +901,37 @@ async function testRefresh() {
       </QueryClientProvider>,
     )
   })
+  if (mode === "search-shortcut") {
+    const pressFind = async () => {
+      const mac = window.navigator.userAgent.includes("Macintosh")
+      const event = new window.KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "f",
+        metaKey: mac,
+        ctrlKey: !mac,
+      })
+      await act(async () => {
+        window.document.body.dispatchEvent(event)
+      })
+      return event.defaultPrevented
+    }
+    const field = () =>
+      window.document.querySelector('[aria-label="Search refs and commits"]')
+    assert.equal(await pressFind(), false)
+    assert.equal(field(), null)
+    active = true
+    const dialog = window.document.createElement("div")
+    dialog.dataset.slot = "dialog-content"
+    dialog.dataset.state = "open"
+    window.document.body.append(dialog)
+    assert.equal(await pressFind(), false)
+    assert.equal(field(), null)
+    dialog.remove()
+    assert.equal(await pressFind(), true)
+    assert.ok(field())
+    return
+  }
   if (testingStash) return testStashMenu()
   if (testingMenus) {
     await act(async () => send(0, 0, batch(0, 12)))
@@ -1558,7 +1593,8 @@ try {
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
-  else if (testingRefresh || testingStash) await testRefresh()
+  else if (testingRefresh || testingStash || mode === "search-shortcut")
+    await testRefresh()
   else if (browser) await testBrowserWindows()
   else if (choosingWorktree) await testWorktreeSelector()
   else await testBadges()

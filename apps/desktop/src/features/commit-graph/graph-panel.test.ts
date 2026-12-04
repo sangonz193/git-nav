@@ -8,6 +8,7 @@ const modes = [
   "offline",
   "browser",
   "refresh",
+  "search-shortcut",
   "filtered",
   "linked",
   "stash",
