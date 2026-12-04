@@ -27,6 +27,7 @@ import {
 import { Button } from "@workspace/shadcn/components/button"
 import { ButtonGroup } from "@workspace/shadcn/components/button-group"
 import { Checkbox } from "@workspace/shadcn/components/checkbox"
+import { Textarea } from "@workspace/shadcn/components/textarea"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -46,7 +47,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
 import { RepositoryLayoutDraftsContext } from "@/lib/repository-layout-drafts"
@@ -298,9 +299,9 @@ function CommitForm({
         onCommit()
       }}
     >
-      <textarea
+      <Textarea
         aria-label="Commit message"
-        className="working-tree-message"
+        className="max-h-32 overflow-y-auto"
         disabled={busy}
         onChange={(event) => draft.setMessage(event.target.value)}
         onKeyDown={(event) => {

@@ -17,3 +17,11 @@ export function tabsToClose<T extends { id: string }>(
       return [...panels]
   }
 }
+
+// An empty tile only holds space, so it goes, unless it is the last one and the layout would be left empty.
+export function emptyGroupsToDrop<T extends { panels: readonly unknown[] }>(
+  groups: readonly T[],
+) {
+  const empty = groups.filter((group) => group.panels.length === 0)
+  return empty.length === groups.length ? empty.slice(1) : empty
+}

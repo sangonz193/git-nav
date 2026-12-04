@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react"
+import { X } from "lucide-react"
 import {
   type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -8,6 +8,14 @@ import {
 } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@workspace/shadcn/components/command"
+import { InputGroupText } from "@workspace/shadcn/components/input-group"
 import {
   Tooltip,
   TooltipContent,
@@ -31,6 +39,7 @@ export function SearchMenu({
   inputLabel,
   inputRef,
   items,
+  onActiveIndexChange,
   onClose,
   onHighlight,
   onQueryChange,
@@ -43,6 +52,7 @@ export function SearchMenu({
   inputLabel: string
   inputRef?: RefObject<HTMLInputElement | null>
   items: SearchMenuItem[]
+  onActiveIndexChange: (index: number) => void
   onClose: () => void
   onHighlight: (index: number) => void
   onQueryChange: (query: string) => void
@@ -57,7 +67,7 @@ export function SearchMenu({
     field.current?.select()
   }, [field])
 
-  function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       // Whatever the menu sits in has its own meaning for Escape, which is not what closing it asks for.
       event.stopPropagation()
@@ -75,11 +85,14 @@ export function SearchMenu({
       )
       return
     }
-    if (event.key === "Enter" && items[activeIndex]) {
+    if (event.key === "Enter") {
       event.preventDefault()
-      const action = items[activeIndex].action
-      if (action && (event.metaKey || event.ctrlKey)) {
-        action.onSelect()
+      const item = items[activeIndex]
+      if (!item) {
+        return
+      }
+      if (item.action && (event.metaKey || event.ctrlKey)) {
+        item.action.onSelect()
         return
       }
       onSelect(activeIndex, "enter")
@@ -87,24 +100,43 @@ export function SearchMenu({
   }
 
   return (
-    <>
-      <div className="flex items-center gap-1 border-b px-2 py-1">
-        <Search className="size-3.5 shrink-0 text-muted-foreground" />
-        <input
-          aria-label={inputLabel}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none"
-          onChange={(event) => onQueryChange(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          ref={field}
-          value={query}
-        />
+    <Command
+      disablePointerSelection
+      label={inputLabel}
+      vimBindings={false}
+      onKeyDown={onKeyDown}
+      onValueChange={(key) => {
+        const index = items.findIndex((item) => item.key === key)
+        if (index >= 0) onActiveIndexChange(index)
+      }}
+      shouldFilter={false}
+      value={items[activeIndex]?.key ?? ""}
+    >
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <CommandInput
+            aria-label={inputLabel}
+            onKeyDown={(event) => {
+              if (event.key === "Home" || event.key === "End")
+                event.stopPropagation()
+            }}
+            onValueChange={onQueryChange}
+            placeholder={placeholder}
+            ref={field}
+            value={query}
+          />
+        </div>
         {items.length > 0 && (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{`${activeIndex + 1}/${items.length}`}</span>
+          <InputGroupText>
+            {activeIndex + 1}/{items.length}
+          </InputGroupText>
         )}
         <Button
           aria-label="Close search"
           onClick={onClose}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.stopPropagation()
+          }}
           size="icon-xs"
           type="button"
           variant="ghost"
@@ -112,33 +144,43 @@ export function SearchMenu({
           <X />
         </Button>
       </div>
-      <ul className="max-h-64 overflow-y-auto p-1">
+      <CommandList>
         {items.map((item, index) => (
-          <li className="group flex items-center gap-1" key={item.key}>
-            <button
-              className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left ${index === activeIndex ? "bg-accent text-accent-foreground" : ""}`}
-              onClick={() => onSelect(index, "click")}
-              type="button"
-            >
-              <item.icon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{item.label}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {item.detail}
-                </span>
+          <CommandItem
+            key={item.key}
+            onSelect={() => onSelect(index, "click")}
+            value={item.key}
+          >
+            <item.icon className="text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{item.label}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {item.detail}
               </span>
-            </button>
+            </span>
             {item.action && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     aria-label={item.action.hint}
                     className={
-                      index === activeIndex ? "shrink-0" : (
-                        "shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      index === activeIndex ? undefined : (
+                        "opacity-0 group-hover/command-item:opacity-100 focus-visible:opacity-100"
                       )
                     }
-                    onClick={item.action.onSelect}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      item.action?.onSelect()
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" ||
+                        event.key === "ArrowDown" ||
+                        event.key === "ArrowUp"
+                      ) {
+                        event.stopPropagation()
+                      }
+                    }}
                     size="xs"
                     type="button"
                     variant="ghost"
@@ -150,14 +192,12 @@ export function SearchMenu({
                 <TooltipContent>{item.action.hint}</TooltipContent>
               </Tooltip>
             )}
-          </li>
+          </CommandItem>
         ))}
         {query.trim() !== "" && items.length === 0 && (
-          <li className="px-2 py-1 text-sm text-muted-foreground">
-            {emptyMessage}
-          </li>
+          <CommandEmpty>{emptyMessage}</CommandEmpty>
         )}
-      </ul>
-    </>
+      </CommandList>
+    </Command>
   )
 }

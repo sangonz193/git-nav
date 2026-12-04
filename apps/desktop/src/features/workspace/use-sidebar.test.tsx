@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { Window } from "happy-dom"
+import { act } from "react"
+import { createRoot } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import {
@@ -94,4 +97,55 @@ describe("sidebar handle keyboard", () => {
     )
     expect(sidebarKeyboardWidth("Enter", false, 240)).toBeNull()
   })
+})
+
+test("the sidebar uses the 768px breakpoint on first render and after resizing", async () => {
+  const window = new Window()
+  window.happyDOM.setViewport({ width: 767 })
+  const globals = {
+    window,
+    document: window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const previous = Object.keys(globals).map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  for (const [name, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      writable: true,
+      value,
+    })
+  }
+  const root = createRoot(window.document.body as unknown as HTMLElement)
+  const renders: boolean[] = []
+  function SidebarMobileState() {
+    const { isMobile } = useSidebar()
+    renders.push(isMobile)
+    return <div data-mobile={isMobile} />
+  }
+  const mobile = () =>
+    window.document.querySelector("[data-mobile]")?.getAttribute("data-mobile")
+  try {
+    await act(() => root.render(<SidebarMobileState />))
+    expect(renders[0]).toBe(true)
+
+    await act(() => window.happyDOM.setViewport({ width: 766 }))
+    await act(() => window.happyDOM.setViewport({ width: 768 }))
+    expect(mobile()).toBe("false")
+
+    await act(() => window.happyDOM.setViewport({ width: 767 }))
+    expect(mobile()).toBe("true")
+  } finally {
+    await act(() => root.unmount())
+    await window.happyDOM.close()
+    for (const [name, descriptor] of previous) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor)
+      } else {
+        Reflect.deleteProperty(globalThis, name)
+      }
+    }
+  }
 })

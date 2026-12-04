@@ -57,15 +57,14 @@ describe("workingTreeFiles", () => {
 })
 
 describe("filePaths", () => {
-  test("names both ends of a rename but only the destination of a copy", () => {
+  test("names both ends of a rename", () => {
     expect(
       filePaths([
         file({ status: "renamed", oldPath: "old.ts", newPath: "new.ts" }),
-        file({ status: "copied", oldPath: "source.ts", newPath: "copy.ts" }),
         file({ status: "deleted", oldPath: "gone.ts", newPath: null }),
         file(),
       ]),
-    ).toEqual(["old.ts", "new.ts", "copy.ts", "gone.ts", "src/index.ts"])
+    ).toEqual(["old.ts", "new.ts", "gone.ts", "src/index.ts"])
   })
 })
 

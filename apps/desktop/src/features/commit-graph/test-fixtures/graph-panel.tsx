@@ -1,3 +1,4 @@
+import { jest, spyOn } from "bun:test"
 import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
 import { mockIPC } from "@tauri-apps/api/mocks"
@@ -510,7 +511,7 @@ function batch(start: number, count: number) {
 async function testStashMenu() {
   const trigger = [
     ...container.querySelectorAll('[aria-haspopup="menu"]'),
-  ].find((element) => element.textContent === String(stashes.length))!
+  ].find((element) => element.textContent === `Stash${stashes.length}`)!
   const key = (value: string) =>
     new KeyboardEvent("keydown", { bubbles: true, key: value })
   const stashTrigger = (index: number) =>
@@ -573,6 +574,14 @@ async function testStashMenu() {
   )
 }
 
+function pointer(type: string, pointerType: string) {
+  return new window.PointerEvent(type, {
+    bubbles: true,
+    pointerType,
+    detail: 1,
+  })
+}
+
 async function testOverflowMenu(row: TestElement) {
   const key = (value: string) =>
     new window.KeyboardEvent("keydown", { bubbles: true, key: value })
@@ -581,6 +590,16 @@ async function testOverflowMenu(row: TestElement) {
       '[role="menuitem"][aria-label="folded"]',
     )
   const more = row.querySelector<TestElement>('[aria-label="Show 1 more ref"]')!
+  await act(async () => more.dispatchEvent(pointer("pointerdown", "touch")))
+  assert.equal(more.getAttribute("aria-expanded"), "false")
+  await act(async () => more.dispatchEvent(pointer("pointercancel", "touch")))
+  await act(async () => more.dispatchEvent(pointer("pointerdown", "pen")))
+  assert.equal(more.getAttribute("aria-expanded"), "false")
+  await act(async () => more.dispatchEvent(pointer("click", "pen")))
+  assert.equal(more.getAttribute("aria-expanded"), "true")
+  await act(async () =>
+    entry()!.closest('[role="menu"]')!.dispatchEvent(key("Escape")),
+  )
   await act(async () => more.dispatchEvent(key("Enter")))
   await waitUntil(
     () =>
@@ -837,8 +856,12 @@ async function testRefresh() {
   const { CommitGraphPanel } = await import("../commit-graph-panel")
   const { TooltipProvider } =
     await import("@workspace/shadcn/components/tooltip")
+  let active = false
   const props = {
     api: {
+      get isActive() {
+        return active
+      },
       id: "app",
       onDidVisibilityChange: () => ({ dispose() {} }),
       updateParameters() {},
@@ -897,6 +920,37 @@ async function testRefresh() {
       </QueryClientProvider>,
     )
   })
+  if (mode === "search-shortcut") {
+    const pressFind = async () => {
+      const mac = window.navigator.userAgent.includes("Macintosh")
+      const event = new window.KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "f",
+        metaKey: mac,
+        ctrlKey: !mac,
+      })
+      await act(async () => {
+        window.document.body.dispatchEvent(event)
+      })
+      return event.defaultPrevented
+    }
+    const field = () =>
+      window.document.querySelector('[aria-label="Search refs and commits"]')
+    assert.equal(await pressFind(), false)
+    assert.equal(field(), null)
+    active = true
+    const dialog = window.document.createElement("div")
+    dialog.dataset.slot = "dialog-content"
+    dialog.dataset.state = "open"
+    window.document.body.append(dialog)
+    assert.equal(await pressFind(), false)
+    assert.equal(field(), null)
+    dialog.remove()
+    assert.equal(await pressFind(), true)
+    assert.ok(field())
+    return
+  }
   if (testingStash) return testStashMenu()
   if (testingMenus) {
     await act(async () => send(0, 0, batch(0, 12)))
@@ -945,6 +999,26 @@ async function testRefresh() {
     await testChipTypeahead(row(5)!)
     const branchChip =
       row(10)!.querySelector<TestElement>(".commit-ref-branch")!
+    jest.useFakeTimers()
+    const timer = spyOn(window, "setTimeout").mockImplementation(
+      (callback, delay, ...args) => setTimeout(() => callback(...args), delay),
+    )
+    try {
+      await act(async () =>
+        branchChip.dispatchEvent(pointer("pointerdown", "touch")),
+      )
+      assert.equal(branchChip.getAttribute("aria-pressed"), "false")
+      await act(async () => jest.advanceTimersByTime(700))
+    } finally {
+      timer.mockRestore()
+      jest.useRealTimers()
+    }
+    const menus = window.document.querySelectorAll('[role="menu"]')
+    assert.equal(menus.length, 1, "a touch long-press opens only the chip menu")
+    assert.ok(menus[0]!.textContent.includes("This branch"))
+    await act(async () => menus[0]!.dispatchEvent(key("Escape")))
+    await act(async () => branchChip.dispatchEvent(pointer("click", "mouse")))
+    assert.equal(branchChip.getAttribute("aria-pressed"), "true")
     return testMenus(branchChip, [row(0)!, row(1)!, row(2)!], refresh)
   }
   if (filtered) {
@@ -1558,7 +1632,8 @@ try {
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
-  else if (testingRefresh || testingStash) await testRefresh()
+  else if (testingRefresh || testingStash || mode === "search-shortcut")
+    await testRefresh()
   else if (browser) await testBrowserWindows()
   else if (choosingWorktree) await testWorktreeSelector()
   else await testBadges()

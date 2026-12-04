@@ -9,7 +9,9 @@ describe("hidden sidebar controls", () => {
   test("shows the toggle before the application menu", () => {
     const markup = renderToStaticMarkup(
       <TooltipProvider>
-        <SidebarToggleContext.Provider value={{ collapsed: true, toggle() {} }}>
+        <SidebarToggleContext.Provider
+          value={{ collapsed: true, isMobile: false, toggle() {} }}
+        >
           <ShowSidebarControls className="mr-1" />
         </SidebarToggleContext.Provider>
       </TooltipProvider>,
@@ -26,12 +28,26 @@ describe("hidden sidebar controls", () => {
     expect(
       renderToStaticMarkup(
         <SidebarToggleContext.Provider
-          value={{ collapsed: false, toggle() {} }}
+          value={{ collapsed: false, isMobile: false, toggle() {} }}
         >
           <ShowSidebarControls />
         </SidebarToggleContext.Provider>,
       ),
     ).toBe("")
+  })
+
+  test("keeps the toggle on a narrow screen, where the sidebar opens over the content", () => {
+    expect(
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <SidebarToggleContext.Provider
+            value={{ collapsed: false, isMobile: true, toggle() {} }}
+          >
+            <ShowSidebarControls />
+          </SidebarToggleContext.Provider>
+        </TooltipProvider>,
+      ),
+    ).toContain('aria-label="Show sidebar"')
   })
 
   test("renders nothing outside a workspace", () => {

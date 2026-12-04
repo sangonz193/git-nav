@@ -72,7 +72,7 @@ export type ChipMenuContext = {
 function tooltipFact(icon: ReactNode, children: ReactNode, key?: string) {
   return (
     <div
-      className="flex items-start gap-1.5 text-muted-foreground [&_svg]:mt-0.5 [&_svg]:size-3 [&_svg]:shrink-0"
+      className="flex items-start gap-1.5 [&_svg]:mt-0.5 [&_svg]:size-3 [&_svg]:shrink-0"
       key={key}
     >
       {icon}
@@ -86,9 +86,14 @@ function worktreeFact(worktree: RowWorktree, ref: DisplayRef) {
   return tooltipFact(
     <AppWindow />,
     <>
-      <span aria-hidden={worktree === otherWorktree(ref)}>{status}</span>
+      <span
+        className="opacity-80"
+        aria-hidden={worktree === otherWorktree(ref)}
+      >
+        {status}
+      </span>
       {details.length > 0 && (
-        <span>
+        <span className="opacity-80">
           {ref.worktrees.length > 1 && (
             <span className="sr-only">{`${worktree.name}: `}</span>
           )}
@@ -111,7 +116,7 @@ function chipTooltip(chip: RowChip) {
         </div>
         {tooltipFact(
           <Archive />,
-          <span>
+          <span className="opacity-80">
             <span aria-hidden>
               {entry.name}
               {entry.branch && " · "}
@@ -134,7 +139,10 @@ function chipTooltip(chip: RowChip) {
           {branch && <span aria-hidden>{` · ${branch}`}</span>}
         </div>
         {facts.length > 0 &&
-          tooltipFact(<AppWindow />, <span>{facts.join(" · ")}</span>)}
+          tooltipFact(
+            <AppWindow />,
+            <span className="opacity-80">{facts.join(" · ")}</span>,
+          )}
       </div>
     )
   }
@@ -148,17 +156,17 @@ function chipTooltip(chip: RowChip) {
       {sync &&
         tooltipFact(
           ref.sync?.upstream && !ref.sync.isGone ? <Cloud /> : <CloudOff />,
-          sync,
+          <span className="opacity-80">{sync}</span>,
         )}
       {ref.pullRequests.map((pullRequest) =>
         tooltipFact(
           pullRequestIcon(pullRequest.state),
           <>
-            <span className="text-popover-foreground">
+            <span>
               <span className="sr-only">Pull request </span>
               {pullRequestStatus(pullRequest, ref)}
             </span>
-            <span className="line-clamp-2">{pullRequest.title}</span>
+            <span className="line-clamp-2 opacity-80">{pullRequest.title}</span>
           </>,
           pullRequest.url,
         ),
@@ -183,14 +191,12 @@ export function overflowTooltip(chips: RowChip[]) {
         const Icon = CHIP_ICONS[chip.kind]
         return tooltipFact(
           <Icon />,
-          <span className="break-words text-popover-foreground">
-            {chipLabel(chip)}
-          </span>,
+          <span className="break-words">{chipLabel(chip)}</span>,
           `${chipLabel(chip)}-${index}`,
         )
       })}
       {chips.length > listed.length && (
-        <div className="text-muted-foreground">
+        <div className="opacity-80">
           {`and ${chips.length - listed.length} more`}
         </div>
       )}
@@ -234,15 +240,8 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
                 chipClassName(chip),
                 selected && "commit-ref-selected",
               )}
-              // Keyboard activation arrives as a click with no pointer behind it.
-              onClick={(event) => event.detail === 0 && activate()}
-              onPointerDown={(event) => {
-                event.stopPropagation()
-                // Acting on click would also answer the stray click a context menu leaves behind when it closes over this chip.
-                if (event.button === 0) {
-                  activate()
-                }
-              }}
+              onClick={activate}
+              onPointerDown={(event) => event.stopPropagation()}
               status={chipStatus(chip)}
               type="button"
             >

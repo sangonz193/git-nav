@@ -569,6 +569,28 @@ mod tests {
     }
 
     #[test]
+    fn lists_a_file_repeating_an_edited_one_as_added() {
+        let (path, run) = scratch_repository("moved-out-total");
+        let body: String = (1..=20).map(|line| format!("line {line}\n")).collect();
+        fs::write(Path::new(&path).join("client.txt"), &body).unwrap();
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "base"]);
+        run(&["checkout", "--quiet", "-b", "feature"]);
+        fs::create_dir(Path::new(&path).join("package")).unwrap();
+        fs::write(Path::new(&path).join("package/client.txt"), &body).unwrap();
+        fs::write(Path::new(&path).join("client.txt"), "wiring\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "--message", "move into a package"]);
+
+        let comparison = comparison(&path, "main", "feature", false, false).unwrap();
+        remove_scratch_repository(&path);
+
+        let added = comparison.files.iter().find(|file| file.new_path.as_deref() == Some("package/client.txt")).unwrap();
+        assert_eq!((added.status.as_str(), added.old_path.as_deref()), ("added", None));
+        assert_eq!((added.additions, added.deletions), (20, 0));
+    }
+
+    #[test]
     fn reports_when_refs_have_no_merge_base() {
         let (path, run) = scratch_repository("no-merge-base");
         fs::write(Path::new(&path).join("main.txt"), "main\n").unwrap();

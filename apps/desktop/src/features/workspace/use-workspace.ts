@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react"
 
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { invoke, isDesktop } from "@/lib/ipc"
 import {
   onRepositoryOpened,

@@ -1,4 +1,4 @@
-import { PanelLeftOpen } from "lucide-react"
+import { Menu, PanelLeftOpen } from "lucide-react"
 import { useContext } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
@@ -14,7 +14,8 @@ import { SidebarToggleContext } from "./sidebar-toggle-context"
 
 export function ShowSidebarControls({ className }: { className?: string }) {
   const sidebar = useContext(SidebarToggleContext)
-  if (!sidebar?.collapsed) return null
+  if (!sidebar?.collapsed && !sidebar?.isMobile) return null
+  const Icon = sidebar.isMobile ? Menu : PanelLeftOpen
   return (
     <div className={cn("flex items-center gap-0.5", className)}>
       <Tooltip>
@@ -27,7 +28,7 @@ export function ShowSidebarControls({ className }: { className?: string }) {
             type="button"
             variant="ghost"
           >
-            <PanelLeftOpen className="size-4" />
+            <Icon className="size-4" />
           </Button>
         </TooltipTrigger>
         <TooltipContent>Show sidebar</TooltipContent>

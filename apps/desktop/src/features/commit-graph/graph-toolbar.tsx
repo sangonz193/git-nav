@@ -39,7 +39,6 @@ import {
   ChevronDown,
   FastForward,
   ListFilter,
-  LoaderCircle,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -149,6 +148,15 @@ function WorktreeSelector({
   )
 }
 
+// Counts arrive after the toolbar is laid out, so they sit over the button's corner instead of widening it.
+function CountBadge({ count }: { count: number }) {
+  return (
+    <span className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full border bg-muted px-1 text-center text-[0.625rem] leading-3.5 font-medium text-muted-foreground tabular-nums">
+      {count}
+    </span>
+  )
+}
+
 export function GraphToolbar({
   cleanup,
   collapseUnmarked,
@@ -210,8 +218,8 @@ export function GraphToolbar({
       applicableOperations(menus.repository, null, { kind: "worktree" })
     : []
   return (
-    <div className="flex items-center justify-between gap-1 border-b px-2 py-1">
-      <div className="flex min-w-0 items-center gap-1">
+    <div className="commit-graph-toolbar flex items-center justify-between gap-1 border-b px-2 py-2">
+      <div className="flex min-w-[calc(--spacing(24)+2px)] items-center gap-1">
         <Popover
           onOpenChange={(open) =>
             open ? search.open() : search.setIsOpen(false)
@@ -235,7 +243,7 @@ export function GraphToolbar({
           </Tooltip>
           <PopoverContent
             align="start"
-            className="w-80"
+            className="w-80 p-0"
             onOpenAutoFocus={(event) => event.preventDefault()}
           >
             <SearchMenu
@@ -243,6 +251,7 @@ export function GraphToolbar({
               inputLabel="Search refs and commits"
               inputRef={search.field}
               items={search.menuItems}
+              onActiveIndexChange={search.setHitIndex}
               onClose={() => search.setIsOpen(false)}
               onHighlight={(index) => {
                 search.setHitIndex(index)
@@ -280,14 +289,15 @@ export function GraphToolbar({
           <Tooltip>
             <PopoverTrigger asChild>
               <TooltipTrigger asChild>
-                <Button size="sm" type="button" variant="outline">
+                <Button
+                  className="relative"
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
                   <SlidersHorizontal />
                   View
-                  {filterCount > 0 && (
-                    <span className="rounded-full bg-primary px-1.5 text-[0.7rem] leading-4 text-primary-foreground tabular-nums">
-                      {filterCount}
-                    </span>
-                  )}
+                  {filterCount > 0 && <CountBadge count={filterCount} />}
                 </Button>
               </TooltipTrigger>
             </PopoverTrigger>
@@ -339,11 +349,15 @@ export function GraphToolbar({
           <Tooltip>
             <DropdownMenuTrigger asChild>
               <TooltipTrigger asChild>
-                <Button size="sm" type="button" variant="outline">
+                <Button
+                  className="relative"
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
                   <Archive />
-                  <span className="tabular-nums">
-                    {stashes.length > 0 ? stashes.length : "Stash"}
-                  </span>
+                  Stash
+                  {stashes.length > 0 && <CountBadge count={stashes.length} />}
                 </Button>
               </TooltipTrigger>
             </DropdownMenuTrigger>
@@ -351,6 +365,7 @@ export function GraphToolbar({
           </Tooltip>
           {/* Stashes listed here are not tied to a graph lane. */}
           <DropdownMenuContent
+            align="end"
             style={
               {
                 "--commit-ref-color": "var(--muted-foreground)",
@@ -390,23 +405,20 @@ export function GraphToolbar({
           <Button
             aria-label="Clean merged branches"
             disabled={isFetching || cleanup.isPending}
+            className="relative"
             onClick={() => cleanup.setIsConfirmationOpen(true)}
-            size="sm"
+            size="icon-sm"
             type="button"
             variant="outline"
           >
-            {cleanup.isPending || cleanup.isPreviewPending ?
-              <LoaderCircle className="animate-spin" />
-            : <Broom />}
+            <Broom
+              className={cn(
+                (cleanup.isPending || cleanup.isPreviewPending) &&
+                  "animate-pulse",
+              )}
+            />
             {cleanup.candidateCount > 0 && (
-              <span
-                className={cn(
-                  "tabular-nums",
-                  cleanup.isPreviewPending && "animate-pulse",
-                )}
-              >
-                {cleanup.candidateCount}
-              </span>
+              <CountBadge count={cleanup.candidateCount} />
             )}
           </Button>
         </Hinted>
@@ -422,23 +434,20 @@ export function GraphToolbar({
           <Button
             aria-label="Fast-forward branches to the default branch"
             disabled={isFetching || fastForward.isPending}
+            className="relative"
             onClick={() => fastForward.setIsConfirmationOpen(true)}
-            size="sm"
+            size="icon-sm"
             type="button"
             variant="outline"
           >
-            {fastForward.isPending || fastForward.isPreviewPending ?
-              <LoaderCircle className="animate-spin" />
-            : <FastForward />}
+            <FastForward
+              className={cn(
+                (fastForward.isPending || fastForward.isPreviewPending) &&
+                  "animate-pulse",
+              )}
+            />
             {fastForward.candidateCount > 0 && (
-              <span
-                className={cn(
-                  "tabular-nums",
-                  fastForward.isPreviewPending && "animate-pulse",
-                )}
-              >
-                {fastForward.candidateCount}
-              </span>
+              <CountBadge count={fastForward.candidateCount} />
             )}
           </Button>
         </Hinted>
@@ -452,9 +461,7 @@ export function GraphToolbar({
               type="button"
               variant="outline"
             >
-              {isFetching ?
-                <LoaderCircle className="animate-spin" />
-              : <RefreshCw />}
+              <RefreshCw className={cn(isFetching && "animate-spin")} />
             </Button>
           </Hinted>
           <DropdownMenu>
@@ -475,7 +482,7 @@ export function GraphToolbar({
               </DropdownMenuTrigger>
               <TooltipContent>Fetch options</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent>
+            <DropdownMenuContent align="end">
               <DropdownMenuItem disabled={isFetching} onSelect={() => fetch()}>
                 <RefreshCw />
                 Fetch remotes

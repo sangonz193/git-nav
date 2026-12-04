@@ -45,7 +45,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { Hinted } from "@/components/hinted"
 import {
   FoldButtons,
@@ -88,6 +88,7 @@ import {
   carriedKeys,
   changedFilesLabel,
   fileIdentity,
+  fileKey,
   fileName,
   initialDiffLayout,
   isFoldedFile,
@@ -96,6 +97,7 @@ import {
   NARROW_DIFF_PANEL_WIDTH,
   persistedDiffPanelParams,
   sameMarks,
+  savedDiffFilePath,
   toggledDiffFileTree,
   WIDE_DIFF_PANEL_WIDTH,
   type ChangedFile,
@@ -179,10 +181,6 @@ function HeadPickerLabel({
         )}
     </span>
   )
-}
-
-function fileKey(file: ChangedFile) {
-  return `${file.status}:${file.oldPath}:${file.newPath}`
 }
 
 // Branches move on commit or fetch, and the working tree on any edit.
@@ -877,6 +875,13 @@ export function DiffPanel({
       scrollToFile(file)
     }
   }, [comparison, files, scrollToFile])
+
+  useEffect(() => {
+    const pendingPath = pendingRestoredFilePath.current
+    setSelectedFilePath((savedPath) =>
+      savedDiffFilePath(files, activeKey, pendingPath, savedPath),
+    )
+  }, [activeKey, files])
   const fileList = useMemo(
     () => (
       <FileTree
@@ -1015,7 +1020,7 @@ export function DiffPanel({
   const pickerMenu = (side: PickerSide) => (
     <PopoverContent
       align="start"
-      className="w-auto"
+      className="w-auto p-0"
       collisionBoundary={panel}
       collisionPadding={8}
       onOpenAutoFocus={(event) => event.preventDefault()}
@@ -1030,6 +1035,7 @@ export function DiffPanel({
           : "Search for a head to compare to"
         }
         items={menuItems}
+        onActiveIndexChange={setHitIndex}
         onClose={() => setPicker(null)}
         onHighlight={setHitIndex}
         onQueryChange={setSearchInput}
@@ -1177,7 +1183,7 @@ export function DiffPanel({
             </PopoverTrigger>
             <TooltipContent>Choose how the diff is laid out</TooltipContent>
           </Tooltip>
-          <PopoverContent align="end" className="w-64 p-0">
+          <PopoverContent align="end" className="w-64 gap-0 p-0">
             <PanelSection>
               <PanelHeading>Layout</PanelHeading>
               {isNarrow && (

@@ -2,6 +2,10 @@ import { Hinted } from "@/components/hinted"
 import { Button } from "@workspace/shadcn/components/button"
 import { ButtonGroup } from "@workspace/shadcn/components/button-group"
 import { Switch } from "@workspace/shadcn/components/switch"
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@workspace/shadcn/components/toggle-group"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { FoldVertical, UnfoldVertical, type LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
@@ -85,8 +89,7 @@ export function LabeledRow({
   return hint ? <Hinted hint={hint}>{row}</Hinted> : row
 }
 
-// One choice among a few, drawn as a track with the chosen option raised, so it never reads as the pair of
-// independent buttons the fold controls are.
+// A raised choice on a shared track distinguishes selection from the independent fold actions.
 export function Segmented<T extends string>({
   disabled = false,
   onChange,
@@ -99,33 +102,26 @@ export function Segmented<T extends string>({
   value: T
 }) {
   return (
-    <div
-      className={cn(
-        "flex h-6 items-center gap-0.5 rounded-md bg-muted p-0.5",
-        disabled && "opacity-50",
-      )}
-      role="radiogroup"
+    <ToggleGroup
+      className={cn("bg-muted p-0.5", disabled && "opacity-50")}
+      disabled={disabled}
+      onValueChange={(next) => next && onChange(next as T)}
+      size="sm"
+      spacing={0.5}
+      type="single"
+      value={value}
     >
       {options.map(({ icon: Icon, label, value: option }) => (
-        <button
-          aria-checked={option === value}
-          className={cn(
-            "flex h-5 items-center gap-1 rounded-[5px] px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none [&_svg]:size-3",
-            option === value ?
-              "bg-background text-foreground shadow-xs"
-            : "text-muted-foreground hover:text-foreground",
-          )}
-          disabled={disabled}
+        <ToggleGroupItem
+          className="h-5 px-2 text-xs text-muted-foreground hover:bg-background/60 disabled:opacity-100 data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
           key={option}
-          onClick={() => onChange(option)}
-          role="radio"
-          type="button"
+          value={option}
         >
           {Icon && <Icon />}
           {label}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   )
 }
 

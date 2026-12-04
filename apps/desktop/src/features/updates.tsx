@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { relaunch } from "@tauri-apps/plugin-process"
 import { check, type Update } from "@tauri-apps/plugin-updater"
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import { compareVersions } from "./version-comparison"
 import { copyToClipboard } from "@/lib/clipboard"
 

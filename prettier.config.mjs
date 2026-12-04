@@ -4,7 +4,7 @@ const config = {
   experimentalTernaries: true,
   plugins: ["prettier-plugin-tailwindcss"],
   tailwindStylesheet: "packages/shadcn/src/styles/globals.css",
-  tailwindFunctions: ["cn", "cva", "clsx"],
+  tailwindFunctions: ["cn", "cva"],
 }
 
 export default config

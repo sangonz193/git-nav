@@ -25,7 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
-import { toast } from "@workspace/shadcn/components/sonner"
+import { toast } from "sonner"
 import {
   Tooltip,
   TooltipContent,

@@ -6,6 +6,7 @@ import {
   carriedKeys,
   changedFilesLabel,
   fileIdentity,
+  fileKey,
   formatBytes,
   IMAGE_PREVIEW_LIMIT,
   initialDiffLayout,
@@ -19,6 +20,7 @@ import {
   NARROW_DIFF_PANEL_WIDTH,
   persistedDiffPanelParams,
   sameMarks,
+  savedDiffFilePath,
   svgContent,
   toggledDiffFileTree,
   type ChangedFile,
@@ -38,6 +40,28 @@ const file = (overrides: Partial<ChangedFile> = {}) => ({
   unifiedRows: 2,
   hunkRows: 1,
   ...overrides,
+})
+
+describe("savedDiffFilePath", () => {
+  const first = file()
+  const second = file({ newPath: "src/second.ts" })
+  const files = [first, second]
+  const saved = "src/last.ts"
+
+  test("saves the visible file and reopens at the start for the first file", () => {
+    expect(savedDiffFilePath(files, fileKey(second), null, saved)).toBe(
+      second.newPath,
+    )
+    expect(savedDiffFilePath(files, fileKey(first), null, saved)).toBeNull()
+  })
+
+  test("keeps the restored file while the top file is still unknown", () => {
+    expect(savedDiffFilePath([], fileKey(first), saved, saved)).toBe(saved)
+  })
+
+  test("keeps the saved file when a hidden tab has no active file", () => {
+    expect(savedDiffFilePath(files, null, null, saved)).toBe(saved)
+  })
 })
 
 describe("formatBytes", () => {
