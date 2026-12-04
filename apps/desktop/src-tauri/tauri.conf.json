@@ -20,7 +20,7 @@
         "minHeight": 400,
         "resizable": true,
         "decorations": true,
-        "titleBarStyle": "Transparent",
+        "titleBarStyle": "Visible",
         "hiddenTitle": false,
         "fullscreen": false,
         "visible": false
