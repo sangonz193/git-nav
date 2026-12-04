@@ -1,0 +1,62 @@
+diff --git a/dist/index.js b/dist/index.js
+index a2883aeae880e240e0349bb5aa1299fafaa80e40..7373656594cc5269d1802a831a62c987c63600f6 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -127,6 +127,7 @@ var DropdownMenuTrigger = /* @__PURE__ */ React.forwardRef(
+     const context = useDropdownMenuContext(TRIGGER_NAME, __scopeDropdownMenu);
+     const menuScope = useMenuScope(__scopeDropdownMenu);
+     const composedRefs = (0, import_react_compose_refs.useComposedRefs)(forwardedRef, context.triggerRef);
++    const openOnTap = React.useRef(false);
+     return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MenuPrimitive.Anchor, { asChild: true, ...menuScope, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+       import_react_primitive.Primitive.button,
+       {
+@@ -140,8 +141,17 @@ var DropdownMenuTrigger = /* @__PURE__ */ React.forwardRef(
+         disabled,
+         ...triggerProps,
+         ref: composedRefs,
++        onClick: (0, import_primitive.composeEventHandlers)(props.onClick, () => {
++          if (!disabled && openOnTap.current) context.onOpenChange(true);
++          openOnTap.current = false;
++        }),
++        onPointerCancel: (0, import_primitive.composeEventHandlers)(props.onPointerCancel, () => {
++          openOnTap.current = false;
++        }),
+         onPointerDown: (0, import_primitive.composeEventHandlers)(props.onPointerDown, (event) => {
+-          if (!disabled && event.button === 0 && event.ctrlKey === false) {
++          const tap = event.pointerType === "touch" || event.pointerType === "pen";
++          openOnTap.current = tap && !context.open && event.button === 0 && !event.ctrlKey;
++          if (!tap && !disabled && event.button === 0 && event.ctrlKey === false) {
+             context.onOpenToggle();
+             if (!context.open) event.preventDefault();
+           }
+diff --git a/dist/index.mjs b/dist/index.mjs
+index eeb2ab3d904479a4c792e79045e9bd16e1dee085..d9802b111f0e20eeeff28d5b04a33a82256809ff 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -61,6 +61,7 @@ var DropdownMenuTrigger = /* @__PURE__ */ React.forwardRef(
+     const context = useDropdownMenuContext(TRIGGER_NAME, __scopeDropdownMenu);
+     const menuScope = useMenuScope(__scopeDropdownMenu);
+     const composedRefs = useComposedRefs(forwardedRef, context.triggerRef);
++    const openOnTap = React.useRef(false);
+     return /* @__PURE__ */ jsx(MenuPrimitive.Anchor, { asChild: true, ...menuScope, children: /* @__PURE__ */ jsx(
+       Primitive.button,
+       {
+@@ -74,8 +75,17 @@ var DropdownMenuTrigger = /* @__PURE__ */ React.forwardRef(
+         disabled,
+         ...triggerProps,
+         ref: composedRefs,
++        onClick: composeEventHandlers(props.onClick, () => {
++          if (!disabled && openOnTap.current) context.onOpenChange(true);
++          openOnTap.current = false;
++        }),
++        onPointerCancel: composeEventHandlers(props.onPointerCancel, () => {
++          openOnTap.current = false;
++        }),
+         onPointerDown: composeEventHandlers(props.onPointerDown, (event) => {
+-          if (!disabled && event.button === 0 && event.ctrlKey === false) {
++          const tap = event.pointerType === "touch" || event.pointerType === "pen";
++          openOnTap.current = tap && !context.open && event.button === 0 && !event.ctrlKey;
++          if (!tap && !disabled && event.button === 0 && event.ctrlKey === false) {
+             context.onOpenToggle();
+             if (!context.open) event.preventDefault();
+           }

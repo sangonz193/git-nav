@@ -240,15 +240,8 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
                 chipClassName(chip),
                 selected && "commit-ref-selected",
               )}
-              // Keyboard activation arrives as a click with no pointer behind it.
-              onClick={(event) => event.detail === 0 && activate()}
-              onPointerDown={(event) => {
-                event.stopPropagation()
-                // Acting on click would also answer the stray click a context menu leaves behind when it closes over this chip.
-                if (event.button === 0) {
-                  activate()
-                }
-              }}
+              onClick={activate}
+              onPointerDown={(event) => event.stopPropagation()}
               status={chipStatus(chip)}
               type="button"
             >

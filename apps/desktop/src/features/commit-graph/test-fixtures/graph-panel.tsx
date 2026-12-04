@@ -1,3 +1,4 @@
+import { jest, spyOn } from "bun:test"
 import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
 import { mockIPC } from "@tauri-apps/api/mocks"
@@ -573,6 +574,14 @@ async function testStashMenu() {
   )
 }
 
+function pointer(type: string, pointerType: string) {
+  return new window.PointerEvent(type, {
+    bubbles: true,
+    pointerType,
+    detail: 1,
+  })
+}
+
 async function testOverflowMenu(row: TestElement) {
   const key = (value: string) =>
     new window.KeyboardEvent("keydown", { bubbles: true, key: value })
@@ -581,6 +590,16 @@ async function testOverflowMenu(row: TestElement) {
       '[role="menuitem"][aria-label="folded"]',
     )
   const more = row.querySelector<TestElement>('[aria-label="Show 1 more ref"]')!
+  await act(async () => more.dispatchEvent(pointer("pointerdown", "touch")))
+  assert.equal(more.getAttribute("aria-expanded"), "false")
+  await act(async () => more.dispatchEvent(pointer("pointercancel", "touch")))
+  await act(async () => more.dispatchEvent(pointer("pointerdown", "pen")))
+  assert.equal(more.getAttribute("aria-expanded"), "false")
+  await act(async () => more.dispatchEvent(pointer("click", "pen")))
+  assert.equal(more.getAttribute("aria-expanded"), "true")
+  await act(async () =>
+    entry()!.closest('[role="menu"]')!.dispatchEvent(key("Escape")),
+  )
   await act(async () => more.dispatchEvent(key("Enter")))
   await waitUntil(
     () =>
@@ -980,6 +999,26 @@ async function testRefresh() {
     await testChipTypeahead(row(5)!)
     const branchChip =
       row(10)!.querySelector<TestElement>(".commit-ref-branch")!
+    jest.useFakeTimers()
+    const timer = spyOn(window, "setTimeout").mockImplementation(
+      (callback, delay, ...args) => setTimeout(() => callback(...args), delay),
+    )
+    try {
+      await act(async () =>
+        branchChip.dispatchEvent(pointer("pointerdown", "touch")),
+      )
+      assert.equal(branchChip.getAttribute("aria-pressed"), "false")
+      await act(async () => jest.advanceTimersByTime(700))
+    } finally {
+      timer.mockRestore()
+      jest.useRealTimers()
+    }
+    const menus = window.document.querySelectorAll('[role="menu"]')
+    assert.equal(menus.length, 1, "a touch long-press opens only the chip menu")
+    assert.ok(menus[0]!.textContent.includes("This branch"))
+    await act(async () => menus[0]!.dispatchEvent(key("Escape")))
+    await act(async () => branchChip.dispatchEvent(pointer("click", "mouse")))
+    assert.equal(branchChip.getAttribute("aria-pressed"), "true")
     return testMenus(branchChip, [row(0)!, row(1)!, row(2)!], refresh)
   }
   if (filtered) {
