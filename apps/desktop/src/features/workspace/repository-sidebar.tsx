@@ -214,7 +214,7 @@ export function RepositorySidebar({
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
-              aria-label="Open repository"
+              aria-label="Add project"
               className="text-muted-foreground"
               onClick={chooseRepository}
               size="icon-sm"
@@ -224,9 +224,9 @@ export function RepositorySidebar({
               <Plus className="size-4" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Open repository…</TooltipContent>
+          <TooltipContent>Add project…</TooltipContent>
         </Tooltip>
-        <AppMenuButton />
+        {isDesktop && <AppMenuButton />}
       </div>
       {projectsError && (
         <p className="px-3 py-2 text-xs text-destructive" role="alert">

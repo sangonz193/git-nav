@@ -28,7 +28,7 @@ use tower_http::compression::{
 use crate::{
     IpcCommand,
     projects::{
-        directory_listing, open_repository_at, project_at, project_with_id, recent_project_list,
+        directory_listing, open_repository_at, project_at, project_with_id,
         remove_sidebar_project_at, sidebar_project_list,
     },
     graph::walk_commit_graph_page,
@@ -114,8 +114,6 @@ enum Exposure {
 
 fn exposure(command: &IpcCommand) -> Exposure {
     match command {
-        IpcCommand::recent_projects => Exposure::Api(post(recent_projects)),
-        IpcCommand::clear_recent_projects => Exposure::Api(post(clear_recent_projects)),
         IpcCommand::sidebar_projects => Exposure::Api(post(sidebar_projects)),
         IpcCommand::remove_sidebar_project => Exposure::Api(post(remove_sidebar_project)),
         IpcCommand::open_repository => Exposure::Api(post(open_repository)),
@@ -590,14 +588,6 @@ fn index_html() -> Response {
             .into_response(),
         None => (StatusCode::NOT_FOUND, "Missing index.html").into_response(),
     }
-}
-
-async fn recent_projects() -> CommandResult {
-    ok(recent_project_list()?)
-}
-
-async fn clear_recent_projects() -> CommandResult {
-    ok(blocking(|| crate::projects::clear_recent_paths(None)).await?)
 }
 
 async fn sidebar_projects() -> CommandResult {
