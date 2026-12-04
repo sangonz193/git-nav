@@ -45,16 +45,17 @@ export function fileKey(file: ChangedFile) {
   return `${file.status}:${file.oldPath}:${file.newPath}`
 }
 
-export function savedDiffFilePath(
-  files: ChangedFile[],
+export function savedDiffFilePath<T extends ChangedFile>(
+  files: T[],
   activeKey: string | null,
   pendingPath: string | null,
   savedPath: string | null,
+  keyOf: (file: T) => string = fileKey,
 ) {
   if (activeKey === null || pendingPath !== null) {
     return savedPath
   }
-  const index = files.findIndex((file) => fileKey(file) === activeKey)
+  const index = files.findIndex((file) => keyOf(file) === activeKey)
   return index > 0 ? fileName(files[index]) : null
 }
 

@@ -71,6 +71,7 @@ import {
   fileName,
   initialDiffLayout,
   NARROW_DIFF_PANEL_WIDTH,
+  savedDiffFilePath,
   toggledDiffFileTree,
   type ChangedFile,
 } from "../diff/diff-panel-state"
@@ -88,7 +89,6 @@ import {
   pendingOperationBlocksCommit,
   persistedWorkingTreePanelParams,
   restoredAmendingHead,
-  selectedFilePathOf,
   workingTreeDraft,
   workingTreeFileKey,
   workingTreeFiles,
@@ -570,16 +570,36 @@ export function WorkingTreePanel({
   }, [panel, toolbarElement])
 
   useEffect(() => {
-    const path = pendingRestoredFilePath.current
-    if (!tree || !path) {
-      return
+    const restore = () => {
+      const path = pendingRestoredFilePath.current
+      if (!api.isVisible || !tree || path === null) {
+        return
+      }
+      const file = files.find((candidate) => fileName(candidate) === path)
+      if (!file || file === files[0]) {
+        pendingRestoredFilePath.current = null
+        setSelectedFilePath(null)
+        return
+      }
+      scrollToFile(file, () => {
+        if (api.isVisible) {
+          pendingRestoredFilePath.current = null
+        }
+      })
     }
-    pendingRestoredFilePath.current = null
-    const file = files.find((candidate) => fileName(candidate) === path)
-    if (file) {
-      scrollToFile(file)
+    restore()
+    const visibility = api.onDidVisibilityChange(restore)
+    return () => visibility.dispose()
+  }, [api, files, scrollToFile, tree])
+
+  useEffect(() => {
+    if (api.isVisible) {
+      const pendingPath = pendingRestoredFilePath.current
+      setSelectedFilePath((savedPath) =>
+        savedDiffFilePath(files, activeKey, pendingPath, savedPath, keyOf),
+      )
     }
-  }, [files, scrollToFile, tree])
+  }, [activeKey, api, files, keyOf])
 
   function setPreferredMode(mode: "split" | "unified") {
     const next = { ...userPreferencesRef.current, mode }
@@ -646,12 +666,14 @@ export function WorkingTreePanel({
     (file: ChangedFile) => {
       pendingRestoredFilePath.current = null
       scrollToFile(file)
-      setSelectedFilePath(selectedFilePathOf(file))
+      setSelectedFilePath(
+        savedDiffFilePath(files, keyOf(file), null, null, keyOf),
+      )
       if (isDrawerLayout) {
         setIsSidebarOpen(false)
       }
     },
-    [isDrawerLayout, scrollToFile],
+    [files, isDrawerLayout, keyOf, scrollToFile],
   )
 
   function report(title: string) {

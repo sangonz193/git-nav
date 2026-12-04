@@ -108,14 +108,21 @@ describe("TabVirtualizer", () => {
           resize = () => callback([], this)
         }
       }
-      virtualizer.scrollToCard(target as unknown as HTMLElement)
+      const completed: string[] = []
+      virtualizer.scrollToCard(target as unknown as HTMLElement, (result) =>
+        completed.push(result),
+      )
+      expect(completed).toEqual([])
       await nextFrame()
       expect(root.scrollTop).toBe(300)
+      await nextFrame()
+      expect(completed).toEqual(["settled"])
 
       targetTop = 450
       resize()
 
       expect(root.scrollTop).toBe(450)
+      expect(completed).toEqual(["settled"])
     } finally {
       globalThis.ResizeObserver = originalObserver
       virtualizer.cancelScroll()

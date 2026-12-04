@@ -4,7 +4,7 @@ import type {
   WorkingTreePanelUserPreferences,
 } from "@/lib/panel-params"
 import type { PendingOperation } from "../commit-graph/commit-graph"
-import { fileName, type ChangedFile } from "../diff/diff-panel-state"
+import type { ChangedFile } from "../diff/diff-panel-state"
 
 export type Area = "staged" | "unstaged"
 
@@ -170,10 +170,6 @@ export function amendMessage(
     return current
   }
   return headMessage ?? current
-}
-
-export function selectedFilePathOf(file: ChangedFile | null) {
-  return file ? fileName(file) : null
 }
 
 export function persistedWorkingTreePanelParams(
