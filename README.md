@@ -80,8 +80,8 @@ replaces the printed entry URL, for example when serving through a proxy. The pr
 Nav at its root because path prefixes are not supported. Editing `settings.json` is currently the
 only way to configure these values.
 
-Repositories, worktrees and recently opened projects are read from the machine running the server,
-and the recent list is shared with the desktop app. Branch deletion and rebasing are exposed over
+Repositories, worktrees and the projects in the sidebar are read from the machine running the
+server, and the sidebar is shared with the desktop app. Branch deletion and rebasing are exposed over
 the network, so leave authentication on unless the port is already protected.
 
 ## Development

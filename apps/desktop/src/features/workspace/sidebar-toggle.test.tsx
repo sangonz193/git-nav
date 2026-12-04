@@ -6,7 +6,7 @@ import { ShowSidebarControls } from "./sidebar-toggle"
 import { SidebarToggleContext } from "./sidebar-toggle-context"
 
 describe("hidden sidebar controls", () => {
-  test("shows the toggle before the application menu", () => {
+  test("shows the toggle, and no application menu outside the desktop app", () => {
     const markup = renderToStaticMarkup(
       <TooltipProvider>
         <SidebarToggleContext.Provider
@@ -17,10 +17,8 @@ describe("hidden sidebar controls", () => {
       </TooltipProvider>,
     )
 
-    const toggle = markup.indexOf('aria-label="Show sidebar"')
-    const menu = markup.indexOf('aria-label="Application menu"')
-    expect(toggle).toBeGreaterThan(-1)
-    expect(menu).toBeGreaterThan(toggle)
+    expect(markup).toContain('aria-label="Show sidebar"')
+    expect(markup).not.toContain('aria-label="Application menu"')
     expect(markup).toContain('class="flex items-center gap-0.5 mr-1"')
   })
 

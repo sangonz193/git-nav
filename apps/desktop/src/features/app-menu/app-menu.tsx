@@ -2,7 +2,6 @@ import {
   Download,
   Ellipsis,
   SquareTerminal,
-  FolderOpen,
   Maximize,
   MonitorSmartphone,
   RefreshCw,
@@ -17,17 +16,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
 import { toast } from "sonner"
 import { invoke, isDesktop } from "@/lib/ipc"
-import { openRepository } from "@/lib/navigation"
-import { FolderPicker } from "../launcher/folder-picker"
 import { NetworkSharingDialog } from "../sharing/sharing-controls"
-import type { Project } from "../repository/project"
 import {
   checkForUpdateNow,
   installAvailableUpdate,
@@ -93,39 +86,14 @@ function Shortcut({ children }: { children: ReactNode }) {
 }
 
 export function AppMenuButton() {
-  const [projects, setProjects] = useState<Project[]>([])
-  const [isPickerOpen, setIsPickerOpen] = useState(false)
   const [isSharingOpen, setIsSharingOpen] = useState(false)
   const availableUpdate = useAvailableUpdate()
   const version = useAppVersion()
   const [commandLine, setCommandLine] = useState<CommandLineLink | null>(null)
-  const shortcutPrefix =
-    isDesktop && usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
-
-  async function refreshProjects() {
-    try {
-      setProjects(await invoke<Project[]>("recent_projects"))
-    } catch (error) {
-      toast.error("Could not load recent repositories.", {
-        description: String(error),
-      })
-    }
-  }
+  const shortcutPrefix = usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
 
   function reportCommandError(error: unknown) {
     toast.error("Could not run the command.", { description: String(error) })
-  }
-
-  function chooseRepository() {
-    if (isDesktop) {
-      runDesktopCommand("choose-repository").catch(reportCommandError)
-    } else {
-      setIsPickerOpen(true)
-    }
-  }
-
-  function openRecent(path: string) {
-    openRepository(path).catch(reportCommandError)
   }
 
   async function installCommandLineTool() {
@@ -142,23 +110,14 @@ export function AppMenuButton() {
     }
   }
 
-  function clearRecentProjects() {
-    invoke<void>("clear_recent_projects")
-      .then(() => setProjects([]))
-      .catch(reportCommandError)
-  }
-
   return (
     <>
       <DropdownMenu
         onOpenChange={(open) => {
           if (!open) return
-          void refreshProjects()
-          if (isDesktop) {
-            invoke<CommandLineLink>("command_line_link")
-              .then(setCommandLine)
-              .catch(() => setCommandLine(null))
-          }
+          invoke<CommandLineLink>("command_line_link")
+            .then(setCommandLine)
+            .catch(() => setCommandLine(null))
         }}
       >
         <DropdownMenuTrigger
@@ -175,134 +134,79 @@ export function AppMenuButton() {
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {isDesktop && (
-            <DropdownMenuItem
-              onSelect={() =>
-                runDesktopCommand("new-window").catch(reportCommandError)
-              }
-            >
-              <Rows3 />
-              New Window
-              <Shortcut>{shortcutPrefix}N</Shortcut>
+          <DropdownMenuItem
+            onSelect={() =>
+              runDesktopCommand("new-window").catch(reportCommandError)
+            }
+          >
+            <Rows3 />
+            New Window
+            <Shortcut>{shortcutPrefix}N</Shortcut>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setIsSharingOpen(true)}>
+            <MonitorSmartphone />
+            Share on Network…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              runDesktopCommand("zoom-in").catch(reportCommandError)
+            }
+          >
+            <ZoomIn />
+            Zoom In
+            <Shortcut>{shortcutPrefix}=</Shortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              runDesktopCommand("zoom-out").catch(reportCommandError)
+            }
+          >
+            <ZoomOut />
+            Zoom Out
+            <Shortcut>{shortcutPrefix}-</Shortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              runDesktopCommand("actual-size").catch(reportCommandError)
+            }
+          >
+            <Maximize />
+            Actual Size
+            <Shortcut>{shortcutPrefix}0</Shortcut>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {availableUpdate && (
+            <DropdownMenuItem onSelect={() => void installAvailableUpdate()}>
+              <Download />
+              Install Update {availableUpdate}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={chooseRepository}>
-            <FolderOpen />
-            Open…
-            {isDesktop && <Shortcut>{shortcutPrefix}O</Shortcut>}
+          {commandLine && commandLine.state !== "unsupported" && (
+            <DropdownMenuItem
+              disabled={commandLine.state === "installed"}
+              onSelect={() => void installCommandLineTool()}
+            >
+              <SquareTerminal />
+              {commandLine.state === "installed" ?
+                "Command Line Tool Installed"
+              : "Install Command Line Tool"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => void checkForUpdateNow()}>
+            <RefreshCw />
+            Check for Updates…
           </DropdownMenuItem>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <Rows3 />
-              Open Recent
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {projects.length === 0 && (
-                <DropdownMenuItem disabled>No Recent Projects</DropdownMenuItem>
-              )}
-              {projects.map((project) => (
-                <DropdownMenuItem
-                  key={project.id}
-                  onSelect={() => openRecent(project.path)}
-                >
-                  <span className="max-w-72 truncate">{project.name}</span>
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={projects.length === 0}
-                onSelect={clearRecentProjects}
-              >
-                Clear Menu
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          {isDesktop && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => setIsSharingOpen(true)}>
-                <MonitorSmartphone />
-                Share on Network…
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() =>
-                  runDesktopCommand("zoom-in").catch(reportCommandError)
-                }
-              >
-                <ZoomIn />
-                Zoom In
-                <Shortcut>{shortcutPrefix}=</Shortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  runDesktopCommand("zoom-out").catch(reportCommandError)
-                }
-              >
-                <ZoomOut />
-                Zoom Out
-                <Shortcut>{shortcutPrefix}-</Shortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  runDesktopCommand("actual-size").catch(reportCommandError)
-                }
-              >
-                <Maximize />
-                Actual Size
-                <Shortcut>{shortcutPrefix}0</Shortcut>
-              </DropdownMenuItem>
-            </>
-          )}
-          {isDesktop && (
-            <>
-              <DropdownMenuSeparator />
-              {availableUpdate && (
-                <DropdownMenuItem
-                  onSelect={() => void installAvailableUpdate()}
-                >
-                  <Download />
-                  Install Update {availableUpdate}
-                </DropdownMenuItem>
-              )}
-              {commandLine && commandLine.state !== "unsupported" && (
-                <DropdownMenuItem
-                  disabled={commandLine.state === "installed"}
-                  onSelect={() => void installCommandLineTool()}
-                >
-                  <SquareTerminal />
-                  {commandLine.state === "installed" ?
-                    "Command Line Tool Installed"
-                  : "Install Command Line Tool"}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => void checkForUpdateNow()}>
-                <RefreshCw />
-                Check for Updates…
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled>
-                {version ? `Version ${version}` : "Git Nav"}
-              </DropdownMenuItem>
-            </>
-          )}
+          <DropdownMenuItem disabled>
+            {version ? `Version ${version}` : "Git Nav"}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {!isDesktop && (
-        <FolderPicker
-          onCancel={() => setIsPickerOpen(false)}
-          onChoose={(path) => {
-            setIsPickerOpen(false)
-            openRecent(path)
-          }}
-          open={isPickerOpen}
-        />
-      )}
-      {isDesktop && (
-        <NetworkSharingDialog
-          onOpenChange={setIsSharingOpen}
-          open={isSharingOpen}
-        />
-      )}
+      <NetworkSharingDialog
+        onOpenChange={setIsSharingOpen}
+        open={isSharingOpen}
+      />
     </>
   )
 }

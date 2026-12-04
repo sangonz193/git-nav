@@ -3,11 +3,8 @@ use std::{collections::HashSet, fs, path::Path, path::PathBuf};
 use tauri::{AppHandle, Emitter};
 use crate::storage::{data_dir, malformed_settings_path, with_locked_file, write_json_atomically};
 use crate::git::{git_output_bytes, project_id, resolve_project_id, worktree_name, worktree_path};
-use crate::window::update_recent_menu;
 
 const SIDEBAR_PROJECTS_CHANGED_EVENT: &str = "sidebar-projects-changed";
-
-const MAX_RECENT_REPOSITORIES: usize = 8;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,8 +39,8 @@ pub(crate) struct WorktreeRecord {
     pub(crate) is_bare: bool,
 }
 
-#[derive(Default, Deserialize, Serialize)]
-pub(crate) struct RecentRepositories {
+#[derive(Default, Deserialize)]
+struct RecentRepositories {
     #[serde(default)]
     projects: Vec<String>,
     #[serde(default)]
@@ -200,35 +197,6 @@ fn load_recent_paths() -> Result<Vec<String>, String> {
         .map_err(|error| error.to_string())
 }
 
-fn updated_recent_paths(mut paths: Vec<String>, repository_path: &str) -> Vec<String> {
-    paths.retain(|path| path != repository_path);
-    paths.insert(0, repository_path.to_string());
-    paths.truncate(MAX_RECENT_REPOSITORIES);
-    paths
-}
-
-fn write_recent_paths(paths: Vec<String>) -> Result<(), String> {
-    let contents = serde_json::to_string(&RecentRepositories {
-        projects: paths,
-        repositories: Vec::new(),
-    })
-    .map_err(|error| error.to_string())?;
-    fs::write(recent_repositories_path()?, contents).map_err(|error| error.to_string())
-}
-
-fn save_recent_path(repository_path: &str, app: Option<&AppHandle>) -> Result<(), String> {
-    let paths = updated_recent_paths(load_recent_paths()?, repository_path);
-    write_recent_paths(paths)?;
-    update_recent_menu(app);
-    Ok(())
-}
-
-pub(crate) fn clear_recent_paths(app: Option<&AppHandle>) -> Result<(), String> {
-    write_recent_paths(Vec::new())?;
-    update_recent_menu(app);
-    Ok(())
-}
-
 /// Backs the browser folder picker, which has no equivalent of the native directory dialog.
 pub(crate) fn directory_listing(path: Option<&str>) -> Result<DirectoryListing, String> {
     let path = match path.filter(|path| !path.is_empty()) {
@@ -375,19 +343,9 @@ fn project_from_id(id: String) -> Result<Project, String> {
     })
 }
 
-pub(crate) fn recent_project_list() -> Result<Vec<Project>, String> {
-    let mut project_ids = HashSet::new();
-    Ok(load_recent_paths()?
-        .into_iter()
-        .filter_map(|path| project_at(&path).ok())
-        .filter(|project| project_ids.insert(project.id.clone()))
-        .collect())
-}
-
 pub(crate) fn remember_repository(path: &str, app: Option<&AppHandle>) -> Result<Project, String> {
     let project = project_at(&worktree_path(path)?)?;
     add_sidebar_project(&project.id, app)?;
-    save_recent_path(&project.path, app)?;
     Ok(project)
 }
 
@@ -408,16 +366,6 @@ pub(crate) fn open_repository_at(path: &str, app: Option<&AppHandle>) -> Result<
 fn opened_repository(project: Project, worktree: String) -> OpenedRepository {
     let worktree = (worktree != project.path).then_some(worktree);
     OpenedRepository { project: project.id, worktree }
-}
-
-#[tauri::command]
-pub(crate) fn recent_projects() -> Result<Vec<Project>, String> {
-    recent_project_list()
-}
-
-#[tauri::command]
-pub(crate) fn clear_recent_projects(app: AppHandle) -> Result<(), String> {
-    clear_recent_paths(Some(&app))
 }
 
 #[tauri::command(async)]
@@ -482,22 +430,6 @@ mod tests {
         assert_eq!(opened.worktree, Some(linked.clone()));
         remove_scratch_repository(&linked);
         remove_scratch_repository(&path);
-    }
-
-    #[test]
-    fn recent_paths_move_to_the_front_and_stay_bounded() {
-        let paths = (0..MAX_RECENT_REPOSITORIES)
-            .map(|index| format!("/repo/{index}"))
-            .collect();
-        let paths = updated_recent_paths(paths, "/repo/4");
-        assert_eq!(paths[0], "/repo/4");
-        assert_eq!(paths.len(), MAX_RECENT_REPOSITORIES);
-        assert_eq!(paths.iter().filter(|path| *path == "/repo/4").count(), 1);
-
-        let paths = updated_recent_paths(paths, "/repo/new");
-        assert_eq!(paths[0], "/repo/new");
-        assert_eq!(paths.len(), MAX_RECENT_REPOSITORIES);
-        assert!(!paths.iter().any(|path| path == "/repo/7"));
     }
 
     #[test]
@@ -567,13 +499,13 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn opening_a_ninth_project_preserves_recents_and_explicit_bare_identities() {
+    fn opening_a_project_keeps_seeded_recents_and_explicit_bare_identities() {
         let isolation = std::env::temp_dir().join("git-nav-project-storage").join(std::process::id().to_string());
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         if home.parent().and_then(Path::file_name) != Some(std::ffi::OsStr::new("git-nav-project-storage")) {
             fs::create_dir_all(&isolation).unwrap();
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "projects::tests::opening_a_ninth_project_preserves_recents_and_explicit_bare_identities", "--nocapture"])
+                .args(["--exact", "projects::tests::opening_a_project_keeps_seeded_recents_and_explicit_bare_identities", "--nocapture"])
                 .env("HOME", &isolation)
                 .env("APPDATA", &isolation)
                 .env("XDG_DATA_HOME", &isolation)
@@ -591,12 +523,15 @@ mod tests {
             run(&["commit", "--allow-empty", "--quiet", "-m", "init"]);
             path
         }).collect::<Vec<_>>();
-        write_recent_paths(repositories[..8].to_vec()).unwrap();
+        fs::write(
+            recent_repositories_path().unwrap(),
+            serde_json::json!({ "projects": &repositories[..8] }).to_string(),
+        )
+        .unwrap();
         remember_repository(&repositories[8], None).unwrap();
         let projects = sidebar_project_list().unwrap();
         assert_eq!(projects.len(), 9);
         assert_eq!(projects[7].id, project_id(&repositories[7]).unwrap());
-        assert_eq!(load_recent_paths().unwrap().len(), MAX_RECENT_REPOSITORIES);
         let bare = home.join("origin.git").to_string_lossy().into_owned();
         let checkout = home.join("checkout").to_string_lossy().into_owned();
         assert!(git_result(&repositories[0], &["clone", "--bare", "--quiet", &repositories[0], &bare]).unwrap().status.success());

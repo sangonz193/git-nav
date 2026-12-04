@@ -43,7 +43,7 @@ use sharing::{
 #[cfg(unix)]
 use process::warm_effective_path;
 #[cfg(target_os = "macos")]
-use window::{install_app_menu, update_recent_menu};
+use window::install_app_menu;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use sharing::handle_sharing_tray_menu_event;
 
@@ -69,8 +69,6 @@ macro_rules! commands {
 }
 
 commands![
-    projects::recent_projects,
-    projects::clear_recent_projects,
     projects::sidebar_projects,
     projects::remove_sidebar_project,
     window::open_repository,
@@ -309,8 +307,6 @@ pub fn run() {
             }
             if let Some((readiness_path, options)) = &serve_request {
                 #[cfg(target_os = "macos")]
-                update_recent_menu(Some(app.handle()));
-                #[cfg(target_os = "macos")]
                 if let Err(error) = app
                     .handle()
                     .set_activation_policy(tauri::ActivationPolicy::Accessory)
@@ -340,8 +336,6 @@ pub fn run() {
                     log::error!("Could not open the repository on launch: {error}");
                 }
             }
-            #[cfg(target_os = "macos")]
-            update_recent_menu(Some(app.handle()));
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -6,8 +6,6 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 #[cfg(target_os = "macos")]
-use std::{sync::atomic::AtomicU64, sync::atomic::Ordering};
-#[cfg(target_os = "macos")]
 use tauri::{
     menu::IsMenuItem, menu::Menu, menu::MenuItem, menu::MenuItemKind, menu::PredefinedMenuItem,
     menu::Submenu,
@@ -24,8 +22,6 @@ use crate::window_sessions::{
 };
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::storage::save_setting;
-#[cfg(target_os = "macos")]
-use crate::projects::{Project, clear_recent_paths, recent_project_list};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::sharing::active_sharing_state;
 #[cfg(target_os = "linux")]
@@ -55,9 +51,7 @@ const ZOOM_STEP: f64 = 0.1;
 #[cfg(target_os = "macos")]
 const MENU_NEW_WINDOW: &str = "new-window";
 #[cfg(target_os = "macos")]
-const MENU_OPEN: &str = "open-repository";
-#[cfg(target_os = "macos")]
-const MENU_CLEAR_RECENT: &str = "clear-recent-projects";
+const MENU_ADD_PROJECT: &str = "add-project";
 #[cfg(target_os = "macos")]
 const MENU_RELOAD: &str = "reload";
 #[cfg(target_os = "macos")]
@@ -72,28 +66,9 @@ const MENU_CLOSE_TAB: &str = "close-tab";
 const MENU_CLOSE_WINDOW: &str = "close-window";
 #[cfg(target_os = "macos")]
 const MENU_REOPEN_TAB: &str = "reopen-tab";
-#[cfg(target_os = "macos")]
-const MENU_RECENT_PREFIX: &str = "open-recent-";
 // The text the default menu gives its close item, which is the only handle on it once it is built.
 #[cfg(target_os = "macos")]
 const PREDEFINED_CLOSE_WINDOW_TEXT: &str = "Close Window";
-
-#[cfg(target_os = "macos")]
-fn recent_menu_id(path: &str) -> String {
-    format!("{MENU_RECENT_PREFIX}{path}")
-}
-
-#[cfg(target_os = "macos")]
-fn recent_menu_path(id: &str) -> Option<&str> {
-    id.strip_prefix(MENU_RECENT_PREFIX)
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) struct AppMenuState {
-    recent: Submenu<tauri::Wry>,
-    rebuild_generation: AtomicU64,
-    rebuild_lock: Mutex<()>,
-}
 
 #[cfg(target_os = "macos")]
 fn menu_submenu(menu: &Menu<tauri::Wry>, title: &str) -> Result<Submenu<tauri::Wry>, String> {
@@ -148,106 +123,6 @@ fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
     actually_focused_window(app)
         .or_else(|| target_window(app, None))
 }
-
-#[cfg(target_os = "macos")]
-fn populate_recent_menu(
-    app: &AppHandle,
-    recent: &Submenu<tauri::Wry>,
-    projects: &[Project],
-) -> Result<(), String> {
-    for index in (0..recent.items().map_err(|error| error.to_string())?.len()).rev() {
-        recent.remove_at(index).map_err(|error| error.to_string())?;
-    }
-
-    let project_items = if projects.is_empty() {
-        vec![MenuItem::with_id(
-            app,
-            "no-recent-projects",
-            "No Recent Projects",
-            false,
-            None::<&str>,
-        )
-        .map_err(|error| error.to_string())?]
-    } else {
-        projects
-            .iter()
-            .map(|project| {
-                let label = project.name.replace('&', "&&");
-                MenuItem::with_id(
-                    app,
-                    recent_menu_id(&project.path),
-                    &label,
-                    true,
-                    None::<&str>,
-                )
-                .map_err(|error| error.to_string())
-            })
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let project_item_refs = project_items
-        .iter()
-        .map(|item| item as &dyn IsMenuItem<tauri::Wry>)
-        .collect::<Vec<_>>();
-    recent
-        .append_items(&project_item_refs)
-        .map_err(|error| error.to_string())?;
-
-    let separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
-    let clear = MenuItem::with_id(
-        app,
-        MENU_CLEAR_RECENT,
-        "Clear Menu",
-        !projects.is_empty(),
-        None::<&str>,
-    )
-    .map_err(|error| error.to_string())?;
-    recent
-        .append_items(&[&separator, &clear])
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn update_recent_menu(app: Option<&AppHandle>) {
-    let Some(app) = app else {
-        return;
-    };
-    let Some(state) = app.try_state::<AppMenuState>() else {
-        return;
-    };
-    let generation = state.rebuild_generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let projects = tauri::async_runtime::spawn_blocking(recent_project_list).await;
-        let projects = match projects {
-            Ok(Ok(projects)) => projects,
-            Ok(Err(error)) => {
-                log::error!("Could not rebuild the recent projects menu: {error}");
-                return;
-            }
-            Err(error) => {
-                log::error!("Could not rebuild the recent projects menu: {error}");
-                return;
-            }
-        };
-        let state = app.state::<AppMenuState>();
-        let _rebuild = match state.rebuild_lock.lock() {
-            Ok(rebuild) => rebuild,
-            Err(error) => {
-                log::error!("Could not rebuild the recent projects menu: {error}");
-                return;
-            }
-        };
-        if state.rebuild_generation.load(Ordering::SeqCst) != generation {
-            return;
-        }
-        if let Err(error) = populate_recent_menu(&app, &state.recent, &projects) {
-            log::error!("Could not rebuild the recent projects menu: {error}");
-        }
-    });
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn update_recent_menu(_app: Option<&AppHandle>) {}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -826,8 +701,6 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
     let file = menu_submenu(&menu, "File")?;
     let view = menu_submenu(&menu, "View")?;
     let window = menu_submenu(&menu, "Window")?;
-    let recent = Submenu::with_id(app, "open-recent", "Open Recent", true)
-        .map_err(|error| error.to_string())?;
 
     let new_window = MenuItem::with_id(
         app,
@@ -837,7 +710,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
         Some("CmdOrCtrl+N"),
     )
     .map_err(|error| error.to_string())?;
-    let open = MenuItem::with_id(app, MENU_OPEN, "Open…", true, Some("CmdOrCtrl+O"))
+    let add_project = MenuItem::with_id(app, MENU_ADD_PROJECT, "Add Project…", true, Some("CmdOrCtrl+O"))
         .map_err(|error| error.to_string())?;
     let reopen_tab = MenuItem::with_id(
         app,
@@ -848,7 +721,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let file_separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
-    file.prepend_items(&[&new_window, &open, &recent, &reopen_tab, &file_separator])
+    file.prepend_items(&[&new_window, &add_project, &reopen_tab, &file_separator])
         .map_err(|error| error.to_string())?;
 
     let close_tab = MenuItem::with_id(app, MENU_CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))
@@ -889,18 +762,10 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
         .append_items(&[&window_separator, &bring_all])
         .map_err(|error| error.to_string())?;
 
-    populate_recent_menu(app, &recent, &[])?;
     app.set_menu(menu).map_err(|error| error.to_string())?;
-    app.manage(AppMenuState {
-        recent,
-        rebuild_generation: AtomicU64::new(0),
-        rebuild_lock: Mutex::new(()),
-    });
     app.on_menu_event(|app, event| {
-        let id = event.id().as_ref();
-        let result = match id {
+        let result = match event.id().as_ref() {
             MENU_NEW_WINDOW => create_new_window(app).and_then(|window| reveal_window(&window)),
-            MENU_CLEAR_RECENT => clear_recent_paths(Some(app)),
             MENU_RELOAD => match actually_focused_window(app) {
                 Some(window) => window.reload().map_err(|error| error.to_string()),
                 None => Ok(()),
@@ -926,7 +791,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
                 Some(window) => window.close().map_err(|error| error.to_string()),
                 None => Ok(()),
             },
-            MENU_OPEN => {
+            MENU_ADD_PROJECT => {
                 let app = app.clone();
                 let window = focused_window(&app);
                 match window {
@@ -941,10 +806,7 @@ pub(crate) fn install_app_menu(app: &AppHandle) -> Result<(), String> {
                     None => Err("Could not find a window for the repository picker.".to_string()),
                 }
             }
-            _ => recent_menu_path(id).map_or(Ok(()), |path| {
-                let label = focused_window(app).map(|window| window.label().to_string());
-                open_repository_window(app, path, label.as_deref())
-            }),
+            _ => Ok(()),
         };
         if let Err(error) = result {
             log::error!("Menu command failed: {error}");
@@ -1357,14 +1219,6 @@ mod tests {
         assert!(should_keep_sharing_without_windows(true, true, false));
         assert!(!should_keep_sharing_without_windows(true, false, false));
         assert!(!should_keep_sharing_without_windows(true, true, true));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn recent_menu_ids_round_trip_the_selected_path() {
-        let path = "/Volumes/External/repository 4";
-        assert_eq!(recent_menu_path(&recent_menu_id(path)), Some(path));
-        assert_eq!(recent_menu_path("unrelated-menu-item"), None);
     }
 
     #[test]
