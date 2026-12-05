@@ -1,7 +1,7 @@
 use crate::process::parallel_map;
 use crate::cleanup::{cleanup_candidates, cleanup_database_path, CleanupOptions};
 use crate::git::{
-    changed_refs, git_error_message, git_output_bytes_allow_empty, git_ref_lines, git_result, primary_revision, ref_label,
+    changed_refs, git_error_message, git_output, git_output_bytes_allow_empty, git_ref_lines, git_result, primary_revision, ref_label,
     ref_shas, resolve_commit, RefUpdate,
 };
 use crate::worktrees::{
@@ -76,17 +76,17 @@ fn cleanup_exclusions(
 
 fn fast_forward_candidate(
     repo_path: &str,
-    primary_sha: &str,
+    target_sha: &str,
     candidate: &FastForwardCandidate,
 ) -> Result<std::process::Output, String> {
     match &candidate.worktree {
-        Some(worktree) => git_result(worktree, &["merge", "--ff-only", primary_sha]),
+        Some(worktree) => git_result(worktree, &["merge", "--ff-only", target_sha]),
         None => git_result(
             repo_path,
             &[
                 "update-ref",
                 &candidate.reference,
-                primary_sha,
+                target_sha,
                 &candidate.sha,
             ],
         ),
@@ -99,16 +99,27 @@ pub(crate) fn fast_forward_candidates(
     repo_path: &str,
     options: &CleanupOptions,
     database_path: Option<PathBuf>,
-) -> Result<(String, Vec<FastForwardCandidate>), String> {
-    let primary = primary_revision(repo_path)?;
-    let primary_sha = resolve_commit(repo_path, &primary)?;
+    target: Option<&str>,
+) -> Result<(String, String, Vec<FastForwardCandidate>), String> {
+    let (target, target_sha) = if let Some(target) = target {
+        if !target.starts_with("refs/heads/") && !target.starts_with("refs/remotes/") {
+            return Err("Choose a local or remote-tracking branch.".to_string());
+        }
+        let sha = git_output(repo_path, &["show-ref", "--verify", "--hash", "--", target])
+            .ok_or_else(|| format!("Branch {} no longer exists.", ref_label(target)))?;
+        (target.to_string(), sha)
+    } else {
+        let target = primary_revision(repo_path)?;
+        let sha = resolve_commit(repo_path, &target)?;
+        (target, sha)
+    };
     let excluded = cleanup_exclusions(repo_path, options, database_path)?;
     let refs = git_output_bytes_allow_empty(
         repo_path,
         &[
             "for-each-ref",
             "--merged",
-            &primary,
+            &target_sha,
             "--format=%(refname)%00%(objectname)",
             "refs/heads",
         ],
@@ -119,7 +130,7 @@ pub(crate) fn fast_forward_candidates(
         let Some(branch) = reference.strip_prefix("refs/heads/") else {
             continue;
         };
-        if sha == primary_sha || excluded.contains(branch) {
+        if reference == target || sha == target_sha || excluded.contains(branch) {
             continue;
         }
         candidates.push(FastForwardCandidate {
@@ -132,7 +143,7 @@ pub(crate) fn fast_forward_candidates(
     }
     assign_worktree_blockers(&mut candidates)?;
     candidates.sort_by(|left, right| left.branch.cmp(&right.branch));
-    Ok((primary, candidates))
+    Ok((target, target_sha, candidates))
 }
 
 fn assign_worktree_blockers(candidates: &mut [FastForwardCandidate]) -> Result<(), String> {
@@ -149,17 +160,19 @@ pub(crate) fn fast_forward_branches(
     repo_path: &str,
     options: &CleanupOptions,
     database_path: Option<PathBuf>,
+    target: Option<&str>,
+    branches: &[String],
 ) -> Result<BranchFastForward, String> {
-    let (primary, candidates) = fast_forward_candidates(repo_path, options, database_path)?;
-    let primary_sha = resolve_commit(repo_path, &primary)?;
+    let (target, target_sha, candidates) = fast_forward_candidates(repo_path, options, database_path, target)?;
+    let branches: HashSet<_> = branches.iter().collect();
     let before = ref_shas(repo_path)?;
     let mut moved = Vec::new();
     let mut failed = Vec::new();
     for candidate in candidates
         .into_iter()
-        .filter(|candidate| candidate.blocker.is_none())
+        .filter(|candidate| candidate.blocker.is_none() && branches.contains(&candidate.branch))
     {
-        let output = fast_forward_candidate(repo_path, &primary_sha, &candidate)?;
+        let output = fast_forward_candidate(repo_path, &target_sha, &candidate)?;
         if output.status.success() {
             moved.push(candidate.branch);
         } else {
@@ -170,7 +183,7 @@ pub(crate) fn fast_forward_branches(
         }
     }
     Ok(BranchFastForward {
-        target: ref_label(&primary).to_string(),
+        target: ref_label(&target).to_string(),
         moved,
         failed,
         updates: changed_refs(&before, &ref_shas(repo_path)?),
@@ -182,11 +195,12 @@ pub(crate) fn fast_forward_branches(
 pub(crate) async fn preview_fast_forward_candidates(
     repo_path: String,
     options: CleanupOptions,
+    target: Option<String>,
 ) -> Result<Vec<FastForwardCandidate>, String> {
     let database_path = cleanup_database_path(&options)?;
     tauri::async_runtime::spawn_blocking(move || {
-        fast_forward_candidates(&repo_path, &options, database_path)
-            .map(|(_, candidates)| candidates)
+        fast_forward_candidates(&repo_path, &options, database_path, target.as_deref())
+            .map(|(_, _, candidates)| candidates)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -197,10 +211,12 @@ pub(crate) async fn preview_fast_forward_candidates(
 pub(crate) async fn fast_forward_merged_branches(
     repo_path: String,
     options: CleanupOptions,
+    target: Option<String>,
+    branches: Vec<String>,
 ) -> Result<BranchFastForward, String> {
     let database_path = cleanup_database_path(&options)?;
     tauri::async_runtime::spawn_blocking(move || {
-        fast_forward_branches(&repo_path, &options, database_path)
+        fast_forward_branches(&repo_path, &options, database_path, target.as_deref(), &branches)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -209,7 +225,6 @@ pub(crate) async fn fast_forward_merged_branches(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::git_output;
     use crate::test_support::{remove_scratch_repository, scratch_repository};
     use std::{env, fs, path::Path};
 
@@ -324,8 +339,8 @@ mod tests {
     #[test]
     fn offers_branches_behind_main_that_cleanup_leaves_alone() {
         let fixture = fixture("fast-forward-candidates");
-        let (primary, candidates) =
-            fast_forward_candidates(&fixture.path, &options(false), None).unwrap();
+        let (primary, _, candidates) =
+            fast_forward_candidates(&fixture.path, &options(false), None, None).unwrap();
         discard(&fixture);
 
         assert_eq!(primary, "refs/heads/main");
@@ -353,7 +368,7 @@ mod tests {
     #[test]
     fn keeps_checked_out_branches_when_cleanup_claims_every_merged_branch() {
         let fixture = fixture("fast-forward-merged-option");
-        let (_, candidates) = fast_forward_candidates(&fixture.path, &options(true), None).unwrap();
+        let (_, _, candidates) = fast_forward_candidates(&fixture.path, &options(true), None, None).unwrap();
         discard(&fixture);
 
         let branches = candidates
@@ -368,7 +383,8 @@ mod tests {
         let fixture = fixture("fast-forward-run");
         let main = sha(&fixture.path, "main");
         let dirty_before = sha(&fixture.path, "parked-dirty");
-        let result = fast_forward_branches(&fixture.path, &options(false), None).unwrap();
+        let confirmed = ["empty", "parked-clean", "parked-dirty", "trailing"].map(String::from);
+        let result = fast_forward_branches(&fixture.path, &options(false), None, None, &confirmed).unwrap();
         let moved = ["empty", "parked-clean", "trailing"].map(|branch| sha(&fixture.path, branch));
         let clean_head = git_output(&fixture.clean_worktree, &["rev-parse", "HEAD"]).unwrap();
         let clean_file =
@@ -415,15 +431,41 @@ mod tests {
     }
 
     #[test]
+    fn moves_only_confirmed_eligible_branches_to_the_selected_remote() {
+        let fixture = fixture("fast-forward-origin-staging");
+        let main = sha(&fixture.path, "main");
+        let staging = sha(&fixture.path, "open");
+        git_result(&fixture.path, &["update-ref", "refs/remotes/origin/staging", &staging]).unwrap();
+        let empty = sha(&fixture.path, "empty");
+        let options = options(false);
+        let (_, default_sha, _) = fast_forward_candidates(&fixture.path, &options, None, None).unwrap();
+        let target = Some("refs/remotes/origin/staging");
+        let (_, preview_sha, candidates) = fast_forward_candidates(&fixture.path, &options, None, target).unwrap();
+        let confirmed = ["main", "parked-clean", "parked-dirty"].map(String::from);
+        let result = fast_forward_branches(&fixture.path, &options, None, target, &confirmed).unwrap();
+        assert_eq!(default_sha, main);
+        assert_eq!(preview_sha, staging);
+        assert!(candidates.iter().any(|candidate| candidate.branch == "parked-clean"));
+        assert_eq!(result.target, "origin/staging");
+        assert_eq!(result.moved, ["parked-clean"]);
+        assert!(result.failed.is_empty());
+        assert_eq!(sha(&fixture.clean_worktree, "HEAD"), staging);
+        assert_eq!(sha(&fixture.path, "empty"), empty);
+        assert_eq!(sha(&fixture.path, "main"), main);
+        discard(&fixture);
+    }
+
+    #[test]
     fn moves_prunable_worktree_refs_without_blocking_other_branches() {
         let fixture = fixture("fast-forward-prunable-worktree");
         let main = sha(&fixture.path, "main");
         let parked_clean_before = sha(&fixture.path, "parked-clean");
         fs::remove_dir_all(&fixture.clean_worktree).unwrap();
 
-        let (_, candidates) =
-            fast_forward_candidates(&fixture.path, &options(false), None).unwrap();
-        let result = fast_forward_branches(&fixture.path, &options(false), None).unwrap();
+        let (_, _, candidates) =
+            fast_forward_candidates(&fixture.path, &options(false), None, None).unwrap();
+        let confirmed = ["parked-clean", "trailing"].map(String::from);
+        let result = fast_forward_branches(&fixture.path, &options(false), None, None, &confirmed).unwrap();
         discard(&fixture);
 
         assert!(candidates.iter().any(|candidate| {
@@ -443,8 +485,8 @@ mod tests {
     #[test]
     fn uses_the_discovered_sha_to_guard_ref_updates() {
         let fixture = fixture("fast-forward-compare-and-swap");
-        let (_, candidates) =
-            fast_forward_candidates(&fixture.path, &options(false), None).unwrap();
+        let (_, _, candidates) =
+            fast_forward_candidates(&fixture.path, &options(false), None, None).unwrap();
         let candidate = candidates
             .into_iter()
             .find(|candidate| candidate.branch == "trailing")
@@ -473,7 +515,7 @@ mod tests {
         run(&["branch", "trailing"]);
         run(&["commit", "--quiet", "--allow-empty", "--message", "ahead"]);
 
-        let result = fast_forward_branches(&path, &options(false), None).unwrap();
+        let result = fast_forward_branches(&path, &options(false), None, None, &["trailing".to_string()]).unwrap();
         let branch = sha(&path, "refs/heads/trailing");
         let tip = sha(&path, "refs/heads/master");
         remove_scratch_repository(&path);
@@ -487,7 +529,7 @@ mod tests {
     fn merges_the_primary_sha_when_head_is_the_only_primary_reference() {
         let (path, worktree) = head_primary_fixture("fast-forward-head-primary");
         let primary = sha(&path, "trunk");
-        let result = fast_forward_branches(&path, &options(false), None).unwrap();
+        let result = fast_forward_branches(&path, &options(false), None, None, &["trailing".to_string()]).unwrap();
         let trailing = sha(&worktree, "HEAD");
         let _ = fs::remove_dir_all(&worktree);
         remove_scratch_repository(&path);
@@ -503,9 +545,10 @@ mod tests {
         let trailing_before = sha(&fixture.path, "trailing");
         let primary = sha(&fixture.path, "main");
         git_result(&fixture.path, &["tag", "trailing", &trailing_before]).unwrap();
-        let (_, candidates) =
-            fast_forward_candidates(&fixture.path, &options(false), None).unwrap();
-        let result = fast_forward_branches(&fixture.path, &options(false), None).unwrap();
+        let (_, _, candidates) =
+            fast_forward_candidates(&fixture.path, &options(false), None, None).unwrap();
+        let result =
+            fast_forward_branches(&fixture.path, &options(false), None, None, &["trailing".to_string()]).unwrap();
         let trailing = sha(&fixture.path, "refs/heads/trailing");
         let refs = ref_shas(&fixture.path).unwrap();
         discard(&fixture);
@@ -523,8 +566,8 @@ mod tests {
         let fixture = fixture("fast-forward-qualified-cleanup-candidate");
         let trailing = sha(&fixture.path, "trailing");
         git_result(&fixture.path, &["tag", "trailing", &trailing]).unwrap();
-        let (_, candidates) =
-            fast_forward_candidates(&fixture.path, &options(true), None).unwrap();
+        let (_, _, candidates) =
+            fast_forward_candidates(&fixture.path, &options(true), None, None).unwrap();
         discard(&fixture);
 
         let branches = candidates
@@ -546,8 +589,8 @@ mod tests {
             delete_merged_branches: false,
             delete_squash_merged_branches: true,
         };
-        let (_, candidates) =
-            fast_forward_candidates(&fixture.path, &options, Some(database_path.clone())).unwrap();
+        let (_, _, candidates) =
+            fast_forward_candidates(&fixture.path, &options, Some(database_path.clone()), None).unwrap();
         discard(&fixture);
         let _ = fs::remove_file(database_path);
 

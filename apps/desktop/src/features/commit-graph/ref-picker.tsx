@@ -1,5 +1,3 @@
-import { useQuery } from "@tanstack/react-query"
-import { invoke } from "@/lib/ipc"
 import {
   InputGroup,
   InputGroupAddon,
@@ -15,7 +13,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react"
 
-import type { Reference } from "../diff/reference-search"
 import { refName, refRevision } from "./commit-graph"
 import { LabelText } from "./commit-operation-menu"
 import {
@@ -33,6 +30,7 @@ import {
 import { blockedReason } from "./ref-picker-branches"
 import { rankCandidates, type PickerCandidate } from "./ref-picker-search"
 import type { ChipMenuContext } from "./row-chips"
+import { useRepositoryReferences } from "./use-repository-references"
 
 const PASSTHROUGH_KEYS = ["ArrowDown", "Enter", "Escape", "Tab"]
 
@@ -164,14 +162,6 @@ export function RefPicker({
   )
 }
 
-function useReferences(repoPath: string) {
-  return useQuery({
-    queryFn: () => invoke<Reference[]>("repository_references", { repoPath }),
-    queryKey: ["repository-references", repoPath],
-    retry: false,
-  })
-}
-
 export function ComparePicker({
   branch,
   components,
@@ -189,7 +179,7 @@ export function ComparePicker({
   sha: string
   upstream: string | null
 }) {
-  const references = useReferences(menus.repoPath)
+  const references = useRepositoryReferences(menus.repoPath)
   const stackParent = branch ? menus.stackParent(branch, sha) : null
   const pinned = [
     stackParent && refRevision({ kind: "branch", label: stackParent }),
@@ -240,7 +230,7 @@ export function BranchPicker({
   request: OperationRequest
   stackParent: string | null
 }) {
-  const references = useReferences(menus.repoPath)
+  const references = useRepositoryReferences(menus.repoPath)
   const operation = branchOperationById(request.id)
   const [predictions, setPredictions] = useState(
     () => new Map<string, ConflictPrediction>(),

@@ -11,6 +11,7 @@ import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { CommitBatch } from "../commit-graph"
 import type { ConflictPrediction } from "../commit-operations"
 import type { PickerCandidate } from "../ref-picker-search"
+import type { FastForwardCandidate } from "../use-branch-fast-forward"
 
 const mode = process.argv[2]
 const linked = mode === "linked"
@@ -23,10 +24,15 @@ const testingMenus =
 const filtered = mode === "filtered" || linked || rename
 const testingRefresh = mode === "refresh" || filtered || testingMenus
 const browser = mode === "browser"
+const browserSettings = mode === "fast-forward-browser-settings"
+const testingPreview = mode === "fast-forward-preview"
 const undoingOffline = mode === "undo-offline"
 const undoingLate = mode === "undo-late" || undoingOffline
 const undoing = mode === "undo" || undoingLate
-const choosingWorktree = mode === "worktree" || undoing
+const targetIsDefault = mode === "fast-forward-default-target"
+const savedTarget = mode === "fast-forward-saved-target" || targetIsDefault
+const choosingTarget = mode === "fast-forward-target" || savedTarget
+const choosingWorktree = mode === "worktree" || undoing || choosingTarget
 const window = new Window({ url: "http://localhost" })
 Object.assign(globalThis, {
   window,
@@ -95,6 +101,17 @@ const idle = {
   error: null,
 }
 const actions: string[] = []
+const stagingTarget = "refs/remotes/origin/staging"
+const fastForwardProjectId = `${repoPath}/.git`
+const targetSetting = `graph.fastForwardTarget:${fastForwardProjectId}`
+const storedSettings: Record<string, unknown> =
+  savedTarget || testingPreview ?
+    { [targetSetting]: stagingTarget }
+  : { "graph.fastForwardTarget:/another/repo/.git": stagingTarget }
+let settingsUnavailable = browserSettings
+let pendingTargetWrite: Promise<void> | undefined
+let stagingPreview = Promise.withResolvers<FastForwardCandidate[]>()
+let fastForwardRequest: { target: unknown; branches: unknown } | undefined
 const predictionRequests: { command: string; args: unknown }[] = []
 const pendingPredictions = new Map<string, () => void>()
 const tracked = {
@@ -222,9 +239,18 @@ const mockCommands = {
       case "preview_cleanup_candidates":
         cleanupReads++
         return []
-      case "preview_fast_forward_candidates":
+      case "preview_fast_forward_candidates": {
         fastForwardReads++
-        return [{ ...worktree, blocker: changedFiles ? "dirty" : null }]
+        const candidate = {
+          ...worktree,
+          blocker: changedFiles ? "dirty" : null,
+        }
+        if (Reflect.get(args as object, "target") !== stagingTarget)
+          return [candidate]
+        if (browserSettings)
+          return [candidate, { ...candidate, branch: "staging" }]
+        return stagingPreview.promise
+      }
       case "undo_ref_updates": {
         actions.push(command)
         const undo = Promise.withResolvers<null>()
@@ -240,6 +266,8 @@ const mockCommands = {
         return { candidates: [], deleted: [], failed: [] }
       case "fast_forward_merged_branches": {
         actions.push(command)
+        const { target, branches } = args as Record<string, unknown>
+        fastForwardRequest = { target, branches }
         const operation = actions.filter((action) => action === command).length
         return undoing ?
             {
@@ -259,12 +287,21 @@ const mockCommands = {
       case "inferred_squash_merge_edges":
         return []
       case "settings":
-        return {}
+        if (settingsUnavailable) throw new Error("Settings unavailable")
+        return { ...storedSettings }
+      case "set_setting": {
+        const { key, value } = args as { key: string; value: unknown }
+        return Promise.resolve(pendingTargetWrite).then(() => {
+          storedSettings[key] = value
+          return null
+        })
+      }
       case "repository_fingerprint":
         return "unchanged"
       case "watch_repository":
         return {
-          projectId: repoPath,
+          projectId:
+            choosingTarget || browserSettings ? fastForwardProjectId : repoPath,
           autoFetch: false,
           fetch: idle,
           pullRequests: idle,
@@ -288,6 +325,10 @@ const mockCommands = {
         return null
       }
       case "repository_references":
+        if (choosingTarget || browserSettings)
+          return [
+            { kind: "remote", name: "origin/staging", revision: stagingTarget },
+          ]
         return [...branchTips].map(([name, sha]) => ({
           kind: "branch",
           name,
@@ -339,10 +380,11 @@ const mockCommands = {
           worktreePath: null,
         }
       case "repository_state":
-        return testingMenus || mode === "refresh" ?
+        return testingMenus || mode === "refresh" || choosingTarget ?
             {
               currentBranch: "main",
-              defaultBranch: "refs/heads/main",
+              defaultBranch:
+                targetIsDefault ? stagingTarget : "refs/heads/main",
               headSha: "commit-0",
               isDetached: false,
               isDirty: false,
@@ -382,7 +424,7 @@ class GraphEventSource extends EventTarget {
   }
 }
 
-if (browser) {
+if (browser || browserSettings) {
   Object.assign(globalThis, {
     EventSource: GraphEventSource,
     fetch: async (url: string, init: RequestInit) =>
@@ -406,7 +448,11 @@ export function Harness() {
   const graph = useGraphData({ onError: noop, repoPath })
   const options = { ...graph, cleanOptions, repoPath }
   const cleanup = useBranchCleanup(options)
-  const fastForward = useBranchFastForward({ ...options, onCompleted: noop })
+  const fastForward = useBranchFastForward({
+    ...options,
+    onCompleted: noop,
+    projectId: graph.sync.status?.projectId,
+  })
   return (
     <>
       <button onClick={cleanup.clean} />
@@ -469,6 +515,52 @@ async function testBadges() {
     "delete_squashed_branches",
     "fast_forward_merged_branches",
   ])
+}
+
+async function testFastForwardPreview() {
+  function Preview({ graphVersion }: { graphVersion: number }) {
+    const preview = useBranchFastForward({
+      cleanOptions,
+      graphVersion,
+      projectId: fastForwardProjectId,
+      pullRequestVersion: 0,
+      onCompleted: noop,
+      repoPath,
+      worktreeState: null,
+    })
+    return <output>{preview.previewError ?? preview.candidateCount}</output>
+  }
+  const render = (version: number) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Preview graphVersion={version} />
+          <Preview graphVersion={0} />
+        </QueryClientProvider>,
+      ),
+    )
+  const candidates = [{ branch: "staging", worktree: null, blocker: null }]
+  await render(1)
+  await waitUntil(() => fastForwardReads > 0)
+  await act(async () => stagingPreview.resolve(candidates))
+  await waitForBadge("11")
+  assert.equal(fastForwardReads, 2)
+
+  stagingPreview = Promise.withResolvers()
+  await render(2)
+  await waitUntil(() => fastForwardReads === 3)
+  await act(async () => stagingPreview.reject("Preview failed"))
+  await waitForBadge("Preview failed1")
+  assert.equal(fastForwardReads, 3)
+
+  stagingPreview = Promise.withResolvers()
+  await render(3)
+  await waitUntil(() => fastForwardReads === 4)
+  await render(4)
+  assert.equal(fastForwardReads, 4)
+  await act(async () => stagingPreview.resolve(candidates))
+  await waitUntil(() => fastForwardReads === 5)
+  await waitForBadge("11")
 }
 
 function refs(n: number) {
@@ -1337,7 +1429,7 @@ async function renderUndoPanel() {
       </QueryClientProvider>,
     )
   })
-  const fastForward = "Fast-forward branches to the default branch"
+  const fastForward = "Fast-forward branches"
   const toastText = () =>
     document.querySelector("[data-sonner-toast]")?.textContent ?? ""
   const completeFastForward = async () => {
@@ -1361,6 +1453,103 @@ async function renderUndoPanel() {
     switchWorktree,
     toastText,
   }
+}
+
+async function fastForwardControls() {
+  const { button } = await renderUndoPanel()
+  const click = (name: string) => act(async () => button(name)!.click())
+  const open = () => click("Fast-forward branches")
+  const picker = () => window.document.querySelector("select")!
+  const confirm = () => button("Fast-forward")!
+  const choose = (value: string) =>
+    act(async () => {
+      picker().value = value
+      picker().dispatchEvent(new window.Event("change", { bubbles: true }))
+    })
+  await waitUntil(() => Boolean(button("Fast-forward branches")))
+  return { button, choose, click, confirm, open, picker }
+}
+
+async function testFastForwardTarget() {
+  const { choose, click, confirm, open, picker } = await fastForwardControls()
+  await open()
+  await waitUntil(() => picker().options.length > 1 && !picker().disabled)
+  assert.equal(
+    picker().options[0]?.textContent,
+    `${targetIsDefault ? "origin/staging" : "main"} (repository default)`,
+  )
+  assert.equal(picker().value, savedTarget ? stagingTarget : "")
+  if (!savedTarget) {
+    await choose(stagingTarget)
+    await waitUntil(() => storedSettings[targetSetting] === stagingTarget)
+  }
+  assert.ok(confirm().disabled)
+  const candidates = [
+    { branch: "staging", worktree: null, blocker: null },
+    { branch: "parked", worktree: "/code/parked", blocker: "dirty" },
+  ]
+  await act(async () => stagingPreview.resolve(candidates))
+  await waitUntil(() => !confirm().disabled)
+  const reads = fastForwardReads
+  stagingPreview = Promise.withResolvers()
+  await act(async () => status.resolve([{ ...worktree, changedFiles: 1 }]))
+  await waitUntil(() => fastForwardReads > reads)
+  assert.ok(!confirm().disabled)
+  stagingPreview.resolve(candidates)
+  await click("Fast-forward")
+  await waitUntil(() => !picker())
+  assert.deepEqual(fastForwardRequest, {
+    target: stagingTarget,
+    branches: ["staging"],
+  })
+  await open()
+  await waitUntil(() => !picker().disabled)
+  assert.equal(picker().value, stagingTarget)
+  await choose("")
+  await waitUntil(() => storedSettings[targetSetting] === null)
+}
+
+async function testFastForwardBrowserSettings() {
+  const { button, choose, click, confirm, open, picker } =
+    await fastForwardControls()
+  await open()
+  await waitUntil(() =>
+    document.body.textContent.includes(
+      "Could not load the repository’s fast-forward setting.",
+    ),
+  )
+  assert.ok(confirm().disabled && fastForwardReads === 0)
+  await click("Cancel")
+  settingsUnavailable = false
+  storedSettings[targetSetting] = stagingTarget
+  await act(async () => onlineManager.setOnline(false))
+  await open()
+  assert.ok(confirm().disabled)
+  await act(async () => onlineManager.setOnline(true))
+  await waitUntil(() => !confirm().disabled)
+  assert.equal(picker().value, stagingTarget)
+  await click("Cancel")
+
+  delete storedSettings[targetSetting]
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() => button("Fast-forward branches")?.textContent === "1")
+  storedSettings[targetSetting] = stagingTarget
+  await click("Refresh graph")
+  await waitUntil(() => button("Fast-forward branches")?.textContent === "2")
+  delete storedSettings[targetSetting]
+  await open()
+  await waitUntil(() => !confirm().disabled)
+  assert.equal(picker().value, "")
+
+  const write = Promise.withResolvers<void>()
+  pendingTargetWrite = write.promise
+  await choose(stagingTarget)
+  await click("Cancel")
+  await open()
+  assert.ok(confirm().disabled)
+  await act(async () => write.resolve())
+  await waitUntil(() => !confirm().disabled)
+  assert.equal(picker().value, stagingTarget)
 }
 
 async function testUndoAfterWorktreeSwitch() {
@@ -1630,6 +1819,9 @@ async function testFailedBranchLookup() {
 try {
   if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
+  else if (choosingTarget) await testFastForwardTarget()
+  else if (browserSettings) await testFastForwardBrowserSettings()
+  else if (testingPreview) await testFastForwardPreview()
   else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
   else if (testingRefresh || testingStash || mode === "search-shortcut")

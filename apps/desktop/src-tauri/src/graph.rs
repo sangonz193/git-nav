@@ -856,7 +856,7 @@ mod tests {
             delete_merged_branches: false,
             delete_squash_merged_branches: false,
         };
-        let (_, fast_forward) = crate::fast_forward::fast_forward_candidates(&path, &cleanup_options, None).unwrap();
+        let (_, _, fast_forward) = crate::fast_forward::fast_forward_candidates(&path, &cleanup_options, None, None).unwrap();
         assert_eq!(fast_forward.iter().map(|candidate| candidate.branch.as_str()).collect::<Vec<_>>(), ["moving"]);
         cleanup_options.delete_merged_branches = true;
         let cleanup = crate::cleanup::cleanup_candidates(&path, &cleanup_options, None).unwrap();

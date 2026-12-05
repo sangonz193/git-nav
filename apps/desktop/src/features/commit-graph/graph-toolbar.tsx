@@ -428,11 +428,11 @@ export function GraphToolbar({
               `${fastForward.candidateCount} branch${fastForward.candidateCount === 1 ? "" : "es"} can be fast-forwarded`
             : fastForward.isPreviewPending ?
               "Checking for branches to fast-forward…"
-            : "Fast-forward branches to the default branch"
+            : "Fast-forward branches"
           }
         >
           <Button
-            aria-label="Fast-forward branches to the default branch"
+            aria-label="Fast-forward branches"
             disabled={isFetching || fastForward.isPending}
             className="relative"
             onClick={() => fastForward.setIsConfirmationOpen(true)}
