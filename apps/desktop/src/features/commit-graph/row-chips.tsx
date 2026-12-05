@@ -1,6 +1,5 @@
 import { type WorktreeTarget } from "@/lib/navigation"
 import type { ReactNode } from "react"
-import { cn } from "@workspace/shadcn/lib/utils"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -236,10 +235,7 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
             <ChipButton
               aria-label={chipAriaLabel(chip)}
               aria-pressed={ref === null ? undefined : selected}
-              className={cn(
-                chipClassName(chip),
-                selected && "commit-ref-selected",
-              )}
+              className={chipClassName(chip, { selected })}
               onClick={activate}
               onPointerDown={(event) => event.stopPropagation()}
               status={chipStatus(chip)}

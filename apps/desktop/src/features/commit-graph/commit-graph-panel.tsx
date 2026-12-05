@@ -102,6 +102,7 @@ import {
   type ViewConfigChange,
 } from "./commit-graph-view"
 import { Hinted } from "@/components/hinted"
+import { chipClassName } from "./chip-body"
 import { CommitGraphLanes } from "./commit-graph-lanes"
 import { OperationDialog } from "./commit-operation-menu"
 import {
@@ -131,6 +132,11 @@ const AUTOSCROLL_EDGE = 24
 const AUTOSCROLL_STEP = 18
 const COARSE_POINTER_ROW_HEIGHT = 36
 const UNDO_TOAST_DURATION = 10_000
+const ROW_CLASS =
+  "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:z-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
+const GRAPH_CELL_CLASS = "relative h-full"
+const SELECTION_HANDLE_CLASS =
+  "absolute inset-x-[6px] z-2 h-[3px] touch-none cursor-ns-resize rounded-[2px] border-none border-current bg-foreground p-0 after:absolute after:inset-x-0 after:-inset-y-[9px] pointer-coarse:h-[4px] pointer-coarse:after:-inset-y-[14px]"
 
 function getPixelRatio() {
   return window.devicePixelRatio
@@ -1330,7 +1336,10 @@ function CommitGraphPanelContent({
               return (
                 <div
                   aria-rowindex={row.index + 2}
-                  className="commit-graph-row commit-graph-row-collapsed"
+                  className={cn(
+                    ROW_CLASS,
+                    "cursor-pointer bg-transparent text-left text-muted-foreground hover:text-foreground",
+                  )}
                   key={`run-${commit.hash}`}
                   role="row"
                   style={{
@@ -1338,11 +1347,11 @@ function CommitGraphPanelContent({
                     transform: `translateY(${row.start - GRAPH_HEADER_HEIGHT}px)`,
                   }}
                 >
-                  <div className="commit-graph-graph-cell" />
+                  <div className={GRAPH_CELL_CLASS} />
                   <div role="gridcell">
                     <button
                       aria-expanded={!collapsed}
-                      className="commit-graph-collapsed-label"
+                      className="flex w-full cursor-pointer items-center gap-[6px] border-none border-current bg-none p-0 text-[0.75rem] text-inherit [&_svg]:size-[12px]"
                       onClick={() =>
                         toggleRun(
                           graphRow.revealed === undefined ?
@@ -1384,9 +1393,13 @@ function CommitGraphPanelContent({
                     aria-rowindex={row.index + 2}
                     aria-selected={selected}
                     className={cn(
-                      "commit-graph-row",
-                      currentCheckout && "commit-graph-row-current",
-                      selected && "commit-graph-row-selected",
+                      ROW_CLASS,
+                      "aria-selected:bg-[color-mix(in_srgb,var(--foreground)_16%,transparent)] aria-selected:hover:bg-[color-mix(in_srgb,var(--foreground)_22%,transparent)]",
+                      currentCheckout &&
+                        "not-aria-selected:[box-shadow:inset_2px_0_0_var(--commit-ref-color)]",
+                      currentCheckout ?
+                        "aria-selected:[box-shadow:inset_2px_0_0_var(--commit-ref-color),inset_0_0_0_1px_color-mix(in_srgb,var(--foreground)_32%,transparent)]"
+                      : "aria-selected:[box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--foreground)_32%,transparent)]",
                     )}
                     onKeyDown={(event) =>
                       selectCommitFromKeyboard(event, index)
@@ -1402,11 +1415,11 @@ function CommitGraphPanelContent({
                     }
                     tabIndex={0}
                   >
-                    <div className="commit-graph-graph-cell">
+                    <div className={GRAPH_CELL_CLASS}>
                       {edges?.top === row.index && (
                         <button
                           aria-label="Adjust the newer end of the selected range"
-                          className="commit-graph-selection-handle commit-graph-selection-handle-start"
+                          className={cn(SELECTION_HANDLE_CLASS, "-top-px")}
                           onPointerDown={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
@@ -1418,7 +1431,7 @@ function CommitGraphPanelContent({
                       {edges?.bottom === row.index && (
                         <button
                           aria-label="Adjust the older end of the selected range"
-                          className="commit-graph-selection-handle commit-graph-selection-handle-end"
+                          className={cn(SELECTION_HANDLE_CLASS, "-bottom-px")}
                           onPointerDown={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
@@ -1428,8 +1441,11 @@ function CommitGraphPanelContent({
                         />
                       )}
                     </div>
-                    <div className="commit-graph-summary" role="gridcell">
-                      <div className="commit-graph-refs">
+                    <div
+                      className="flex items-center gap-[8px]"
+                      role="gridcell"
+                    >
+                      <div className="flex max-w-[var(--commit-ref-budget,100%)] min-w-0 flex-none gap-[3px] overflow-hidden">
                         {chips
                           .slice(0, shown)
                           .map((chip) => rowChip(menus, chip, commit.hash))}
@@ -1440,10 +1456,9 @@ function CommitGraphPanelContent({
                                 <TooltipTrigger asChild>
                                   <button
                                     aria-label={`Show ${overflowChips.length} more ref${overflowChips.length === 1 ? "" : "s"}`}
-                                    className={cn(
-                                      "commit-ref commit-ref-more",
-                                      overflowSelected && "commit-ref-selected",
-                                    )}
+                                    className={chipClassName("more", {
+                                      selected: overflowSelected,
+                                    })}
                                     onPointerDown={(event) =>
                                       event.stopPropagation()
                                     }

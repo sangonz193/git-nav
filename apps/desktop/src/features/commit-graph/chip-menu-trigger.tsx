@@ -1,4 +1,3 @@
-import { cn } from "@workspace/shadcn/lib/utils"
 import { useId } from "react"
 
 import { chipBody, chipClassName } from "./chip-body"
@@ -26,7 +25,7 @@ export function ChipMenuTrigger({
       aria-label={label}
       textValue={label}
     >
-      <span className={cn(chipClassName(chip), "commit-ref-menu")}>
+      <span className={chipClassName(chip, { inMenu: true })}>
         {chipBody(chip, { inMenu: true })}
       </span>
       {description && (
