@@ -14,6 +14,7 @@ mod images;
 mod previews;
 mod operations;
 mod process;
+mod project_icons;
 mod projects;
 mod pull_requests;
 mod references;
@@ -87,6 +88,7 @@ commands![
     desktop::open_url,
     projects::project_snapshot,
     projects::project_by_id,
+    project_icons::project_icon,
     graph::stream_commit_graph,
     graph::repository_fingerprint,
     worktrees::branch_sync,
