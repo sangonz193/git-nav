@@ -42,6 +42,7 @@ import { AppMenuButton } from "../app-menu/app-menu"
 import { FolderPicker } from "../launcher/folder-picker"
 import { SharingIndicator } from "../sharing/sharing-controls"
 import type { Project } from "../repository/project"
+import { ProjectIcon } from "./project-icon"
 import type { ActiveProject } from "./workspace"
 
 type ProjectActions = {
@@ -141,6 +142,7 @@ function ProjectItem({
               title={project.path}
               type="button"
             >
+              <ProjectIcon project={project} />
               <span className="truncate font-medium">{project.name}</span>
             </button>
             <DropdownMenu>

@@ -134,6 +134,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
         IpcCommand::open_url => Exposure::DesktopOnly,
         IpcCommand::project_snapshot => Exposure::Api(post(project_snapshot)),
         IpcCommand::project_by_id => Exposure::Api(post(project_by_id)),
+        IpcCommand::project_icon => Exposure::Api(post(crate::project_icons::__http_project_icon)),
         IpcCommand::stream_commit_graph => Exposure::Api(get(stream_commit_graph)),
         IpcCommand::repository_fingerprint => Exposure::Api(post(crate::graph::__http_repository_fingerprint)),
         IpcCommand::branch_sync => Exposure::Api(post(crate::worktrees::__http_branch_sync)),
