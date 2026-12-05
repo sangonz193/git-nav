@@ -65,7 +65,7 @@ import {
 import type { ChipMenuContext } from "./row-chips"
 
 // Icons stay muted so the labels carry the menu; destructive items override it to keep their colour.
-const MUTED_ICONS = "[&_svg]:text-muted-foreground"
+const MUTED_ICONS = "[&_svg:not(:where(.commit-ref_*))]:text-muted-foreground"
 
 export const contextMenuComponents: RefMenuComponents = {
   Item: ({ className, ...props }) => (
