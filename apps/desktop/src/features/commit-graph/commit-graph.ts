@@ -817,7 +817,7 @@ export function sameRef(left: DisplayRef, right: DisplayRef) {
   )
 }
 
-export function overflowHasSelectedRef(
+export function chipsContainSelectedRef(
   chips: RowChip[],
   sha: string,
   selectedRef: { ref: DisplayRef; sha: string } | null,

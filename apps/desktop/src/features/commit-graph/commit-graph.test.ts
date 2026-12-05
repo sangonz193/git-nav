@@ -23,7 +23,7 @@ import {
   indexPullRequests,
   isCurrentCheckout,
   laneColor,
-  overflowHasSelectedRef,
+  chipsContainSelectedRef,
   parentEdgeColor,
   persistedGraphPanelParams,
   persistedSelectionHashes,
@@ -1531,30 +1531,30 @@ describe("startsLane", () => {
   })
 })
 
-describe("overflowHasSelectedRef", () => {
+describe("chipsContainSelectedRef", () => {
   const [shown, hidden] = displayRefs(["refs/heads/main", "refs/heads/feature"])
   const overflow = rowChips([hidden])
 
   test("matches a selected ref in the overflow by identity", () => {
     expect(
-      overflowHasSelectedRef(overflow, "a", { ref: { ...hidden }, sha: "a" }),
+      chipsContainSelectedRef(overflow, "a", { ref: { ...hidden }, sha: "a" }),
     ).toBe(true)
   })
 
   test("does not mark overflow when the selected ref is shown", () => {
     expect(
-      overflowHasSelectedRef(overflow, "a", { ref: shown, sha: "a" }),
+      chipsContainSelectedRef(overflow, "a", { ref: shown, sha: "a" }),
     ).toBe(false)
   })
 
   test("does not match a selected ref on another commit", () => {
     expect(
-      overflowHasSelectedRef(overflow, "a", { ref: hidden, sha: "b" }),
+      chipsContainSelectedRef(overflow, "a", { ref: hidden, sha: "b" }),
     ).toBe(false)
   })
 
   test("does not mark overflow without a selected ref", () => {
-    expect(overflowHasSelectedRef(overflow, "a", null)).toBe(false)
+    expect(chipsContainSelectedRef(overflow, "a", null)).toBe(false)
   })
 
   test("ignores stash and worktree chips", () => {
@@ -1573,20 +1573,20 @@ describe("overflowHasSelectedRef", () => {
       [worktree({ name: hidden.label })],
     )
     expect(
-      overflowHasSelectedRef(overflow, "a", { ref: hidden, sha: "a" }),
+      chipsContainSelectedRef(overflow, "a", { ref: hidden, sha: "a" }),
     ).toBe(false)
   })
 
   test("distinguishes ref kinds and remotes", () => {
     const [tag] = displayRefs(["tag: refs/tags/feature"])
-    expect(overflowHasSelectedRef(overflow, "a", { ref: tag, sha: "a" })).toBe(
+    expect(chipsContainSelectedRef(overflow, "a", { ref: tag, sha: "a" })).toBe(
       false,
     )
     const [remote] = displayRefs(["refs/remotes/origin/feature"], {
       remotes: ["origin"],
     })
     expect(
-      overflowHasSelectedRef(rowChips([remote]), "a", {
+      chipsContainSelectedRef(rowChips([remote]), "a", {
         ref: { ...remote, remote: "upstream" },
         sha: "a",
       }),

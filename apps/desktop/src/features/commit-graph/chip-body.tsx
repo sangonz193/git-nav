@@ -120,8 +120,7 @@ export function chipClassName(
       chip.kind === "worktree" &&
       !chip.worktree.branch &&
       "[border-left-style:dashed]",
-    selected ?
-      "border-[color-mix(in_srgb,var(--commit-ref-color)_65%,transparent)] [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--commit-ref-color)_50%,transparent)]"
+    selected ? "border-[color-mix(in_srgb,var(--foreground)_45%,transparent)]"
     : current ?
       "border-[color-mix(in_srgb,var(--commit-ref-color)_30%,transparent)]"
     : more ? "border-[color-mix(in_srgb,var(--foreground)_18%,transparent)]"
@@ -131,7 +130,7 @@ export function chipClassName(
     : kind === "remote" ?
       "border-l-[color-mix(in_srgb,var(--commit-ref-color)_55%,transparent)]"
     : "border-l-(--commit-ref-color)",
-    selected ? "bg-[color-mix(in_srgb,var(--commit-ref-color)_20%,transparent)]"
+    selected ? "bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)]"
     : current ?
       "bg-[color-mix(in_srgb,var(--commit-ref-color)_12%,transparent)]"
     : more || kind === "remote" || kind === "tag" ? "bg-transparent"
@@ -142,7 +141,7 @@ export function chipClassName(
     !inMenu &&
       (selected ?
         // Not media-gated: a touch tap can leave :hover stuck on the overflow trigger whose menu it opened.
-        "[&:hover]:[&&]:bg-[color-mix(in_srgb,var(--commit-ref-color)_20%,transparent)]"
+        "[&:hover]:[&&]:bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)]"
       : current ?
         "hover:[&&]:bg-[color-mix(in_srgb,var(--commit-ref-color)_20%,transparent)]"
       : "hover:[&&]:bg-[color-mix(in_srgb,var(--foreground)_12%,transparent)]"),

@@ -69,7 +69,7 @@ import {
   graphChunks,
   isCurrentCheckout,
   laneColor,
-  overflowHasSelectedRef,
+  chipsContainSelectedRef,
   persistedGraphPanelParams,
   REF_BUDGET_SHARE,
   refName,
@@ -133,10 +133,10 @@ const AUTOSCROLL_STEP = 18
 const COARSE_POINTER_ROW_HEIGHT = 36
 const UNDO_TOAST_DURATION = 10_000
 const ROW_CLASS =
-  "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:z-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
+  "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
 const GRAPH_CELL_CLASS = "relative h-full"
 const SELECTION_HANDLE_CLASS =
-  "absolute inset-x-[6px] z-2 h-[3px] touch-none cursor-ns-resize rounded-[2px] border-none border-current bg-foreground p-0 after:absolute after:inset-x-0 after:-inset-y-[9px] pointer-coarse:h-[4px] pointer-coarse:after:-inset-y-[14px]"
+  "absolute inset-x-2.5 z-2 h-0.5 touch-none cursor-ns-resize rounded-[2px] border-none border-current bg-foreground/45 p-0 after:absolute after:inset-x-0 after:-inset-y-[9px] pointer-coarse:h-[3px] pointer-coarse:after:-inset-y-[14.5px]"
 
 function getPixelRatio() {
   return window.devicePixelRatio
@@ -1384,7 +1384,7 @@ function CommitGraphPanelContent({
             const chips = commitChips(commit, chipContext)
             const shown = visibleChipCount(chips, refBudget)
             const overflowChips = chips.slice(shown)
-            const overflowSelected = overflowHasSelectedRef(
+            const overflowSelected = chipsContainSelectedRef(
               overflowChips,
               commit.hash,
               selectedRef,
@@ -1398,12 +1398,15 @@ function CommitGraphPanelContent({
                     aria-selected={selected}
                     className={cn(
                       ROW_CLASS,
-                      "aria-selected:bg-[color-mix(in_srgb,var(--foreground)_16%,transparent)] aria-selected:hover:bg-[color-mix(in_srgb,var(--foreground)_22%,transparent)]",
+                      (selected ||
+                        chipsContainSelectedRef(
+                          chips,
+                          commit.hash,
+                          selectedRef,
+                        )) &&
+                        "bg-accent hover:bg-[color-mix(in_oklch,var(--accent)_85%,var(--foreground))]",
                       currentCheckout &&
-                        "not-aria-selected:[box-shadow:inset_2px_0_0_var(--commit-ref-color)]",
-                      currentCheckout ?
-                        "aria-selected:[box-shadow:inset_2px_0_0_var(--commit-ref-color),inset_0_0_0_1px_color-mix(in_srgb,var(--foreground)_32%,transparent)]"
-                      : "aria-selected:[box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--foreground)_32%,transparent)]",
+                        "[box-shadow:inset_2px_0_0_var(--commit-ref-color)]",
                     )}
                     onKeyDown={(event) =>
                       selectCommitFromKeyboard(event, index)
