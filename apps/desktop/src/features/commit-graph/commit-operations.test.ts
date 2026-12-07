@@ -53,6 +53,7 @@ const history = [
 const repository: RepositoryState = {
   currentBranch: "main",
   defaultBranch: "origin/main",
+  defaultBranchOverride: null,
   headSha: "a",
   isDetached: false,
   isDirty: false,

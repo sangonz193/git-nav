@@ -39,7 +39,7 @@ export function useBranchCleanup({
 }) {
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
   const cleanMutation = useMutation({
-    mutationFn: async (): Promise<CleanResult> => {
+    mutationFn: async (branches: string[]): Promise<CleanResult> => {
       if (!Object.values(cleanOptions).some(Boolean)) {
         return { report: "Select at least one cleanup option." }
       }
@@ -47,6 +47,7 @@ export function useBranchCleanup({
         result: await invoke<BranchCleanup>("delete_squashed_branches", {
           repoPath,
           options: cleanOptions,
+          branches,
         }),
       }
     },
@@ -99,7 +100,8 @@ export function useBranchCleanup({
   const cleanPreview = previewQuery.data ?? null
   return {
     candidateCount: cleanPreview?.length ?? 0,
-    clean: () => cleanMutation.mutate(),
+    clean: () =>
+      cleanMutation.mutate(cleanPreview?.map(({ branch }) => branch) ?? []),
     isConfirmationOpen,
     isPending: cleanMutation.isPending,
     // A read still owed to a change keeps the badge loading, so it does not flash idle between reads.

@@ -714,7 +714,6 @@ function CommitGraphPanelContent({
   const fastForward = useBranchFastForward({
     cleanOptions,
     graphVersion,
-    projectId: sync.status?.projectId,
     pullRequestVersion,
     onCompleted: onOperationCompleted,
     repoPath: params.path,
@@ -1195,15 +1194,16 @@ function CommitGraphPanelContent({
         menus={menus}
         onActivateSearchHit={activateSearchHit}
         onCollapseUnmarked={collapseUnmarkedCommits}
+        onDefaultBranchSaved={async () => {
+          await refreshWorktreeStatus("current", undefined, true)
+          refreshGraph()
+        }}
         onSelectWorktree={(path) => {
           if (path === params.path) return
           api.updateParameters({ ...params, path, selectedCommitHashes: [] })
         }}
         pullRequestCount={pullRequests.size}
-        refreshGraph={() => {
-          refreshGraph()
-          fastForward.refreshTarget()
-        }}
+        refreshGraph={refreshGraph}
         search={search}
         setAutoFetch={sync.setAutoFetch}
         showGraphWindow={showGraphWindow}
@@ -1586,11 +1586,7 @@ function CommitGraphPanelContent({
         cleanup={cleanup}
         updateConfig={updateConfig}
       />
-      <BranchFastForwardDialog
-        defaultBranch={repository?.defaultBranch ?? null}
-        fastForward={fastForward}
-        repoPath={params.path}
-      />
+      <BranchFastForwardDialog fastForward={fastForward} />
       {request && (
         <OperationDialog
           onClose={() => setRequest(null)}

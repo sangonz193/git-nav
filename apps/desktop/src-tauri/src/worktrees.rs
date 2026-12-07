@@ -4,7 +4,7 @@ use crate::process::parallel_map;
 use crate::projects::parse_worktree_records;
 use crate::git::{
     current_branch, git_output, git_output_allow_empty, git_output_bytes_allow_empty, git_ref_lines,
-    primary_revision, resolve_commit, worktree_path,
+    default_branch_override, primary_revision_with_override, resolve_commit, worktree_path,
 };
 
 #[derive(Clone, Copy, Serialize)]
@@ -281,6 +281,7 @@ pub(crate) struct RepositoryState {
     is_dirty: bool,
     pending_operation: Option<PendingOperation>,
     default_branch: Option<String>,
+    default_branch_override: Option<String>,
     remote: Option<String>,
     remotes: Vec<String>,
 }
@@ -296,12 +297,14 @@ pub(crate) fn repository_state(repo_path: String) -> Result<RepositoryState, Str
         .find(|name| *name == "origin")
         .or_else(|| remotes.lines().next())
         .map(str::to_string);
+    let default_branch_override = default_branch_override(&repo_path);
     Ok(RepositoryState {
         head_sha: resolve_commit(&worktree, "HEAD").ok(),
         is_detached: current_branch.is_none(),
         is_dirty: worktree_is_dirty(&worktree)?,
         pending_operation: pending_operation(&worktree),
-        default_branch: primary_revision(&repo_path).ok(),
+        default_branch: primary_revision_with_override(&repo_path, default_branch_override.as_deref()).ok(),
+        default_branch_override,
         current_branch,
         remote,
         remotes: remotes.lines().map(str::to_string).collect(),

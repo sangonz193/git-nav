@@ -358,6 +358,7 @@ export function useGraphData({
             return
           }
           if (fingerprint.current !== null && fingerprint.current !== value) {
+            void worktreeStatusCache.refresh("repository")
             refreshGraph()
           }
           fingerprint.current = value
@@ -388,7 +389,7 @@ export function useGraphData({
       }
       window.removeEventListener("focus", pollOnFocus)
     }
-  }, [repoPath, refreshGraph])
+  }, [repoPath, refreshGraph, worktreeStatusCache])
 
   useEffect(() => {
     let disposed = false

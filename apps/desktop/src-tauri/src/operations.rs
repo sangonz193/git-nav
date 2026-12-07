@@ -2,9 +2,9 @@ use serde::Deserialize;
 use std::fs;
 use crate::git::{
     CompletedOperation, FailedOperation, OperationResult, RefUpdate, completed_operation, conflicted_files,
-    failed_operation, git_error_message, git_output, git_output_allow_empty, git_result,
+    default_branch_override, failed_operation, git_error_message, git_output, git_output_allow_empty, git_result,
     git_result_with_stdin, is_ancestor, ref_label, ref_shas, resolve_commit, undone_operation,
-    worktree_path,
+    set_repository_default_branch, worktree_path,
 };
 use crate::worktrees::{
     idle_worktree, pending_operation, pending_operation_label, worktree_for_branch,
@@ -136,7 +136,21 @@ fn restore_refs(repo_path: &str, updates: &[RefUpdate]) -> Result<(), String> {
     for worktree in worktrees {
         git_output_allow_empty(&worktree, &["reset", "--hard"])?;
     }
+    if let Some(reference) = renamed_back_default_branch(repo_path, updates) {
+        set_repository_default_branch(repo_path.to_string(), Some(reference))
+            .map_err(|error| format!("Restored the branches, but could not update the default branch: {error}"))?;
+    }
     Ok(())
+}
+
+fn renamed_back_default_branch(repo_path: &str, updates: &[RefUpdate]) -> Option<String> {
+    let current = default_branch_override(repo_path)?;
+    let removed = updates.iter().find(|update| update.before.is_empty() && update.reference == current)?;
+    let recreated = updates.iter().filter(|update| update.after.is_empty()).collect::<Vec<_>>();
+    let [recreated] = recreated.as_slice() else {
+        return None;
+    };
+    (recreated.before == removed.after).then(|| recreated.reference.clone())
 }
 
 #[git_nav_macros::http_command]
@@ -524,13 +538,20 @@ pub(crate) async fn create_branch(repo_path: String, name: String, start_point: 
 pub(crate) async fn rename_branch(repo_path: String, branch: String, name: String) -> Result<OperationResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ensure_ref_name(&repo_path, "refs/heads/", &name)?;
-        run_worktree_operation(
+        let result = run_worktree_operation(
             &repo_path,
             &repo_path,
             format!("Renamed {branch} to {name}."),
             &["branch", "--move", &branch, &name],
             None,
-        )
+        )?;
+        if matches!(result, OperationResult::Completed(_))
+            && default_branch_override(&repo_path).as_deref() == Some(&format!("refs/heads/{branch}"))
+        {
+            set_repository_default_branch(repo_path, Some(format!("refs/heads/{name}")))
+                .map_err(|error| format!("Renamed {branch} to {name}, but could not update the default branch: {error}"))?;
+        }
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -636,6 +657,51 @@ mod tests {
     use crate::git::{current_branch, git_output_bytes};
     use crate::worktrees::existing_git_paths;
     use crate::test_support::{remove_scratch_repository, scratch_repository};
+
+    #[tokio::test]
+    async fn moves_the_default_branch_setting_only_after_a_successful_rename() {
+        let (path, run) = scratch_repository("rename-default-branch");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        let branch = "staging\u{2003}";
+        run(&["branch", branch]);
+        let reference = format!("refs/heads/{branch}");
+        set_repository_default_branch(path.clone(), Some(reference.clone())).unwrap();
+        let rename = |name: &str| rename_branch(path.clone(), branch.to_string(), name.to_string());
+        assert!(matches!(rename("main").await.unwrap(), OperationResult::Failed(_)));
+        assert_eq!(default_branch_override(&path), Some(reference));
+        assert!(matches!(rename("release").await.unwrap(), OperationResult::Completed(_)));
+        assert_eq!(crate::git::primary_revision(&path).unwrap(), "refs/heads/release");
+        remove_scratch_repository(&path);
+    }
+
+    #[tokio::test]
+    async fn undoing_a_rename_moves_the_default_branch_back_unless_it_was_changed_since() {
+        let (path, run) = scratch_repository("undo-rename-default-branch");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "staging"]);
+        set_repository_default_branch(path.clone(), Some("refs/heads/staging".to_string())).unwrap();
+        let rename = || async {
+            let OperationResult::Completed(completed) =
+                rename_branch(path.clone(), "staging".to_string(), "release".to_string()).await.unwrap()
+            else {
+                panic!("renaming an unchecked-out branch should complete");
+            };
+            completed.updates
+        };
+
+        let updates = rename().await;
+        restore_refs(&path, &updates).unwrap();
+        let followed_back = default_branch_override(&path);
+
+        let updates = rename().await;
+        set_repository_default_branch(path.clone(), Some("refs/heads/main".to_string())).unwrap();
+        restore_refs(&path, &updates).unwrap();
+        let newer_choice = default_branch_override(&path);
+        remove_scratch_repository(&path);
+
+        assert_eq!(followed_back.as_deref(), Some("refs/heads/staging"));
+        assert_eq!(newer_choice.as_deref(), Some("refs/heads/main"));
+    }
 
     #[test]
     fn deletes_an_orphaned_remote_tracking_ref_with_a_matching_local_branch() {

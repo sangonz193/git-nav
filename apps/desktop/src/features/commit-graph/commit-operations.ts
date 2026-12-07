@@ -44,6 +44,7 @@ export type OperationResult =
 export type RepositoryState = {
   currentBranch: string | null
   defaultBranch: string | null
+  defaultBranchOverride: string | null
   headSha: string | null
   isDetached: boolean
   isDirty: boolean

@@ -116,6 +116,7 @@ commands![
     conflicts::predict_cherry_pick_conflicts,
     worktrees::branch_operation_state,
     worktrees::repository_state,
+    git::set_repository_default_branch,
     compare::merge_base,
     operations::rebase_onto,
     operations::checkout_ref,

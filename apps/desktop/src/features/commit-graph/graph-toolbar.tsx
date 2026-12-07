@@ -77,6 +77,7 @@ import {
   operationItems,
 } from "./menu-sections"
 import type { ChipMenuContext } from "./row-chips"
+import { RepositoryDefaultBranch } from "./repository-default-branch"
 import type { useBranchCleanup } from "./use-branch-cleanup"
 import type { useBranchFastForward } from "./use-branch-fast-forward"
 import type { SyncStatus } from "./repository-sync"
@@ -172,6 +173,7 @@ export function GraphToolbar({
   menus,
   onActivateSearchHit,
   onCollapseUnmarked,
+  onDefaultBranchSaved,
   onSelectWorktree,
   pullRequestCount,
   refreshGraph,
@@ -199,6 +201,7 @@ export function GraphToolbar({
   menus: ChipMenuContext
   onActivateSearchHit: (hit: SearchHit) => void
   onCollapseUnmarked: (collapse: boolean) => void
+  onDefaultBranchSaved: () => Promise<void>
   onSelectWorktree: (path: string) => void
   pullRequestCount: number
   refreshGraph: () => void
@@ -304,6 +307,14 @@ export function GraphToolbar({
             <TooltipContent>Choose what the graph shows</TooltipContent>
           </Tooltip>
           <PopoverContent align="end" className="w-72 p-0">
+            {menus.repository && (
+              <RepositoryDefaultBranch
+                defaultBranch={menus.repository.defaultBranch}
+                onSaved={onDefaultBranchSaved}
+                override={menus.repository.defaultBranchOverride}
+                repoPath={menus.repoPath}
+              />
+            )}
             <ViewPanel
               config={config}
               filters={filters}
@@ -428,11 +439,11 @@ export function GraphToolbar({
               `${fastForward.candidateCount} branch${fastForward.candidateCount === 1 ? "" : "es"} can be fast-forwarded`
             : fastForward.isPreviewPending ?
               "Checking for branches to fast-forward…"
-            : "Fast-forward branches"
+            : "Fast-forward branches to the default branch"
           }
         >
           <Button
-            aria-label="Fast-forward branches"
+            aria-label="Fast-forward branches to the default branch"
             disabled={isFetching || fastForward.isPending}
             className="relative"
             onClick={() => fastForward.setIsConfirmationOpen(true)}

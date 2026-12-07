@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
-import { loadSettings, saveSetting } from "@/lib/settings"
 import { toast } from "sonner"
-import { useEffect, useEffectEvent, useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 
 import type { CompletedOperation } from "./commit-operations"
 import type { CleanOptions } from "./commit-graph-view"
@@ -13,6 +12,7 @@ export type FastForwardCandidate = {
   worktree: string | null
   blocker: string | null
 }
+type FastForwardPreview = { target: string; candidates: FastForwardCandidate[] }
 type BranchFastForward = {
   target: string
   moved: string[]
@@ -20,19 +20,9 @@ type BranchFastForward = {
   updates: CompletedOperation["updates"]
 }
 
-class PreviewError extends Error {
-  readonly repositoryState: string
-
-  constructor(repositoryState: string, cause: unknown) {
-    super(String(cause), { cause })
-    this.repositoryState = repositoryState
-  }
-}
-
 export function useBranchFastForward({
   cleanOptions,
   graphVersion,
-  projectId,
   pullRequestVersion,
   onCompleted,
   repoPath,
@@ -40,56 +30,15 @@ export function useBranchFastForward({
 }: {
   cleanOptions: CleanOptions
   graphVersion: number
-  projectId: string | undefined
   pullRequestVersion: number
   onCompleted: (result: CompletedOperation) => void
   repoPath: string
   worktreeState: string | null
 }) {
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
-  const panelId = useId()
-  const queryClient = useQueryClient()
-  const key = `graph.fastForwardTarget:${projectId}`
-  const queryKey = ["setting", key]
-  const settings = useQuery({
-    enabled: Boolean(projectId),
-    queryKey,
-    queryFn: async () => {
-      const value = (await loadSettings())[key]
-      return typeof value === "string" ? value : null
-    },
-    retry: false,
-  })
-  const saveTarget = useMutation({
-    scope: { id: key },
-    mutationFn: (target: string | null) => saveSetting(key, target),
-    onSuccess: async (_, target) => {
-      await queryClient.cancelQueries({ queryKey })
-      queryClient.setQueryData(queryKey, target)
-    },
-    onError: (error) =>
-      showErrorToast("Could not save the fast-forward target.", error),
-  })
-  const target = settings.data ?? null
-  const settingsError = settings.fetchStatus === "idle" ? settings.error : null
-  const ready =
-    settings.isSuccess &&
-    !saveTarget.isPending &&
-    (!isConfirmationOpen || settings.fetchStatus === "idle")
-  const refreshTarget = (cancelRefetch = true) => {
-    if (projectId && !saveTarget.isPending) {
-      void settings.refetch({ cancelRefetch })
-    }
-  }
-  // Query focus refetching only listens for visibilitychange, which does not fire when switching between visible windows.
-  const refreshTargetOnFocus = useEffectEvent(() => refreshTarget(false))
-  useEffect(() => {
-    const onFocus = () => refreshTargetOnFocus()
-    window.addEventListener("focus", onFocus)
-    return () => window.removeEventListener("focus", onFocus)
-  }, [])
+  const panel = useId()
   const fastForwardMutation = useMutation({
-    mutationFn: (confirmed: { target: string | null; branches: string[] }) =>
+    mutationFn: (confirmed: { target: string; branches: string[] }) =>
       invoke<BranchFastForward>("fast_forward_merged_branches", {
         repoPath,
         options: cleanOptions,
@@ -118,70 +67,51 @@ export function useBranchFastForward({
         updates: result.updates,
       })
     },
-    onError: (message) =>
-      showErrorToast("Could not fast-forward branches.", message),
+    onError: (message) => {
+      void refetch()
+      showErrorToast("Could not fast-forward branches.", message)
+    },
   })
   // Repository changes stay out of the key so a busy repository cannot keep restarting the read.
   const repositoryState = `${graphVersion}\0${pullRequestVersion}\0${worktreeState}`
+  const [readState, setReadState] = useState<string | null>(null)
   const previewQuery = useQuery({
-    enabled: ready,
-    queryKey: [
-      "fastForwardCandidates",
-      panelId,
-      repoPath,
-      cleanOptions,
-      target,
-    ],
-    queryFn: async () => {
-      try {
-        const candidates = await invoke<FastForwardCandidate[]>(
-          "preview_fast_forward_candidates",
-          { repoPath, options: cleanOptions, target },
-        )
-        return { repositoryState, candidates }
-      } catch (error) {
-        throw new PreviewError(repositoryState, error)
-      }
+    queryKey: ["fastForwardCandidates", repoPath, panel, cleanOptions],
+    queryFn: () => {
+      setReadState(repositoryState)
+      return invoke<FastForwardPreview>("preview_fast_forward_candidates", {
+        repoPath,
+        options: cleanOptions,
+      })
     },
     refetchOnWindowFocus: false,
     retry: false,
   })
-  const { data, error, fetchStatus, refetch } = previewQuery
-  const attemptedState =
-    error instanceof PreviewError ?
-      error.repositoryState
-    : data?.repositoryState
-  const stale =
-    attemptedState !== undefined && attemptedState !== repositoryState
+  const { fetchStatus, refetch } = previewQuery
   useEffect(() => {
-    if (ready && stale && fetchStatus === "idle") {
-      void refetch({ cancelRefetch: false })
+    if (fetchStatus === "idle" && readState !== repositoryState) {
+      void refetch()
     }
-  }, [attemptedState, fetchStatus, ready, refetch, stale])
-  const preview = ready ? (data?.candidates ?? null) : null
+  }, [fetchStatus, readState, refetch, repositoryState])
+  const preview = previewQuery.data?.candidates ?? null
   const movable = preview?.filter((candidate) => !candidate.blocker) ?? []
+  const target = previewQuery.data?.target
   return {
     candidateCount: movable.length,
-    fastForward: () =>
-      fastForwardMutation.mutate({
-        target,
-        branches: movable.map((candidate) => candidate.branch),
-      }),
+    fastForward: () => {
+      if (target)
+        fastForwardMutation.mutate({
+          target,
+          branches: movable.map(({ branch }) => branch),
+        })
+    },
     isConfirmationOpen,
     isPending: fastForwardMutation.isPending,
-    isPreviewPending: ready ? fetchStatus !== "idle" || stale : !settingsError,
+    // A read still owed to a change keeps the badge loading, so it does not flash idle between reads.
+    isPreviewPending: fetchStatus !== "idle" || readState !== repositoryState,
     preview,
-    previewError:
-      settingsError ? "Could not load the repository’s fast-forward setting."
-      : ready && error ? error.message
-      : null,
-    refreshTarget,
-    setIsConfirmationOpen: (open: boolean) => {
-      if (open) refreshTarget()
-      setIsConfirmationOpen(open)
-    },
-    setTarget: saveTarget.mutate,
-    settingsReady: ready,
+    previewError: previewQuery.error && String(previewQuery.error),
+    setIsConfirmationOpen,
     target,
   }
 }
