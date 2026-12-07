@@ -165,7 +165,7 @@ describe("loadViewConfig", () => {
     expect(config.chipKinds.tag).toBe(false)
     expect(saved).toContainEqual([keys.chipKinds.tag, false])
     expect(saved).toContainEqual([keys.chipKinds.branch, true])
-    expect(saved).toHaveLength(7)
+    expect(saved).toHaveLength(8)
     expect(removed).toBe(true)
   })
 
@@ -229,7 +229,7 @@ describe("loadViewConfig", () => {
       tag: true,
     })
     expect(saved.some(([key]) => key === keys.chipKinds.tag)).toBe(false)
-    expect(saved).toHaveLength(6)
+    expect(saved).toHaveLength(7)
   })
 
   test("replaces an invalid stored setting during migration", async () => {
@@ -245,7 +245,7 @@ describe("loadViewConfig", () => {
     )
     expect(config.chipKinds.tag).toBe(false)
     expect(saved).toContainEqual([keys.chipKinds.tag, false])
-    expect(saved).toHaveLength(7)
+    expect(saved).toHaveLength(8)
   })
 
   test("uses the legacy value when the settings store is unreachable", async () => {
@@ -290,7 +290,7 @@ describe("loadViewConfig", () => {
         failures.push(error)
       },
     )
-    expect(failures).toHaveLength(7)
+    expect(failures).toHaveLength(8)
     expect(removed).toBe(false)
   })
 })

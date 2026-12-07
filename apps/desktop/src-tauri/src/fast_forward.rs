@@ -60,6 +60,8 @@ fn cleanup_exclusions(
     options: &CleanupOptions,
     database_path: Option<PathBuf>,
 ) -> Result<HashSet<String>, String> {
+    // Fast-forward only moves local branches, so remote-tracking cleanup candidates are irrelevant here.
+    let options = &CleanupOptions { include_remote_branches: false, ..options.clone() };
     let candidates = match cleanup_candidates(repo_path, options, database_path) {
         Ok(candidates) => candidates,
         Err(error)
@@ -241,6 +243,7 @@ mod tests {
             delete_merged_pull_request_branches: false,
             delete_merged_branches,
             delete_squash_merged_branches: true,
+            include_remote_branches: false,
         }
     }
 
@@ -678,6 +681,7 @@ mod tests {
             delete_merged_pull_request_branches: true,
             delete_merged_branches: false,
             delete_squash_merged_branches: true,
+            include_remote_branches: false,
         };
         let (_, _, candidates) =
             fast_forward_candidates(&fixture.path, &options, Some(database_path.clone())).unwrap();

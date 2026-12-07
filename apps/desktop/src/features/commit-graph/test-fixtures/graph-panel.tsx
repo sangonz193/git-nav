@@ -88,6 +88,7 @@ const cleanOptions = {
   deleteMergedPullRequestBranches: false,
   deleteMergedBranches: true,
   deleteSquashMergedBranches: false,
+  includeRemoteBranches: false,
 }
 const noop = () => undefined
 const status = Promise.withResolvers<unknown[]>()
@@ -236,6 +237,7 @@ const mockCommands = {
               {
                 branch: "order-filters",
                 missingWorktrees: [],
+                reference: "refs/heads/order-filters",
                 reasons: ["mergedIntoDefaultBranch"],
               },
             ]
