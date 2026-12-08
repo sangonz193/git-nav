@@ -197,7 +197,7 @@ pub(crate) fn zoom(app: AppHandle, direction: ZoomDirection) -> Result<(), Strin
 /// moment it appears rather than the platform default.
 fn theme_background(theme: Theme) -> Color {
     match theme {
-        Theme::Dark => Color(10, 10, 10, 255),
+        Theme::Dark => Color(19, 19, 19, 255),
         _ => Color(255, 255, 255, 255),
     }
 }

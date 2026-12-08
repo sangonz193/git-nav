@@ -161,6 +161,7 @@
 }
 
 :root {
+  --diff-file-bg: var(--sidebar);
   --dv-tabs-and-actions-container-height: 36px;
   color-scheme: light;
   font-size: 16px;
@@ -190,6 +191,7 @@ body {
 }
 
 .dark {
+  --diff-file-bg: var(--card);
   color-scheme: dark;
 }
 
@@ -876,11 +878,11 @@ body {
 .diff-file-view {
   --diffs-font-family: var(--font-mono);
   --diffs-font-size: 12px;
-  --diffs-light-bg: var(--sidebar);
-  --diffs-dark-bg: var(--sidebar);
+  --diffs-light-bg: var(--diff-file-bg);
+  --diffs-dark-bg: var(--diff-file-bg);
   --diffs-bg-separator-override: color-mix(
     in oklab,
-    var(--sidebar),
+    var(--diff-file-bg),
     var(--muted)
   );
   --diffs-light-addition-color: var(--color-emerald-700);
@@ -891,7 +893,7 @@ body {
 
 /* overflow: hidden would turn the card into the scroller its header sticks to; clip does not. */
 .diff-file-card {
-  background: var(--sidebar);
+  background: var(--diff-file-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: clip;
