@@ -61,13 +61,13 @@ git show <squash-commit>`}</code>
       <p>
         Git Nav is a free Git client for macOS, Windows and Linux. Its{" "}
         <strong>Clean merged branches</strong> action opens a preview grouped by
-        the evidence for deleting each local branch:
+        the evidence for deleting each branch.
       </p>
       <ul>
         <li>
           <strong>Merged pull request:</strong> the recorded pull request head
-          matches the local branch tip. This uses GitHub pull request data
-          through the <code>gh</code> CLI.
+          matches the branch tip. This uses GitHub pull request data through the{" "}
+          <code>gh</code> CLI.
         </li>
         <li>
           <strong>Merged into the default branch:</strong> the branch has no
@@ -93,11 +93,11 @@ git show <squash-commit>`}</code>
         </li>
         <li>
           Enable the cleanup reasons you want to use. Read the branch names in
-          the preview before proceeding.
+          the preview and untick any branches you want to keep.
         </li>
         <li>
-          Choose <strong>Clean branches</strong> to delete the candidates shown
-          for those options.
+          Choose <strong>Clean branches</strong> to delete the selected
+          branches.
         </li>
       </ol>
       <h2 id="what-a-content-match-means">What a content match establishes</h2>
@@ -112,9 +112,9 @@ git show <squash-commit>`}</code>
       <p>
         Cleanup protects main, master and the default branch. The ancestry and
         content-matching rules also leave out branches checked out in a
-        worktree; Git refuses to delete a checked-out branch. Cleanup deletes
-        local branch references. A remote branch has its own lifecycle on the
-        remote server.
+        worktree; Git refuses to delete a checked-out branch. Enable the remote
+        branches option to include remote branches in the preview. Selected
+        remote branches are deleted on their remote.
       </p>
       <p>
         For the comparison itself, see{" "}
