@@ -17,6 +17,7 @@ const modes = [
   "moving-selection",
   "worktree",
   "repository-default",
+  "branch-cleanup-selection",
   "fast-forward-preview",
   "undo",
   "undo-late",

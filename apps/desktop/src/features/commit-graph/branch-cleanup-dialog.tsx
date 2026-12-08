@@ -127,16 +127,34 @@ export function BranchCleanupDialog({
                   <ul className="font-mono text-xs text-muted-foreground">
                     {candidates.map((candidate) => (
                       <li key={candidate.reference}>
-                        {candidate.branch}
-                        {candidate.missingWorktrees.length > 0 && (
-                          <span
-                            className="font-sans"
-                            title={candidate.missingWorktrees.join("\n")}
-                          >
-                            {" "}
-                            · worktree folder missing
+                        <label className="flex items-start gap-2">
+                          <Checkbox
+                            checked={
+                              !cleanup.excludedReferences.has(
+                                candidate.reference,
+                              )
+                            }
+                            className="mt-0.5 after:inset-0"
+                            onCheckedChange={(checked) =>
+                              cleanup.setCandidateChecked(
+                                candidate.reference,
+                                checked === true,
+                              )
+                            }
+                          />
+                          <span>
+                            {candidate.branch}
+                            {candidate.missingWorktrees.length > 0 && (
+                              <span
+                                className="font-sans"
+                                title={candidate.missingWorktrees.join("\n")}
+                              >
+                                {" "}
+                                · worktree folder missing
+                              </span>
+                            )}
                           </span>
-                        )}
+                        </label>
                       </li>
                     ))}
                   </ul>
@@ -152,8 +170,7 @@ export function BranchCleanupDialog({
           <Button
             disabled={
               cleanup.isPending ||
-              !preview ||
-              preview.length === 0 ||
+              cleanup.selectedCount === 0 ||
               Boolean(previewError)
             }
             onClick={() => cleanup.clean()}
