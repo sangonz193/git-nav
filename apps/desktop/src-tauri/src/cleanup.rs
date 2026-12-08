@@ -1595,7 +1595,8 @@ mod tests {
         run(&["push", "--quiet", "--set-upstream", "origin", "main", "merged", "in-use", "kept", "open", "merged:refs/heads/moved"]);
         run(&["fetch", "--quiet", "origin"]);
         run(&["push", "--quiet", &remote, "open:refs/heads/moved"]);
-        assert_eq!(resolve_commit(&path, "refs/remotes/origin/moved"), resolve_commit(&path, "merged"));
+        // Newer git also updates the tracking ref on a push to the remote's URL, so the stale fetch is set explicitly.
+        run(&["update-ref", "refs/remotes/origin/moved", "merged"]);
         let moved_tip = resolve_commit(&path, "open").unwrap();
         run(&["remote", "set-head", "origin", "main"]);
         run(&["update-ref", "refs/remotes/origin/stale", "merged"]);
