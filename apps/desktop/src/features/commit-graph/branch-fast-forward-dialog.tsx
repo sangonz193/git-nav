@@ -9,6 +9,7 @@ import {
 } from "@workspace/shadcn/components/alert-dialog"
 import { Button } from "@workspace/shadcn/components/button"
 
+import { refLabel } from "../diff/diff-title"
 import type { useBranchFastForward } from "./use-branch-fast-forward"
 
 export function BranchFastForwardDialog({
@@ -16,7 +17,7 @@ export function BranchFastForwardDialog({
 }: {
   fastForward: ReturnType<typeof useBranchFastForward>
 }) {
-  const { preview, previewError } = fastForward
+  const { preview, previewError, target } = fastForward
   const ready = preview?.filter((candidate) => !candidate.blocker) ?? []
   const skipped = preview?.filter((candidate) => candidate.blocker) ?? []
   return (
@@ -26,7 +27,11 @@ export function BranchFastForwardDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Fast-forward branches?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {target ?
+              `Fast-forward branches to ${refLabel(target)}?`
+            : "Fast-forward branches?"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             Local branches with no commits ahead of the default branch move to
             its tip. Branches the cleanup options would delete are left alone,
@@ -43,8 +48,7 @@ export function BranchFastForwardDialog({
           {previewError && <p className="text-destructive">{previewError}</p>}
           {preview?.length === 0 && (
             <p className="text-muted-foreground">
-              Every local branch is either up to date, ahead, or a cleanup
-              candidate.
+              No local branches are eligible to fast-forward.
             </p>
           )}
           {preview && preview.length > 0 && (

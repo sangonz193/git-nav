@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use crate::process::external_command;
 use crate::git::{
-    ChildGuard, git_display_text, git_output_allow_empty, git_output_bytes, is_ancestor, primary_local_branch, primary_revision, resolve_commit,
+    ChildGuard, default_branch_override, git_display_text, git_output_allow_empty, git_output_bytes, is_ancestor, primary_local_branch, primary_revision, resolve_commit,
 };
 
 const COMMIT_BATCH_SIZE: usize = 500;
@@ -270,7 +270,10 @@ pub(crate) fn repository_fingerprint(repo_path: String) -> String {
         .unwrap_or_default();
     let head = git_output_bytes(&repo_path, &["symbolic-ref", "--quiet", "HEAD"])
         .unwrap_or_default();
-    fingerprint(&[&refs, &head])
+    let upstreams = git_output_bytes(&repo_path, &["for-each-ref", "--format=%(refname)%00%(upstream)", "refs/heads"])
+        .unwrap_or_default();
+    let default_branch = default_branch_override(&repo_path).unwrap_or_default();
+    fingerprint(&[&refs, &head, &upstreams, default_branch.as_bytes()])
 }
 
 #[derive(Serialize)]
@@ -458,7 +461,7 @@ fn reserved_lane_tip(repo_path: &str) -> Option<String> {
     if !primary.starts_with("refs/remotes/") {
         return Some(primary_sha);
     }
-    let local = primary_local_branch(&primary);
+    let local = primary_local_branch(repo_path, &primary);
     let Ok(local_sha) = resolve_commit(repo_path, &format!("refs/heads/{local}")) else {
         return Some(primary_sha);
     };
@@ -772,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn changes_the_fingerprint_only_when_a_ref_moves() {
+    fn changes_the_fingerprint_for_refs_and_upstream_changes() {
         let path = env::temp_dir()
             .join(format!("git-nav-fingerprint-{}", std::process::id()))
             .to_string_lossy()
@@ -802,6 +805,13 @@ mod tests {
         let branched = repository_fingerprint(path.clone());
         run(&["checkout", "--quiet", "feature"]);
         let checked_out = repository_fingerprint(path.clone());
+        run(&["branch", "--set-upstream-to=main", "feature"]);
+        let tracking_main = repository_fingerprint(path.clone());
+        run(&["remote", "add", "origin", "."]);
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        let before_upstream_change = repository_fingerprint(path.clone());
+        run(&["branch", "--set-upstream-to=origin/main", "feature"]);
+        let after_upstream_change = repository_fingerprint(path.clone());
         fs::remove_dir_all(&path).unwrap();
 
         assert_eq!(initial, repeated);
@@ -810,6 +820,8 @@ mod tests {
         assert_ne!(committed, branched);
         // The branch points at the commit HEAD already sat on, so only the symbolic ref moved.
         assert_ne!(branched, checked_out);
+        assert_ne!(checked_out, tracking_main);
+        assert_ne!(before_upstream_change, after_upstream_change);
     }
 
     #[test]
@@ -856,7 +868,7 @@ mod tests {
             delete_merged_branches: false,
             delete_squash_merged_branches: false,
         };
-        let (_, fast_forward) = crate::fast_forward::fast_forward_candidates(&path, &cleanup_options, None).unwrap();
+        let (_, _, fast_forward) = crate::fast_forward::fast_forward_candidates(&path, &cleanup_options, None).unwrap();
         assert_eq!(fast_forward.iter().map(|candidate| candidate.branch.as_str()).collect::<Vec<_>>(), ["moving"]);
         cleanup_options.delete_merged_branches = true;
         let cleanup = crate::cleanup::cleanup_candidates(&path, &cleanup_options, None).unwrap();
@@ -981,6 +993,10 @@ mod tests {
         run(&["branch", "origin/main", "refs/heads/main"]);
         let remote = resolve_commit(&path, "refs/heads/other").unwrap();
         let diverged = reserved_lane_tip(&path);
+        let before_override = repository_fingerprint(path.clone());
+        crate::git::set_repository_default_branch(path.clone(), Some("refs/heads/main".to_string())).unwrap();
+        assert_eq!(reserved_lane_tip(&path).as_deref(), Some(local.as_str()));
+        assert_ne!(repository_fingerprint(path.clone()), before_override);
         fs::remove_dir_all(&path).unwrap();
 
         assert_eq!(synced.as_deref(), Some(base.as_str()));

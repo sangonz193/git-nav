@@ -125,7 +125,49 @@ pub(crate) fn current_branch(path: &str) -> Option<String> {
         .and_then(|reference| reference.strip_prefix("refs/heads/").map(str::to_string))
 }
 
+const DEFAULT_BRANCH_CONFIG: &str = "git-nav.defaultBranch";
+
+pub(crate) fn default_branch_override(path: &str) -> Option<String> {
+    let output = git_output_bytes(path, &["config", "--local", "--null", "--get", DEFAULT_BRANCH_CONFIG])?;
+    let reference = std::str::from_utf8(output.strip_suffix(b"\0")?).ok()?;
+    (!reference.is_empty()).then(|| reference.to_string())
+}
+
+fn validate_default_branch(path: &str, reference: &str) -> Result<(), String> {
+    if !reference.starts_with("refs/heads/") && !reference.starts_with("refs/remotes/") {
+        return Err("Choose a local or remote-tracking branch.".to_string());
+    }
+    if !git_succeeds(path, &["show-ref", "--verify", "--quiet", "--", reference]) {
+        return Err(format!("Default branch {} no longer exists.", ref_label(reference)));
+    }
+    Ok(())
+}
+
+#[git_nav_macros::http_command]
+#[tauri::command(async)]
+pub(crate) fn set_repository_default_branch(repo_path: String, reference: Option<String>) -> Result<(), String> {
+    let output = if let Some(reference) = reference.as_deref() {
+        validate_default_branch(&repo_path, reference)?;
+        git_result(&repo_path, &["config", "--local", "--replace-all", DEFAULT_BRANCH_CONFIG, reference])?
+    } else {
+        git_result(&repo_path, &["config", "--local", "--unset-all", DEFAULT_BRANCH_CONFIG])?
+    };
+    if output.status.success() || (reference.is_none() && output.status.code() == Some(5)) {
+        Ok(())
+    } else {
+        Err(git_error_message(&output))
+    }
+}
+
 pub(crate) fn primary_revision(path: &str) -> Result<String, String> {
+    primary_revision_with_override(path, default_branch_override(path).as_deref())
+}
+
+pub(crate) fn primary_revision_with_override(path: &str, override_ref: Option<&str>) -> Result<String, String> {
+    if let Some(reference) = override_ref {
+        validate_default_branch(path, reference)?;
+        return Ok(reference.to_string());
+    }
     if let Some(reference) = git_output(path, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
         if resolve_commit(path, &reference).is_ok() {
             return Ok(reference);
@@ -139,11 +181,49 @@ pub(crate) fn primary_revision(path: &str) -> Result<String, String> {
     Err("Could not identify the primary branch.".to_string())
 }
 
-pub(crate) fn primary_local_branch(reference: &str) -> &str {
+pub(crate) fn primary_local_branch<'a>(path: &str, reference: &'a str) -> &'a str {
     reference
         .strip_prefix("refs/remotes/")
-        .and_then(|remote_ref| remote_ref.split_once('/').map(|(_, branch)| branch))
+        .and_then(|remote_ref| {
+            let remotes = git_output_bytes(path, &["remote"]).unwrap_or_default();
+            git_ref_lines(&remotes)
+                .filter_map(|remote| remote_ref.strip_prefix(remote)?.strip_prefix('/'))
+                .min_by_key(|branch| branch.len())
+                .or_else(|| remote_ref.split_once('/').map(|(_, branch)| branch))
+        })
         .unwrap_or_else(|| ref_label(reference))
+}
+
+pub(crate) fn attached_head(path: &str, reference: String) -> String {
+    if reference != "HEAD" {
+        return reference;
+    }
+    git_output_bytes(path, &["symbolic-ref", "--quiet", "HEAD"])
+        .and_then(|output| git_ref_lines(&output).next().map(str::to_string))
+        .unwrap_or(reference)
+}
+
+// A configured default does not take over the detected default or the branches tracking it, unless the
+// detected default is a local branch whose upstream is the configured default.
+pub(crate) fn replaced_default_branches(path: &str, configured: Option<&str>) -> Result<HashSet<String>, String> {
+    let Some(configured) = configured else {
+        return Ok(HashSet::new());
+    };
+    let Ok(detected) = primary_revision_with_override(path, None).map(|reference| attached_head(path, reference)) else {
+        return Ok(HashSet::new());
+    };
+    let refs = git_output_bytes_allow_empty(path, &["for-each-ref", "--format=%(refname)%00%(upstream)", "refs/heads"])?;
+    let branches = git_ref_lines(&refs).filter_map(|line| line.split_once('\0')).collect::<Vec<_>>();
+    if detected == configured || branches.contains(&(detected.as_str(), configured)) {
+        return Ok(HashSet::new());
+    }
+    let detected_branch = primary_local_branch(path, &detected);
+    Ok(branches
+        .into_iter()
+        .map(|(reference, upstream)| (ref_label(reference), upstream))
+        .filter(|(branch, upstream)| *branch == detected_branch || *upstream == detected)
+        .map(|(branch, _)| branch.to_string())
+        .collect())
 }
 
 pub(crate) fn ref_label(reference: &str) -> &str {

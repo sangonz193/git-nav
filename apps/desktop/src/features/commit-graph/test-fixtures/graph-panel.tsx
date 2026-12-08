@@ -11,6 +11,7 @@ import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { CommitBatch } from "../commit-graph"
 import type { ConflictPrediction } from "../commit-operations"
 import type { PickerCandidate } from "../ref-picker-search"
+import type { FastForwardCandidate } from "../use-branch-fast-forward"
 
 const mode = process.argv[2]
 const linked = mode === "linked"
@@ -26,6 +27,8 @@ const browser = mode === "browser"
 const undoingOffline = mode === "undo-offline"
 const undoingLate = mode === "undo-late" || undoingOffline
 const undoing = mode === "undo" || undoingLate
+const choosingDefault = mode === "repository-default"
+const testingPreview = mode === "fast-forward-preview"
 const choosingWorktree = mode === "worktree" || undoing
 const window = new Window({ url: "http://localhost" })
 Object.assign(globalThis, {
@@ -142,6 +145,13 @@ const branchTips = new Map(
 )
 let cleanupReads = 0
 let fastForwardReads = 0
+const staging = "refs/remotes/origin/staging"
+let defaultBranchOverride: string | null = null
+let confirmedFastForward: unknown
+let pendingPreview = Promise.withResolvers<{
+  target: string
+  candidates: FastForwardCandidate[]
+}>()
 const stash = {
   base: null,
   branch: null,
@@ -200,7 +210,7 @@ const mockCommands = {
         }
       case "worktree_status":
         statusReads.push((args as { repoPath: string }).repoPath)
-        if (undoing) return []
+        if (undoing || choosingDefault) return []
         if (testingMenus)
           return [
             {
@@ -221,10 +231,22 @@ const mockCommands = {
         return testingRefresh || testingStash || browser ? [] : status.promise
       case "preview_cleanup_candidates":
         cleanupReads++
-        return []
+        return defaultBranchOverride ?
+            [
+              {
+                branch: "order-filters",
+                missingWorktrees: [],
+                reasons: ["mergedIntoDefaultBranch"],
+              },
+            ]
+          : []
       case "preview_fast_forward_candidates":
         fastForwardReads++
-        return [{ ...worktree, blocker: changedFiles ? "dirty" : null }]
+        if (testingPreview) return pendingPreview.promise
+        return {
+          target: defaultBranchOverride ?? "refs/heads/main",
+          candidates: [{ ...worktree, blocker: changedFiles ? "dirty" : null }],
+        }
       case "undo_ref_updates": {
         actions.push(command)
         const undo = Promise.withResolvers<null>()
@@ -240,6 +262,7 @@ const mockCommands = {
         return { candidates: [], deleted: [], failed: [] }
       case "fast_forward_merged_branches": {
         actions.push(command)
+        confirmedFastForward = args
         const operation = actions.filter((action) => action === command).length
         return undoing ?
             {
@@ -288,6 +311,8 @@ const mockCommands = {
         return null
       }
       case "repository_references":
+        if (choosingDefault)
+          return [{ kind: "remote", name: "origin/staging", revision: staging }]
         return [...branchTips].map(([name, sha]) => ({
           kind: "branch",
           name,
@@ -339,10 +364,11 @@ const mockCommands = {
           worktreePath: null,
         }
       case "repository_state":
-        return testingMenus || mode === "refresh" ?
+        return testingMenus || mode === "refresh" || choosingDefault ?
             {
               currentBranch: "main",
-              defaultBranch: "refs/heads/main",
+              defaultBranch: defaultBranchOverride ?? "refs/heads/main",
+              defaultBranchOverride,
               headSha: "commit-0",
               isDetached: false,
               isDirty: false,
@@ -351,6 +377,9 @@ const mockCommands = {
               remotes: testingMenus ? ["origin"] : [],
             }
           : null
+      case "set_repository_default_branch":
+        defaultBranchOverride = (args as { reference: string | null }).reference
+        return null
       case "unwatch_repository":
         return null
       default:
@@ -469,6 +498,53 @@ async function testBadges() {
     "delete_squashed_branches",
     "fast_forward_merged_branches",
   ])
+}
+
+async function testFastForwardPreview() {
+  function Preview({ graphVersion }: { graphVersion: number }) {
+    const preview = useBranchFastForward({
+      cleanOptions,
+      graphVersion,
+      pullRequestVersion: 0,
+      onCompleted: noop,
+      repoPath,
+      worktreeState: null,
+    })
+    return <output>{preview.previewError ?? preview.candidateCount}</output>
+  }
+  const render = (version: number) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Preview graphVersion={version} />
+          <Preview graphVersion={0} />
+        </QueryClientProvider>,
+      ),
+    )
+  const result = {
+    target: staging,
+    candidates: [{ branch: "staging", worktree: null, blocker: null }],
+  }
+  await render(1)
+  await act(async () => pendingPreview.resolve(result))
+  await waitForBadge("11")
+  assert.equal(fastForwardReads, 2)
+
+  pendingPreview = Promise.withResolvers()
+  await render(2)
+  await waitUntil(() => fastForwardReads === 3)
+  await act(async () => pendingPreview.reject("Preview failed"))
+  await waitForBadge("Preview failed1")
+  assert.equal(fastForwardReads, 3)
+
+  pendingPreview = Promise.withResolvers()
+  await render(3)
+  await waitUntil(() => fastForwardReads === 4)
+  await render(4)
+  assert.equal(fastForwardReads, 4)
+  await act(async () => pendingPreview.resolve(result))
+  await waitUntil(() => fastForwardReads === 5)
+  await waitForBadge("11")
 }
 
 function refs(n: number) {
@@ -1363,6 +1439,24 @@ async function renderUndoPanel() {
   }
 }
 
+async function testRepositoryDefault() {
+  const { button, completeFastForward } = await renderUndoPanel()
+  await waitUntil(() => Boolean(button("View")))
+  await act(async () => button("View")!.click())
+  const picker = () => window.document.querySelector("select")!
+  await waitUntil(() => picker()?.options.length === 2)
+  assert.equal(picker().options[0]!.textContent, "Automatic (main)")
+  await act(async () => {
+    picker().value = staging
+    picker().dispatchEvent(new window.Event("change", { bubbles: true }))
+  })
+  await waitUntil(() => !picker().disabled && defaultBranchOverride === staging)
+  await act(async () => button("View")!.click())
+  await waitUntil(() => button("Clean merged branches")?.textContent === "1")
+  await completeFastForward()
+  assert.equal((confirmedFastForward as { target: string }).target, staging)
+}
+
 async function testUndoAfterWorktreeSwitch() {
   const {
     button,
@@ -1604,6 +1698,7 @@ async function testFailedBranchLookup() {
             repository: {
               currentBranch: "main",
               defaultBranch: "refs/heads/main",
+              defaultBranchOverride: null,
               headSha: "commit-0",
               isDetached: false,
               isDirty: false,
@@ -1630,6 +1725,8 @@ async function testFailedBranchLookup() {
 try {
   if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
+  else if (choosingDefault) await testRepositoryDefault()
+  else if (testingPreview) await testFastForwardPreview()
   else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()
   else if (testingRefresh || testingStash || mode === "search-shortcut")

@@ -1,8 +1,8 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
 import { toast } from "sonner"
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 
 import type { CompletedOperation } from "./commit-operations"
 import type { CleanOptions } from "./commit-graph-view"
@@ -12,6 +12,7 @@ export type FastForwardCandidate = {
   worktree: string | null
   blocker: string | null
 }
+type FastForwardPreview = { target: string; candidates: FastForwardCandidate[] }
 type BranchFastForward = {
   target: string
   moved: string[]
@@ -35,11 +36,13 @@ export function useBranchFastForward({
   worktreeState: string | null
 }) {
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
+  const panel = useId()
   const fastForwardMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (confirmed: { target: string; branches: string[] }) =>
       invoke<BranchFastForward>("fast_forward_merged_branches", {
         repoPath,
         options: cleanOptions,
+        ...confirmed,
       }),
     onSuccess: (result) => {
       setIsConfirmationOpen(false)
@@ -64,22 +67,23 @@ export function useBranchFastForward({
         updates: result.updates,
       })
     },
-    onError: (message) =>
-      showErrorToast("Could not fast-forward branches.", message),
+    onError: (message) => {
+      void refetch()
+      showErrorToast("Could not fast-forward branches.", message)
+    },
   })
   // Repository changes stay out of the key so a busy repository cannot keep restarting the read.
   const repositoryState = `${graphVersion}\0${pullRequestVersion}\0${worktreeState}`
   const [readState, setReadState] = useState<string | null>(null)
   const previewQuery = useQuery({
-    queryKey: ["fastForwardCandidates", repoPath, cleanOptions],
+    queryKey: ["fastForwardCandidates", repoPath, panel, cleanOptions],
     queryFn: () => {
       setReadState(repositoryState)
-      return invoke<FastForwardCandidate[]>("preview_fast_forward_candidates", {
+      return invoke<FastForwardPreview>("preview_fast_forward_candidates", {
         repoPath,
         options: cleanOptions,
       })
     },
-    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     retry: false,
   })
@@ -89,11 +93,18 @@ export function useBranchFastForward({
       void refetch()
     }
   }, [fetchStatus, readState, refetch, repositoryState])
-  const preview = previewQuery.data ?? null
+  const preview = previewQuery.data?.candidates ?? null
+  const movable = preview?.filter((candidate) => !candidate.blocker) ?? []
+  const target = previewQuery.data?.target
   return {
-    candidateCount:
-      preview?.filter((candidate) => !candidate.blocker).length ?? 0,
-    fastForward: () => fastForwardMutation.mutate(),
+    candidateCount: movable.length,
+    fastForward: () => {
+      if (target)
+        fastForwardMutation.mutate({
+          target,
+          branches: movable.map(({ branch }) => branch),
+        })
+    },
     isConfirmationOpen,
     isPending: fastForwardMutation.isPending,
     // A read still owed to a change keeps the badge loading, so it does not flash idle between reads.
@@ -101,5 +112,6 @@ export function useBranchFastForward({
     preview,
     previewError: previewQuery.error && String(previewQuery.error),
     setIsConfirmationOpen,
+    target,
   }
 }

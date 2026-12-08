@@ -45,6 +45,7 @@ function fixture(path: string) {
     repository_state: {
       currentBranch: "main",
       defaultBranch: "main",
+      defaultBranchOverride: null,
       headSha: "abc",
       isDetached: false,
       isDirty: true,

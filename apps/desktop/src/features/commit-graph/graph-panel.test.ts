@@ -16,6 +16,8 @@ const modes = [
   "picker-prediction-queue",
   "moving-selection",
   "worktree",
+  "repository-default",
+  "fast-forward-preview",
   "undo",
   "undo-late",
   "undo-offline",

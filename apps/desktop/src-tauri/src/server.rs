@@ -162,6 +162,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
         IpcCommand::predict_cherry_pick_conflicts => Exposure::Api(post(crate::conflicts::__http_predict_cherry_pick_conflicts)),
         IpcCommand::branch_operation_state => Exposure::Api(post(crate::worktrees::__http_branch_operation_state)),
         IpcCommand::repository_state => Exposure::Api(post(crate::worktrees::__http_repository_state)),
+        IpcCommand::set_repository_default_branch => Exposure::Api(post(crate::git::__http_set_repository_default_branch)),
         IpcCommand::merge_base => Exposure::Api(post(crate::compare::__http_merge_base)),
         IpcCommand::rebase_onto => Exposure::Api(post(crate::operations::__http_rebase_onto)),
         IpcCommand::checkout_ref => Exposure::Api(post(crate::operations::__http_checkout_ref)),

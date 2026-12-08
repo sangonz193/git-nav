@@ -1194,6 +1194,10 @@ function CommitGraphPanelContent({
         menus={menus}
         onActivateSearchHit={activateSearchHit}
         onCollapseUnmarked={collapseUnmarkedCommits}
+        onDefaultBranchSaved={async () => {
+          await refreshWorktreeStatus("current", undefined, true)
+          refreshGraph()
+        }}
         onSelectWorktree={(path) => {
           if (path === params.path) return
           api.updateParameters({ ...params, path, selectedCommitHashes: [] })
