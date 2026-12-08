@@ -6,7 +6,12 @@ import type { CleanupCandidate, CleanupReason } from "./use-branch-cleanup"
 const candidate = (
   branch: string,
   reasons: CleanupReason[],
-): CleanupCandidate => ({ branch, missingWorktrees: [], reasons })
+): CleanupCandidate => ({
+  branch,
+  missingWorktrees: [],
+  reasons,
+  reference: `refs/heads/${branch}`,
+})
 
 describe("cleanupSections", () => {
   test("lists a branch matching several rules once, under the first section", () => {

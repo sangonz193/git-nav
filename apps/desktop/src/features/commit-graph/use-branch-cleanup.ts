@@ -16,6 +16,7 @@ export type CleanupCandidate = {
   branch: string
   missingWorktrees: string[]
   reasons: CleanupReason[]
+  reference: string
 }
 export type CleanupReason =
   | "squashMergedPullRequest"
@@ -37,17 +38,28 @@ export function useBranchCleanup({
   repoPath: string
   worktreeState: string | null
 }) {
-  const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
+  const [isConfirmationOpen, setConfirmationOpen] = useState(false)
+  const [excludedReferences, setExcludedReferences] = useState(
+    () => new Set<string>(),
+  )
+  function setIsConfirmationOpen(open: boolean) {
+    setConfirmationOpen(open)
+    if (!open) setExcludedReferences(new Set())
+  }
   const cleanMutation = useMutation({
-    mutationFn: async (branches: string[]): Promise<CleanResult> => {
-      if (!Object.values(cleanOptions).some(Boolean)) {
+    mutationFn: async (references: string[]): Promise<CleanResult> => {
+      if (
+        !cleanOptions.deleteMergedPullRequestBranches &&
+        !cleanOptions.deleteMergedBranches &&
+        !cleanOptions.deleteSquashMergedBranches
+      ) {
         return { report: "Select at least one cleanup option." }
       }
       return {
         result: await invoke<BranchCleanup>("delete_squashed_branches", {
           repoPath,
           options: cleanOptions,
-          branches,
+          references,
         }),
       }
     },
@@ -98,16 +110,28 @@ export function useBranchCleanup({
     }
   }, [fetchStatus, readState, refetch, repositoryState])
   const cleanPreview = previewQuery.data ?? null
+  const selectedReferences =
+    cleanPreview
+      ?.filter(({ reference }) => !excludedReferences.has(reference))
+      .map(({ reference }) => reference) ?? []
   return {
     candidateCount: cleanPreview?.length ?? 0,
-    clean: () =>
-      cleanMutation.mutate(cleanPreview?.map(({ branch }) => branch) ?? []),
+    clean: () => cleanMutation.mutate(selectedReferences),
+    excludedReferences,
     isConfirmationOpen,
     isPending: cleanMutation.isPending,
     // A read still owed to a change keeps the badge loading, so it does not flash idle between reads.
     isPreviewPending: fetchStatus !== "idle" || readState !== repositoryState,
     preview: cleanPreview,
     previewError: previewQuery.error && String(previewQuery.error),
+    selectedCount: selectedReferences.length,
+    setCandidateChecked: (reference: string, checked: boolean) =>
+      setExcludedReferences((previous) => {
+        const next = new Set(previous)
+        if (checked) next.delete(reference)
+        else next.add(reference)
+        return next
+      }),
     setIsConfirmationOpen,
   }
 }

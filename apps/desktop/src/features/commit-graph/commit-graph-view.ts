@@ -22,6 +22,7 @@ export type CleanOptions = {
   deleteMergedPullRequestBranches: boolean
   deleteMergedBranches: boolean
   deleteSquashMergedBranches: boolean
+  includeRemoteBranches: boolean
 }
 export type ViewConfig = {
   chipKinds: Record<ChipKind, boolean>
@@ -143,6 +144,7 @@ export const DEFAULT_VIEW_CONFIG: ViewConfig = {
     deleteMergedPullRequestBranches: true,
     deleteMergedBranches: false,
     deleteSquashMergedBranches: false,
+    includeRemoteBranches: false,
   },
 }
 
@@ -191,6 +193,10 @@ function parsedViewConfig(stored: unknown): ViewConfig | null {
           cleanOptions.deleteSquashMergedBranches,
           DEFAULT_VIEW_CONFIG.cleanOptions.deleteSquashMergedBranches,
         ),
+        includeRemoteBranches: booleanOr(
+          cleanOptions.includeRemoteBranches,
+          DEFAULT_VIEW_CONFIG.cleanOptions.includeRemoteBranches,
+        ),
       },
     }
   } catch {
@@ -211,6 +217,7 @@ export function viewConfigSettingKeys(clientId: string) {
       deleteMergedPullRequestBranches: `${prefix}.clean-options.delete-merged-pull-request-branches`,
       deleteMergedBranches: `${prefix}.clean-options.delete-merged-branches`,
       deleteSquashMergedBranches: `${prefix}.clean-options.delete-squash-merged-branches`,
+      includeRemoteBranches: `${prefix}.clean-options.include-remote-branches`,
     },
   }
 }
@@ -236,6 +243,10 @@ function viewConfigSettings(
     [
       keys.cleanOptions.deleteSquashMergedBranches,
       config.cleanOptions.deleteSquashMergedBranches,
+    ],
+    [
+      keys.cleanOptions.includeRemoteBranches,
+      config.cleanOptions.includeRemoteBranches,
     ],
   ]
 }
@@ -274,6 +285,10 @@ function viewConfigFromSettings(
       deleteSquashMergedBranches: booleanOr(
         settings[keys.cleanOptions.deleteSquashMergedBranches],
         fallback.cleanOptions.deleteSquashMergedBranches,
+      ),
+      includeRemoteBranches: booleanOr(
+        settings[keys.cleanOptions.includeRemoteBranches],
+        fallback.cleanOptions.includeRemoteBranches,
       ),
     },
   }

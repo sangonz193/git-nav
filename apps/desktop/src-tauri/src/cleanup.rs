@@ -20,7 +20,7 @@ pub(crate) struct BranchCleanup {
     failed: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum CleanupReason {
     SquashMergedPullRequest,
@@ -32,6 +32,9 @@ pub(crate) enum CleanupReason {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CleanupCandidate {
     pub(crate) branch: String,
+    pub(crate) reference: String,
+    #[serde(skip)]
+    hash: String,
     reasons: Vec<CleanupReason>,
     missing_worktrees: Vec<String>,
 }
@@ -42,6 +45,7 @@ pub(crate) struct CleanupOptions {
     pub(crate) delete_merged_pull_request_branches: bool,
     pub(crate) delete_merged_branches: bool,
     pub(crate) delete_squash_merged_branches: bool,
+    pub(crate) include_remote_branches: bool,
 }
 
 pub(crate) struct SquashCandidate {
@@ -116,18 +120,18 @@ fn local_squash_merge_lock(repo_path: &str) -> Arc<Mutex<()>> {
         .clone()
 }
 
-fn store_local_squash_merge_memos(repo_path: &str, mut next: HashMap<String, SquashTipMemo>) {
+fn store_local_squash_merge_memos(repo_path: &str, memo_key: &str, mut next: HashMap<String, SquashTipMemo>) {
     if next.len() > MAX_MEMOIZED_SQUASH_TIPS {
         next = next.into_iter().take(MAX_MEMOIZED_SQUASH_TIPS).collect();
     }
     let mut memos = local_squash_merge_memo().lock().unwrap();
     if next.is_empty() {
-        memos.remove(repo_path);
+        memos.remove(memo_key);
     } else {
-        memos.insert(repo_path.to_string(), next);
+        memos.insert(memo_key.to_string(), next);
     }
     while memos.values().map(HashMap::len).sum::<usize>() > MAX_MEMOIZED_SQUASH_TIPS {
-        let Some(stale_repo) = memos.keys().find(|path| path.as_str() != repo_path).cloned() else {
+        let Some(stale_repo) = memos.keys().find(|key| key.strip_suffix("\0remote").unwrap_or(key) != repo_path).cloned() else {
             break;
         };
         memos.remove(&stale_repo);
@@ -373,20 +377,27 @@ fn cold_squash_tip_memos(
     memos
 }
 
-// Concurrent callers wait for the first search and reuse its memo.
-fn local_squash_merges(repo_path: &str) -> Vec<(String, String)> {
+// Both search modes share a repository lock and keep separate memos that cannot evict each other.
+fn squash_merges(repo_path: &str, remote_only: bool) -> Vec<(String, String)> {
     let lock = local_squash_merge_lock(repo_path);
     let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Ok(primary) = squash_search_reference(repo_path) else {
+    let primary = if remote_only { primary_revision(repo_path) } else { squash_search_reference(repo_path) };
+    let Ok(primary) = primary else {
         return Vec::new();
+    };
+    if remote_only && !primary.starts_with("refs/remotes/") {
+        return Vec::new();
+    }
+    let (namespace, memo_key) = if remote_only {
+        ("refs/remotes", format!("{repo_path}\0remote"))
+    } else {
+        ("refs/heads", repo_path.to_string())
     };
     let Ok(primary_hash) = resolve_commit(repo_path, &primary) else {
         return Vec::new();
     };
-    let Ok(branches) = git_output_allow_empty(
-        repo_path,
-        &["for-each-ref", "--no-merged", &primary_hash, "--format=%(objectname) %(tree)", "refs/heads"],
-    ) else {
+    let arguments = ["for-each-ref", "--no-merged", &primary_hash, "--format=%(objectname) %(tree)", namespace];
+    let Ok(branches) = git_output_allow_empty(repo_path, &arguments) else {
         return Vec::new();
     };
     let mut seen_tips = HashSet::new();
@@ -399,7 +410,7 @@ fn local_squash_merges(repo_path: &str) -> Vec<(String, String)> {
     let previous = local_squash_merge_memo()
         .lock()
         .unwrap()
-        .get(repo_path)
+        .get(&memo_key)
         .cloned()
         .unwrap_or_default();
     let mut next = HashMap::new();
@@ -499,12 +510,12 @@ fn local_squash_merges(repo_path: &str) -> Vec<(String, String)> {
         }
         next.insert(tip, memo);
     }
-    store_local_squash_merge_memos(repo_path, next);
+    store_local_squash_merge_memos(repo_path, &memo_key, next);
     edges
 }
 
 fn inferred_squash_merges(repo_path: &str, database_path: PathBuf) -> Vec<(String, String)> {
-    let mut edges: HashSet<_> = local_squash_merges(repo_path).into_iter().collect();
+    let mut edges: HashSet<_> = squash_merges(repo_path, false).into_iter().collect();
     // Pull requests still cover squashes whose conflict resolution changed the content on the way in.
     let Ok(connection) = pull_request_database(database_path) else {
         return edges.into_iter().collect();
@@ -583,17 +594,107 @@ fn cleanup_protected_branches(repo_path: &str, primary: Option<&str>) -> Result<
     Ok(protected)
 }
 
+fn remote_fetch_refspecs(repo_path: &str) -> Result<Vec<(String, String)>, String> {
+    let remotes = git_output_bytes_allow_empty(repo_path, &["remote"])?;
+    Ok(git_ref_lines(&remotes)
+        .map(|remote| {
+            let key = format!("remote.{remote}.fetch");
+            let refspecs = git_output_bytes(repo_path, &["config", "--null", "--get-all", &key])
+                .and_then(|output| String::from_utf8(output).ok())
+                .unwrap_or_default();
+            (remote.to_string(), refspecs)
+        })
+        .collect())
+}
+
+// Remote names may contain slashes, so the longest remote that prefixes the ref owns it.
+fn remote_branch<'a>(remotes: &'a [(String, String)], reference: &'a str) -> Option<(&'a str, &'a str)> {
+    let remote_ref = reference.strip_prefix("refs/remotes/")?;
+    let (remote, refspecs, branch) = remotes
+        .iter()
+        .filter_map(|(remote, refspecs)| {
+            let branch = remote_ref.strip_prefix(remote.as_str())?.strip_prefix('/')?;
+            Some((remote, refspecs, branch))
+        })
+        .max_by_key(|(remote, ..)| remote.len())?;
+    let standard = format!("refs/heads/*:refs/remotes/{remote}/*");
+    let mut has_standard = false;
+    for refspec in refspecs.split('\0') {
+        let refspec = refspec.strip_prefix('+').unwrap_or(refspec);
+        if refspec == standard {
+            has_standard = true;
+        } else if let Some((_, destination)) = refspec.split_once(':') {
+            let overlaps = match destination.split_once('*') {
+                Some((prefix, suffix)) => reference.strip_prefix(prefix).is_some_and(|rest| rest.ends_with(suffix)),
+                None => destination == reference || Some(destination) == reference.strip_prefix("refs/"),
+            };
+            if overlaps {
+                return None;
+            }
+        }
+    }
+    has_standard.then_some((remote.as_str(), branch))
+}
+
+struct DeletableRef {
+    reference: String,
+    hash: String,
+}
+
+// Remote-tracking branches are deleted on their remote, so the primary branch name is protected on every
+// remote, and so is the upstream of a checked-out branch, which is still being worked on.
+fn deletable_refs(
+    repo_path: &str,
+    primary: Option<&str>,
+    include_remote: bool,
+    checked_out: &HashSet<String>,
+) -> Result<Vec<DeletableRef>, String> {
+    let protected = cleanup_protected_branches(repo_path, primary)?;
+    let mut arguments = vec!["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(upstream)", "refs/heads"];
+    if include_remote {
+        arguments.push("refs/remotes");
+    }
+    let output = git_output_bytes_allow_empty(repo_path, &arguments)?;
+    let refs = git_ref_lines(&output)
+        .filter_map(|line| {
+            let mut fields = line.split('\0');
+            Some((fields.next()?, fields.next()?, fields.next()?, fields.next()?))
+        })
+        .collect::<Vec<_>>();
+    let in_use = refs
+        .iter()
+        .filter(|(reference, ..)| reference.strip_prefix("refs/heads/").is_some_and(|branch| checked_out.contains(branch)))
+        .map(|(.., upstream)| *upstream)
+        .collect::<HashSet<_>>();
+    let remotes = if include_remote { remote_fetch_refspecs(repo_path)? } else { Vec::new() };
+
+    Ok(refs
+        .into_iter()
+        .filter(|(reference, _, symref, _)| {
+            symref.is_empty()
+                && match reference.strip_prefix("refs/heads/") {
+                    Some(branch) => !protected.contains(branch) && !checked_out.contains(branch),
+                    None => {
+                        !in_use.contains(reference)
+                            && remote_branch(&remotes, reference).is_some_and(|(_, branch)| !protected.contains(branch))
+                    }
+                }
+        })
+        .map(|(reference, hash, ..)| DeletableRef { reference: reference.to_string(), hash: hash.to_string() })
+        .collect())
+}
+
 fn merged_branch_candidates(
     repo_path: &str,
     database_path: PathBuf,
+    include_remote: bool,
     checked_out: &HashSet<String>,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<DeletableRef>, String> {
     let connection = pull_request_database(database_path)?;
     let repositories = github_repositories(&connection, repo_path);
     if repositories.is_empty() {
         return Err("Only GitHub remotes are supported.".to_string());
     }
-    let refs = git_output_bytes_allow_empty(repo_path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])?;
     let mut statement = connection
         .prepare(
             "
@@ -612,53 +713,57 @@ fn merged_branch_candidates(
                 .flatten(),
         );
     }
-    let protected = cleanup_protected_branches(repo_path, default_branch_override(repo_path).as_deref())?;
-
-    Ok(git_ref_lines(&refs)
-        .filter_map(|line| line.split_once('\0'))
-        .map(|(reference, hash)| (ref_label(reference), hash))
-        .filter(|(branch, hash)| !protected.contains(*branch) && !checked_out.contains(*branch) && merged_heads.contains(*hash))
-        .map(|(branch, _)| branch.to_string())
+    Ok(deletable_refs(repo_path, default_branch_override(repo_path).as_deref(), include_remote, checked_out)?
+        .into_iter()
+        .filter(|candidate| merged_heads.contains(&candidate.hash))
         .collect())
 }
 
-fn merged_local_branch_candidates(repo_path: &str, checked_out: &HashSet<String>) -> Result<Vec<String>, String> {
+fn merged_into_primary_candidates(
+    repo_path: &str,
+    include_remote: bool,
+    checked_out: &HashSet<String>,
+) -> Result<Vec<DeletableRef>, String> {
     let primary = primary_revision(repo_path)?;
-    let protected = cleanup_protected_branches(repo_path, Some(&primary))?;
+    let include_remote = include_remote && primary.starts_with("refs/remotes/");
     // Reachability is asked of git once for every branch at a time, since this runs on every repository
     // change rather than only when the cleanup dialog is opened.
-    let refs = git_output_bytes_allow_empty(
-        repo_path,
-        &[
-            "for-each-ref",
-            "--merged",
-            &primary,
-            "--format=%(refname)",
-            "refs/heads",
-        ],
-    )?;
+    let mut arguments = vec!["for-each-ref", "--merged", &primary, "--format=%(refname)%00%(objectname)", "refs/heads"];
+    if include_remote {
+        arguments.push("refs/remotes");
+    }
+    let output = git_output_bytes_allow_empty(repo_path, &arguments)?;
+    let merged = git_ref_lines(&output).filter_map(|line| line.split_once('\0')).collect::<HashSet<_>>();
 
-    Ok(git_ref_lines(&refs)
-        .map(ref_label)
-        .filter(|branch| !protected.contains(*branch) && !checked_out.contains(*branch))
-        .map(str::to_string)
+    Ok(deletable_refs(repo_path, Some(&primary), include_remote, checked_out)?
+        .into_iter()
+        .filter(|candidate| merged.contains(&(candidate.reference.as_str(), candidate.hash.as_str())))
         .collect())
 }
 
 // A squash merge leaves no ancestry and needs no pull request, so the branch it replaced is only
 // recognisable by the content that landed. That is an inference rather than a record, which is why it is
 // offered separately from the rules git and GitHub can prove.
-fn squash_merged_branch_candidates(repo_path: &str, checked_out: &HashSet<String>) -> Result<Vec<String>, String> {
+fn squash_merged_branch_candidates(
+    repo_path: &str,
+    include_remote: bool,
+    checked_out: &HashSet<String>,
+) -> Result<Vec<DeletableRef>, String> {
     let primary = squash_search_reference(repo_path)?;
-    let protected = cleanup_protected_branches(repo_path, Some(&primary))?;
-    let squashed = local_squash_merges(repo_path).into_iter().map(|(tip, _)| tip).collect::<HashSet<_>>();
-    let refs = git_output_bytes_allow_empty(repo_path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])?;
+    let local_squashed = squash_merges(repo_path, false).into_iter().map(|(tip, _)| tip).collect::<HashSet<_>>();
+    let remote_squashed = include_remote
+        .then(|| squash_merges(repo_path, true))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(tip, _)| tip)
+        .collect::<HashSet<_>>();
 
-    Ok(git_ref_lines(&refs)
-        .filter_map(|line| line.split_once('\0'))
-        .map(|(reference, hash)| (ref_label(reference), hash))
-        .filter(|(branch, hash)| !protected.contains(*branch) && !checked_out.contains(*branch) && squashed.contains(*hash))
-        .map(|(branch, _)| branch.to_string())
+    Ok(deletable_refs(repo_path, Some(&primary), !remote_squashed.is_empty(), checked_out)?
+        .into_iter()
+        .filter(|candidate| {
+            let squashed = if candidate.reference.starts_with("refs/remotes/") { &remote_squashed } else { &local_squashed };
+            squashed.contains(&candidate.hash)
+        })
         .collect())
 }
 
@@ -668,40 +773,48 @@ pub(crate) fn cleanup_candidates(
     database_path: Option<PathBuf>,
 ) -> Result<Vec<CleanupCandidate>, String> {
     let BranchWorktrees { checked_out, mut missing } = branch_worktrees(repo_path)?;
+    let include_remote = options.include_remote_branches;
     let mut candidates = HashMap::new();
-    if let Some(database_path) = database_path {
-        for branch in merged_branch_candidates(repo_path, database_path, &checked_out)? {
-            candidates
-                .entry(branch)
-                .or_insert_with(Vec::new)
-                .push(CleanupReason::SquashMergedPullRequest);
+    let mut add_matches = |matches, reason| {
+        for DeletableRef { reference, hash } in matches {
+            let (matched_hash, reasons) = candidates.entry(reference).or_insert_with(|| (hash.clone(), Vec::new()));
+            if *matched_hash == hash {
+                reasons.push(reason);
+            }
         }
+    };
+    if let Some(database_path) = database_path {
+        add_matches(
+            merged_branch_candidates(repo_path, database_path, include_remote, &checked_out)?,
+            CleanupReason::SquashMergedPullRequest,
+        );
     }
     if options.delete_merged_branches {
-        for branch in merged_local_branch_candidates(repo_path, &checked_out)? {
-            candidates
-                .entry(branch)
-                .or_insert_with(Vec::new)
-                .push(CleanupReason::MergedIntoDefaultBranch);
-        }
+        add_matches(
+            merged_into_primary_candidates(repo_path, include_remote, &checked_out)?,
+            CleanupReason::MergedIntoDefaultBranch,
+        );
     }
     if options.delete_squash_merged_branches {
-        for branch in squash_merged_branch_candidates(repo_path, &checked_out)? {
-            candidates
-                .entry(branch)
-                .or_insert_with(Vec::new)
-                .push(CleanupReason::SquashedIntoDefaultBranch);
-        }
+        add_matches(
+            squash_merged_branch_candidates(repo_path, include_remote, &checked_out)?,
+            CleanupReason::SquashedIntoDefaultBranch,
+        );
     }
     let mut candidates = candidates
         .into_iter()
-        .map(|(branch, reasons)| CleanupCandidate {
-            missing_worktrees: missing.remove(&branch).unwrap_or_default(),
-            branch,
+        .map(|(reference, (hash, reasons))| CleanupCandidate {
+            branch: ref_label(&reference).to_string(),
+            missing_worktrees: reference
+                .strip_prefix("refs/heads/")
+                .and_then(|branch| missing.remove(branch))
+                .unwrap_or_default(),
+            reference,
+            hash,
             reasons,
         })
         .collect::<Vec<_>>();
-    candidates.sort_by(|left, right| left.branch.cmp(&right.branch));
+    candidates.sort_by(|left, right| left.reference.cmp(&right.reference));
     Ok(candidates)
 }
 
@@ -712,25 +825,93 @@ pub(crate) fn cleanup_database_path(options: &CleanupOptions) -> Result<Option<P
         .transpose()
 }
 
+const REMOTE_DELETE_BATCH_ARG_BYTES: usize = 16 * 1024;
+
 fn delete_cleanup_candidates(
     repo_path: &str,
     options: &CleanupOptions,
     database_path: Option<PathBuf>,
-    branches: &[String],
+    references: &[String],
 ) -> Result<BranchCleanup, String> {
-    let branches: HashSet<_> = branches.iter().collect();
+    let references: HashSet<_> = references.iter().collect();
     let mut candidates = cleanup_candidates(repo_path, options, database_path)?;
-    candidates.retain(|candidate| branches.contains(&candidate.branch));
+    candidates.retain(|candidate| references.contains(&candidate.reference));
+    let remotes = if options.include_remote_branches { remote_fetch_refspecs(repo_path)? } else { Vec::new() };
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
-    for CleanupCandidate { branch, missing_worktrees, .. } in &candidates {
-        let released = missing_worktrees
-            .iter()
-            .all(|worktree| git_succeeds(repo_path, &["worktree", "remove", "--", worktree]));
-        if released && git_succeeds(repo_path, &["branch", "-D", "--", branch]) {
-            deleted.push(branch.clone());
+    let mut remote_deletions = HashMap::new();
+    for candidate in &candidates {
+        if let Some(branch) = candidate.reference.strip_prefix("refs/heads/") {
+            let released = candidate
+                .missing_worktrees
+                .iter()
+                .all(|worktree| git_succeeds(repo_path, &["worktree", "remove", "--", worktree]));
+            if released && git_succeeds(repo_path, &["branch", "-D", "--", branch]) {
+                deleted.push(candidate.branch.clone());
+            } else {
+                failed.push(candidate.branch.clone());
+            }
+        } else if let Some((remote, branch)) = remote_branch(&remotes, &candidate.reference) {
+            let branch = format!("refs/heads/{branch}");
+            let lease = format!("--force-with-lease={branch}:{}", candidate.hash);
+            remote_deletions
+                .entry(remote)
+                .or_insert_with(Vec::new)
+                .push((candidate, branch, lease));
         } else {
-            failed.push(branch.clone());
+            failed.push(candidate.branch.clone());
+        }
+    }
+    // A deletion the remote accepted also drops the remote-tracking ref. A remote rejects deleting a branch
+    // that is already gone, so a ref that survives the push only failed if the remote still has it.
+    for (remote, deletions) in remote_deletions {
+        let mut remaining = deletions.as_slice();
+        while !remaining.is_empty() {
+            // Leave room for the executable, repository path and fixed arguments under Windows' limit.
+            let mut bytes = 0;
+            let count = remaining
+                .iter()
+                .take_while(|(_, branch, lease)| {
+                    bytes += branch.len() + lease.len() + 2;
+                    bytes <= REMOTE_DELETE_BATCH_ARG_BYTES
+                })
+                .count();
+            let (batch, rest) = remaining.split_at(count.max(1));
+            remaining = rest;
+            let mut arguments = vec!["push", "--delete"];
+            arguments.extend(batch.iter().map(|(_, _, lease)| lease.as_str()));
+            arguments.extend(["--", remote]);
+            arguments.extend(batch.iter().map(|(_, branch, _)| branch.as_str()));
+            git_result(repo_path, &arguments)?;
+            let surviving: Vec<_> = batch
+                .iter()
+                .filter(|(candidate, _, _)| {
+                    let remains = git_succeeds(repo_path, &["show-ref", "--verify", "--quiet", "--", &candidate.reference]);
+                    if !remains {
+                        deleted.push(candidate.branch.clone());
+                    }
+                    remains
+                })
+                .collect();
+            if surviving.is_empty() {
+                continue;
+            }
+            let mut arguments = vec!["ls-remote", "--heads", "--", remote];
+            arguments.extend(surviving.iter().map(|(_, branch, _)| branch.as_str()));
+            let output = git_result(repo_path, &arguments)?;
+            let listed = String::from_utf8_lossy(&output.stdout);
+            let on_remote: Option<HashSet<_>> = output
+                .status
+                .success()
+                .then(|| listed.lines().filter_map(|line| line.split_once('\t')).map(|(_, reference)| reference).collect());
+            for (candidate, branch, _) in surviving {
+                let gone = on_remote.as_ref().is_some_and(|on_remote| !on_remote.contains(branch.as_str()));
+                if gone && git_succeeds(repo_path, &["update-ref", "-d", &candidate.reference]) {
+                    deleted.push(candidate.branch.clone());
+                } else {
+                    failed.push(candidate.branch.clone());
+                }
+            }
         }
     }
     Ok(BranchCleanup {
@@ -756,7 +937,8 @@ pub(crate) async fn inferred_squash_merge_edges(repo_path: String) -> Vec<(Strin
 pub(crate) async fn squashed_branch_candidates(repo_path: String) -> Result<Vec<String>, String> {
     let database_path = pull_request_database_path()?;
     tauri::async_runtime::spawn_blocking(move || {
-        merged_branch_candidates(&repo_path, database_path, &branch_worktrees(&repo_path)?.checked_out)
+        let references = merged_branch_candidates(&repo_path, database_path, false, &branch_worktrees(&repo_path)?.checked_out)?;
+        Ok(references.iter().map(|candidate| ref_label(&candidate.reference).to_string()).collect())
     })
         .await
         .map_err(|error| error.to_string())?
@@ -781,11 +963,11 @@ pub(crate) async fn preview_cleanup_candidates(
 pub(crate) async fn delete_squashed_branches(
     repo_path: String,
     options: CleanupOptions,
-    branches: Vec<String>,
+    references: Vec<String>,
 ) -> Result<BranchCleanup, String> {
     let database_path = cleanup_database_path(&options)?;
     tauri::async_runtime::spawn_blocking(move || {
-        delete_cleanup_candidates(&repo_path, &options, database_path, &branches)
+        delete_cleanup_candidates(&repo_path, &options, database_path, &references)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -858,7 +1040,7 @@ mod tests {
         let feature = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
 
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         remove_scratch_repository(&path);
 
         assert_ne!(feature, old_target);
@@ -902,7 +1084,7 @@ mod tests {
 
         std::thread::scope(|scope| {
             for _ in 0..4 {
-                scope.spawn(|| local_squash_merges(&path));
+                scope.spawn(|| squash_merges(&path, false));
             }
         });
         let walks = SQUASH_CANDIDATE_WALKS.get().unwrap().lock().unwrap()[&path];
@@ -925,10 +1107,10 @@ mod tests {
         let tip = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
 
-        local_squash_merges(&path);
+        squash_merges(&path, false);
         let memo = squash_memo(&path, &tip).unwrap();
         let walks = SQUASH_CANDIDATE_WALKS.get().unwrap().lock().unwrap()[&path];
-        local_squash_merges(&path);
+        squash_merges(&path, false);
         let repeated = squash_memo(&path, &tip).unwrap();
         let repeated_walks = SQUASH_CANDIDATE_WALKS.get().unwrap().lock().unwrap()[&path];
         clear_squash_memo(&path);
@@ -950,14 +1132,14 @@ mod tests {
         run(&["commit", "--quiet", "--message", "feature"]);
         let tip = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
-        assert!(local_squash_merges(&path).is_empty());
+        assert!(squash_merges(&path, false).is_empty());
         run(&["merge", "--quiet", "--squash", "feature"]);
         run(&["commit", "--quiet", "--message", "squash feature"]);
         let target = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
 
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         let walks = SQUASH_CANDIDATE_WALKS.get().unwrap().lock().unwrap()[&path];
-        let repeated: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let repeated: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         let repeated_walks = SQUASH_CANDIDATE_WALKS.get().unwrap().lock().unwrap()[&path];
         let reachability_walks = SQUASH_REACHABILITY_WALKS
             .get()
@@ -988,7 +1170,7 @@ mod tests {
         run(&["commit", "--quiet", "--message", "feature b"]);
         let tip = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
-        assert!(local_squash_merges(&path).is_empty());
+        assert!(squash_merges(&path, false).is_empty());
         run(&["merge", "--quiet", "--ff-only", "feature-a"]);
         fs::write(Path::new(&path).join("unrelated.txt"), "unrelated\n").unwrap();
         run(&["add", "."]);
@@ -997,7 +1179,7 @@ mod tests {
         run(&["commit", "--quiet", "--message", "squash feature b"]);
         let target = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
 
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         let memo = squash_memo(&path, &tip).unwrap();
         let base = git_output(&path, &["merge-base", &tip, &target]).unwrap();
         clear_squash_memo(&path);
@@ -1019,14 +1201,14 @@ mod tests {
         run(&["commit", "--quiet", "--message", "first"]);
         let old_tip = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
-        local_squash_merges(&path);
+        squash_merges(&path, false);
         run(&["checkout", "--quiet", "feature"]);
         fs::write(Path::new(&path).join("feature.txt"), "two\n").unwrap();
         run(&["commit", "--quiet", "--all", "--message", "second"]);
         let new_tip = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
 
-        local_squash_merges(&path);
+        squash_merges(&path, false);
         let new_memo = squash_memo(&path, &new_tip);
         let old_memo = squash_memo(&path, &old_tip);
         clear_squash_memo(&path);
@@ -1052,14 +1234,14 @@ mod tests {
         run(&["merge", "--quiet", "--squash", "feature"]);
         run(&["commit", "--quiet", "--message", "squash feature"]);
         let target = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
-        let initial: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let initial: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         assert_eq!(initial.get(&tip), Some(&target));
         run(&["update-ref", "refs/heads/main", &base]);
         run(&["reflog", "expire", "--expire=now", "--all"]);
         run(&["gc", "--prune=now"]);
         assert!(!git_result(&path, &["cat-file", "-e", &target]).unwrap().status.success());
 
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         let memo = squash_memo(&path, &tip).unwrap();
         clear_squash_memo(&path);
         remove_scratch_repository(&path);
@@ -1083,7 +1265,7 @@ mod tests {
         let tip = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
         run(&["checkout", "--quiet", "main"]);
 
-        local_squash_merges(&path);
+        squash_merges(&path, false);
         let memo = squash_memo(&path, &tip);
         clear_squash_memo(&path);
         remove_scratch_repository(&path);
@@ -1120,7 +1302,7 @@ mod tests {
         run(&["commit", "--quiet", "--message", "other work"]);
         run(&["checkout", "--quiet", "main"]);
 
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         remove_scratch_repository(&path);
 
         assert_eq!(edges.get(&squashed), Some(&target));
@@ -1183,7 +1365,7 @@ mod tests {
         let still_open = sha("HEAD");
         run(&["checkout", "--quiet", "main"]);
 
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
         fs::remove_dir_all(&path).unwrap();
 
         assert_eq!(edges.get(&onto_tip), Some(&onto_tip_target), "tree match failed");
@@ -1237,7 +1419,7 @@ mod tests {
         run(&["branch", "--track", "deploy", "origin/production"]);
         run(&["update-ref", "refs/remotes/origin/staging", "main"]);
         crate::git::set_repository_default_branch(path.clone(), Some("refs/remotes/origin/staging".to_string())).unwrap();
-        let options = CleanupOptions { delete_merged_pull_request_branches: false, delete_merged_branches: true, delete_squash_merged_branches: true };
+        let options = CleanupOptions { delete_merged_pull_request_branches: false, delete_merged_branches: true, delete_squash_merged_branches: true, include_remote_branches: false };
         let candidates = cleanup_candidates(&path, &options, None).unwrap();
         let _ = fs::remove_dir_all(&worktree);
         fs::remove_dir_all(&path).unwrap();
@@ -1301,11 +1483,18 @@ mod tests {
         run(&["update-ref", target, "refs/heads/staging"]);
         crate::git::set_repository_default_branch(path.clone(), Some(target.to_string())).unwrap();
         let checked_out = branch_worktrees(&path).unwrap().checked_out;
-        let candidates = || merged_branch_candidates(&path, database_path.clone(), &checked_out).unwrap();
-        assert_eq!(candidates(), ["merged"]);
-        assert_eq!(merged_local_branch_candidates(&path, &checked_out).unwrap(), ["merged"]);
+        let candidates = || {
+            merged_branch_candidates(&path, database_path.clone(), false, &checked_out)
+                .unwrap()
+                .into_iter()
+                .map(|candidate| candidate.reference)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(candidates(), ["refs/heads/merged"]);
+        let merged = merged_into_primary_candidates(&path, false, &checked_out).unwrap();
+        assert_eq!(merged.into_iter().map(|candidate| candidate.reference).collect::<Vec<_>>(), ["refs/heads/merged"]);
         run(&["update-ref", "-d", target]);
-        assert_eq!(candidates(), ["merged"]);
+        assert_eq!(candidates(), ["refs/heads/merged"]);
         let _ = fs::remove_dir_all(&worktree);
         remove_scratch_repository(&path);
     }
@@ -1326,9 +1515,9 @@ mod tests {
         }
         run(&["branch", "unconfirmed"]);
 
-        let options = CleanupOptions { delete_merged_pull_request_branches: false, delete_merged_branches: true, delete_squash_merged_branches: false };
+        let options = CleanupOptions { delete_merged_pull_request_branches: false, delete_merged_branches: true, delete_squash_merged_branches: false, include_remote_branches: false };
         let candidates = cleanup_candidates(&path, &options, None).unwrap();
-        let cleanup = delete_cleanup_candidates(&path, &options, None, &["missing".to_string()]).unwrap();
+        let cleanup = delete_cleanup_candidates(&path, &options, None, &["refs/heads/missing".to_string()]).unwrap();
         let branches = git_output(&path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).unwrap();
         let worktrees = git_output(&path, &["worktree", "list", "--porcelain"]).unwrap();
         remove_scratch_repository(&path);
@@ -1342,6 +1531,143 @@ mod tests {
         assert_eq!(branches.lines().collect::<Vec<_>>(), ["locked", "main", "unconfirmed"]);
         assert!(!worktrees.contains("refs/heads/missing"));
         assert!(worktrees.contains("refs/heads/locked"), "a locked worktree is kept even when its folder is gone");
+    }
+
+    #[test]
+    fn cleanup_ignores_nonstandard_remote_fetch_mappings() {
+        let (path, run) = scratch_repository("cleanup-fetch-refspecs");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "merged"]);
+        run(&["update-ref", "refs/pull/17/head", "HEAD"]);
+        run(&["remote", "add", "origin", "."]);
+        let standard = "refs/heads/*:refs/remotes/origin/*";
+        run(&["config", "--replace-all", "remote.origin.fetch", standard]);
+        for refspec in [
+            "+refs/heads/*:refs/remotes/origin/archive/*",
+            "+refs/pull/*/head:refs/remotes/origin/pr/*",
+            "+refs/heads/merged:remotes/origin/alias",
+        ] {
+            run(&["config", "--add", "remote.origin.fetch", refspec]);
+        }
+        run(&["fetch", "--quiet", "origin"]);
+        run(&["remote", "set-head", "origin", "main"]);
+
+        let options = CleanupOptions {
+            delete_merged_pull_request_branches: false,
+            delete_merged_branches: true,
+            delete_squash_merged_branches: false,
+            include_remote_branches: true,
+        };
+        let references = || {
+            cleanup_candidates(&path, &options, None)
+                .unwrap()
+                .into_iter()
+                .map(|candidate| candidate.reference)
+                .collect::<Vec<_>>()
+        };
+        let candidates = references();
+        run(&["config", "--fixed-value", "--unset-all", "remote.origin.fetch", standard]);
+        let without_standard = references();
+        remove_scratch_repository(&path);
+
+        assert_eq!(candidates, ["refs/heads/merged", "refs/remotes/origin/merged"]);
+        assert_eq!(without_standard, ["refs/heads/merged"]);
+    }
+
+    #[test]
+    fn deletes_merged_remote_branches_on_their_remote() {
+        let (path, run) = scratch_repository("cleanup-remote-branches");
+        let remote = format!("{path}-origin.git");
+        let worktree = format!("{path}-in-use");
+        for stale in [&remote, &worktree] {
+            let _ = fs::remove_dir_all(stale);
+        }
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        for branch in ["merged", "in-use", "kept"] {
+            run(&["branch", branch]);
+        }
+        run(&["checkout", "--quiet", "-b", "open"]);
+        run(&["commit", "--quiet", "--allow-empty", "--message", "open work"]);
+        run(&["checkout", "--quiet", "main"]);
+        run(&["commit", "--quiet", "--allow-empty", "--message", "ahead"]);
+        run(&["init", "--quiet", "--bare", &remote]);
+        run(&["remote", "add", "origin", &remote]);
+        run(&["push", "--quiet", "--set-upstream", "origin", "main", "merged", "in-use", "kept", "open", "merged:refs/heads/moved"]);
+        run(&["fetch", "--quiet", "origin"]);
+        run(&["push", "--quiet", &remote, "open:refs/heads/moved"]);
+        // Newer git also updates the tracking ref on a push to the remote's URL, so the stale fetch is set explicitly.
+        run(&["update-ref", "refs/remotes/origin/moved", "merged"]);
+        let moved_tip = resolve_commit(&path, "open").unwrap();
+        run(&["remote", "set-head", "origin", "main"]);
+        run(&["update-ref", "refs/remotes/origin/stale", "merged"]);
+        run(&["worktree", "add", "--quiet", &worktree, "in-use"]);
+        // Like GitHub, the remote refuses to delete a branch it does not have; it also protects `kept`.
+        let hook = Path::new(&remote).join("hooks/update");
+        fs::write(
+            &hook,
+            "#!/bin/sh\ncase \"$1:$2\" in refs/heads/kept:*|*:0000000000000000000000000000000000000000) exit 1;; esac\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let local = CleanupOptions {
+            delete_merged_pull_request_branches: false,
+            delete_merged_branches: true,
+            delete_squash_merged_branches: false,
+            include_remote_branches: false,
+        };
+        let remote_options = CleanupOptions { include_remote_branches: true, ..local.clone() };
+        let references = |options: &CleanupOptions| {
+            cleanup_candidates(&path, options, None)
+                .unwrap()
+                .into_iter()
+                .map(|candidate| candidate.reference)
+                .collect::<Vec<_>>()
+        };
+        let local_candidates = references(&local);
+        let remote_candidates = references(&remote_options);
+        let cleanup = delete_cleanup_candidates(
+            &path,
+            &remote_options,
+            None,
+            &["merged", "kept", "moved", "stale", "main"].map(|branch| format!("refs/remotes/origin/{branch}")),
+        )
+        .unwrap();
+        let remote_branches = git_output(&remote, &["for-each-ref", "--format=%(refname)", "refs/heads"]).unwrap();
+        let remote_moved_tip = resolve_commit(&remote, "refs/heads/moved");
+        let local_branches = git_output(&path, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]).unwrap();
+        for scratch in [&remote, &worktree, &path] {
+            let _ = fs::remove_dir_all(scratch);
+        }
+
+        assert_eq!(local_candidates, ["refs/heads/kept", "refs/heads/merged"]);
+        assert_eq!(
+            remote_candidates,
+            [
+                "refs/heads/kept",
+                "refs/heads/merged",
+                "refs/remotes/origin/kept",
+                "refs/remotes/origin/merged",
+                "refs/remotes/origin/moved",
+                "refs/remotes/origin/stale",
+            ],
+            "the primary branch, origin/HEAD, unmerged work and the upstream of a checked-out branch stay",
+        );
+        assert_eq!(cleanup.deleted, ["origin/merged", "origin/stale"]);
+        assert_eq!(cleanup.failed, ["origin/kept", "origin/moved"]);
+        assert_eq!(remote_moved_tip.unwrap(), moved_tip);
+        assert_eq!(
+            remote_branches.lines().collect::<Vec<_>>(),
+            ["refs/heads/in-use", "refs/heads/kept", "refs/heads/main", "refs/heads/moved", "refs/heads/open"],
+        );
+        assert!(!local_branches.contains("refs/remotes/origin/merged"));
+        assert!(!local_branches.contains("refs/remotes/origin/stale"));
+        assert!(local_branches.contains("refs/remotes/origin/kept"));
+        assert!(local_branches.contains("refs/heads/merged"));
     }
 
     #[test]
@@ -1359,10 +1685,10 @@ mod tests {
         run(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/stable"]);
 
         let checked_out = HashSet::from(["origin/release/stable".to_string()]);
-        let candidates = merged_local_branch_candidates(&path, &checked_out).unwrap();
+        let candidates = merged_into_primary_candidates(&path, false, &checked_out).unwrap();
         remove_scratch_repository(&path);
 
-        assert_eq!(candidates, ["merged"]);
+        assert_eq!(candidates.iter().map(|candidate| candidate.reference.as_str()).collect::<Vec<_>>(), ["refs/heads/merged"]);
     }
 
     #[test]
@@ -1398,6 +1724,7 @@ mod tests {
         run(&["add", "."]);
         run(&["commit", "--quiet", "--message", "work"]);
         let tip = sha("HEAD");
+        run(&["update-ref", "refs/remotes/origin/unpushed", "HEAD"]);
         run(&["checkout", "--quiet", "main"]);
         run(&["merge", "--quiet", "--squash", "unpushed"]);
         run(&["commit", "--quiet", "--message", "Merge branch 'unpushed'"]);
@@ -1405,19 +1732,43 @@ mod tests {
 
         let primary = primary_revision(&path).unwrap();
         let reference = squash_search_reference(&path).unwrap();
-        let edges: HashMap<_, _> = local_squash_merges(&path).into_iter().collect();
+        let edges: HashMap<_, _> = squash_merges(&path, false).into_iter().collect();
+        let checked_out = HashSet::new();
+        let squash_refs = || {
+            squash_merged_branch_candidates(&path, true, &checked_out)
+                .unwrap()
+                .into_iter()
+                .map(|candidate| candidate.reference)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(squash_refs(), ["refs/heads/unpushed"]);
         run(&["remote", "add", "upstream", "."]);
         let alternate = "refs/remotes/upstream/main";
         run(&["update-ref", alternate, "refs/remotes/origin/main"]);
         crate::git::set_repository_default_branch(path.clone(), Some(alternate.to_string())).unwrap();
         let alternate_reference = squash_search_reference(&path).unwrap();
-        let alternate_candidates = squash_merged_branch_candidates(&path, &HashSet::new()).unwrap();
+        let alternate_candidates = squash_merged_branch_candidates(&path, false, &HashSet::new()).unwrap();
+
+        run(&["update-ref", "refs/remotes/origin/main", "main"]);
+        crate::git::set_repository_default_branch(path.clone(), None).unwrap();
+        assert_eq!(squash_refs(), ["refs/heads/unpushed", "refs/remotes/origin/unpushed"]);
+
+        run(&["branch", "merged", "main"]);
+        run(&["update-ref", "refs/remotes/origin/merged", "merged"]);
+        crate::git::set_repository_default_branch(path.clone(), Some("refs/heads/main".to_string())).unwrap();
+        assert_eq!(squash_refs(), ["refs/heads/unpushed"]);
+        let merged_refs = merged_into_primary_candidates(&path, true, &checked_out)
+            .unwrap()
+            .into_iter()
+            .map(|candidate| candidate.reference)
+            .collect::<Vec<_>>();
+        assert_eq!(merged_refs, ["refs/heads/merged"]);
         fs::remove_dir_all(&path).unwrap();
 
         assert_eq!(primary, "refs/remotes/origin/main");
         assert_eq!(reference, "refs/heads/main");
         assert_eq!(edges.get(&tip), Some(&target));
         assert_eq!(alternate_reference, alternate);
-        assert!(!alternate_candidates.iter().any(|branch| branch == "unpushed"));
+        assert!(!alternate_candidates.iter().any(|candidate| candidate.reference == "refs/heads/unpushed"));
     }
 }

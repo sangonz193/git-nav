@@ -28,6 +28,7 @@ const undoingOffline = mode === "undo-offline"
 const undoingLate = mode === "undo-late" || undoingOffline
 const undoing = mode === "undo" || undoingLate
 const choosingDefault = mode === "repository-default"
+const testingCleanup = mode === "branch-cleanup-selection"
 const testingPreview = mode === "fast-forward-preview"
 const choosingWorktree = mode === "worktree" || undoing
 const window = new Window({ url: "http://localhost" })
@@ -88,6 +89,13 @@ const cleanOptions = {
   deleteMergedPullRequestBranches: false,
   deleteMergedBranches: true,
   deleteSquashMergedBranches: false,
+  includeRemoteBranches: false,
+}
+const cleanupCandidate = {
+  branch: "order-filters",
+  missingWorktrees: [],
+  reference: "refs/heads/order-filters",
+  reasons: ["mergedIntoDefaultBranch"],
 }
 const noop = () => undefined
 const status = Promise.withResolvers<unknown[]>()
@@ -147,6 +155,7 @@ let cleanupReads = 0
 let fastForwardReads = 0
 const staging = "refs/remotes/origin/staging"
 let defaultBranchOverride: string | null = null
+let confirmedCleanup: unknown
 let confirmedFastForward: unknown
 let pendingPreview = Promise.withResolvers<{
   target: string
@@ -210,7 +219,7 @@ const mockCommands = {
         }
       case "worktree_status":
         statusReads.push((args as { repoPath: string }).repoPath)
-        if (undoing || choosingDefault) return []
+        if (undoing || choosingDefault || testingCleanup) return []
         if (testingMenus)
           return [
             {
@@ -231,15 +240,24 @@ const mockCommands = {
         return testingRefresh || testingStash || browser ? [] : status.promise
       case "preview_cleanup_candidates":
         cleanupReads++
-        return defaultBranchOverride ?
-            [
-              {
-                branch: "order-filters",
-                missingWorktrees: [],
-                reasons: ["mergedIntoDefaultBranch"],
-              },
-            ]
-          : []
+        if (testingCleanup) {
+          const { options } = args as { options: typeof cleanOptions }
+          const local = {
+            ...cleanupCandidate,
+            reasons: ["squashMergedPullRequest"],
+          }
+          return options.includeRemoteBranches ?
+              [
+                local,
+                {
+                  ...local,
+                  branch: "origin/order-filters",
+                  reference: "refs/remotes/origin/order-filters",
+                },
+              ]
+            : [local]
+        }
+        return defaultBranchOverride ? [cleanupCandidate] : []
       case "preview_fast_forward_candidates":
         fastForwardReads++
         if (testingPreview) return pendingPreview.promise
@@ -259,6 +277,7 @@ const mockCommands = {
       }
       case "delete_squashed_branches":
         actions.push(command)
+        confirmedCleanup = args
         return { candidates: [], deleted: [], failed: [] }
       case "fast_forward_merged_branches": {
         actions.push(command)
@@ -1457,6 +1476,50 @@ async function testRepositoryDefault() {
   assert.equal((confirmedFastForward as { target: string }).target, staging)
 }
 
+async function testBranchCleanupSelection() {
+  const { button } = await renderUndoPanel()
+  const trigger = () => button("Clean merged branches")!
+  const clean = () => button("Clean branches")!
+  const checkbox = (label: string) =>
+    [
+      ...window.document.querySelectorAll<TestElement>(
+        'label > [role="checkbox"]',
+      ),
+    ].find((element) => element.parentElement?.textContent.startsWith(label))!
+  const local = () => checkbox("order-filters")
+  const remote = () => checkbox("origin/order-filters")
+
+  await waitUntil(() => trigger()?.textContent === "1")
+  await act(async () => trigger().click())
+  assert.equal(local().getAttribute("aria-checked"), "true")
+  await act(async () => local().click())
+  assert.equal(local().getAttribute("aria-checked"), "false")
+  assert.ok(clean().disabled)
+  assert.equal(trigger().textContent, "1")
+  await act(async () => button("Cancel")!.click())
+  await act(async () => trigger().click())
+  assert.equal(local().getAttribute("aria-checked"), "true")
+
+  await act(async () => local().click())
+  await act(async () => checkbox("Also delete matching branches").click())
+  await waitUntil(() => Boolean(remote()))
+  assert.equal(local().getAttribute("aria-checked"), "false")
+  assert.equal(remote().getAttribute("aria-checked"), "true")
+  assert.equal(trigger().textContent, "2")
+  assert.ok(!clean().disabled)
+  await act(async () => clean().click())
+  assert.deepEqual(confirmedCleanup, {
+    repoPath,
+    options: {
+      deleteMergedPullRequestBranches: true,
+      deleteMergedBranches: false,
+      deleteSquashMergedBranches: false,
+      includeRemoteBranches: true,
+    },
+    references: ["refs/remotes/origin/order-filters"],
+  })
+}
+
 async function testUndoAfterWorktreeSwitch() {
   const {
     button,
@@ -1726,6 +1789,7 @@ try {
   if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (choosingDefault) await testRepositoryDefault()
+  else if (testingCleanup) await testBranchCleanupSelection()
   else if (testingPreview) await testFastForwardPreview()
   else if (undoingLate) await testFirstUndoAfterWorktreeSwitch()
   else if (undoing) await testUndoAfterWorktreeSwitch()

@@ -33,7 +33,9 @@ export function BranchCleanupDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Clean merged branches?</AlertDialogTitle>
           <AlertDialogDescription>
-            Selected local branches will be permanently deleted.
+            {cleanOptions.includeRemoteBranches ?
+              "Selected branches will be permanently deleted. Remote branches are deleted on their remote."
+            : "Selected local branches will be permanently deleted."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-3 text-sm">
@@ -50,8 +52,8 @@ export function BranchCleanupDialog({
               }
             />
             <span>
-              Delete branches whose merged pull request head matches the local
-              tip.
+              Delete branches whose tip matches the head of a merged pull
+              request.
             </span>
           </label>
           <label className="flex items-start gap-2">
@@ -89,6 +91,23 @@ export function BranchCleanupDialog({
               the merge.
             </span>
           </label>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={cleanOptions.includeRemoteBranches}
+              className="mt-0.5"
+              onCheckedChange={(checked) =>
+                updateConfig({
+                  cleanOptions: {
+                    includeRemoteBranches: checked === true,
+                  },
+                })
+              }
+            />
+            <span>
+              Also delete matching branches on their remotes. The default branch
+              and remote branches tracked by worktree checkouts are kept.
+            </span>
+          </label>
         </div>
         <div className="max-h-52 overflow-y-auto rounded-lg border p-3 text-sm">
           {cleanup.isPreviewPending && (
@@ -107,17 +126,35 @@ export function BranchCleanupDialog({
                   <h3 className="font-medium">{label}</h3>
                   <ul className="font-mono text-xs text-muted-foreground">
                     {candidates.map((candidate) => (
-                      <li key={candidate.branch}>
-                        {candidate.branch}
-                        {candidate.missingWorktrees.length > 0 && (
-                          <span
-                            className="font-sans"
-                            title={candidate.missingWorktrees.join("\n")}
-                          >
-                            {" "}
-                            · worktree folder missing
+                      <li key={candidate.reference}>
+                        <label className="flex items-start gap-2">
+                          <Checkbox
+                            checked={
+                              !cleanup.excludedReferences.has(
+                                candidate.reference,
+                              )
+                            }
+                            className="mt-0.5 after:inset-0"
+                            onCheckedChange={(checked) =>
+                              cleanup.setCandidateChecked(
+                                candidate.reference,
+                                checked === true,
+                              )
+                            }
+                          />
+                          <span>
+                            {candidate.branch}
+                            {candidate.missingWorktrees.length > 0 && (
+                              <span
+                                className="font-sans"
+                                title={candidate.missingWorktrees.join("\n")}
+                              >
+                                {" "}
+                                · worktree folder missing
+                              </span>
+                            )}
                           </span>
-                        )}
+                        </label>
                       </li>
                     ))}
                   </ul>
@@ -133,8 +170,7 @@ export function BranchCleanupDialog({
           <Button
             disabled={
               cleanup.isPending ||
-              !preview ||
-              preview.length === 0 ||
+              cleanup.selectedCount === 0 ||
               Boolean(previewError)
             }
             onClick={() => cleanup.clean()}
