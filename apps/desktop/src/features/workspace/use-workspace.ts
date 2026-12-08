@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import {
@@ -30,11 +35,21 @@ import {
 
 const REPOSITORIES_OPENED_EVENT = "repositories-opened"
 const SIDEBAR_PROJECTS_CHANGED_EVENT = "sidebar-projects-changed"
-const SIDEBAR_PROJECTS_KEY = ["sidebar-projects"]
 const SIDEBAR_REFRESH_INTERVAL = 30_000
 const BROWSER_WORKSPACE_KEY = "git-nav.workspace"
 // A stalled save must not leave the sidebar unresponsive, the same bound a closing window gets.
 const LAYOUT_FLUSH_TIMEOUT = 1_000
+
+export const sidebarProjectsOptions = queryOptions({
+  queryKey: ["sidebar-projects"],
+  queryFn: () => invoke<Project[]>("sidebar_projects"),
+  refetchInterval: SIDEBAR_REFRESH_INTERVAL,
+})
+
+export const windowSessionOptions = queryOptions({
+  queryKey: ["window-session"],
+  queryFn: () => invoke<WorkspaceState>("window_session"),
+})
 
 function storedBrowserWorkspace() {
   try {
@@ -72,13 +87,9 @@ export function useWorkspace(
   const saving = useRef(Promise.resolve())
   const [openedRepository, setOpenedRepository] =
     useState<OpenedRepository | null>(null)
-  const projects = useQuery({
-    queryKey: SIDEBAR_PROJECTS_KEY,
-    queryFn: () => invoke<Project[]>("sidebar_projects"),
-    refetchInterval: SIDEBAR_REFRESH_INTERVAL,
-  })
+  const projects = useQuery(sidebarProjectsOptions)
   const refreshProjects = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: SIDEBAR_PROJECTS_KEY }),
+    () => queryClient.invalidateQueries(sidebarProjectsOptions),
     [queryClient],
   )
 
@@ -189,8 +200,7 @@ export function useWorkspace(
   const subscribed = useRef(false)
   const loaded = useRef(false)
   const { data: session, error: sessionError } = useQuery({
-    queryKey: ["window-session"],
-    queryFn: () => invoke<WorkspaceState>("window_session"),
+    ...windowSessionOptions,
     enabled: listening,
     // A remount must read the session again rather than restore a cached one.
     gcTime: 0,

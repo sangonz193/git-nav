@@ -25,6 +25,7 @@ import {
   worktreeBranchState,
 } from "./commit-graph"
 import type { SyncKind } from "./repository-sync"
+import { repositoryReferencesOptions } from "./use-repository-references"
 import { useRepositorySync } from "./use-repository-sync"
 import {
   getWorktreeStatusCache,
@@ -113,9 +114,7 @@ export function useGraphData({
     // The next poll adopts whatever the re-stream lands on rather than refreshing again on top of it.
     fingerprint.current = null
     fingerprintGeneration.current += 1
-    void queryClient.invalidateQueries({
-      queryKey: ["repository-references", repoPath],
-    })
+    void queryClient.invalidateQueries(repositoryReferencesOptions(repoPath))
     const current = requestedWindow.current
     setGraphOffset(current.pending ? current.request.offset : null, true)
   }, [queryClient, repoPath, setGraphOffset])

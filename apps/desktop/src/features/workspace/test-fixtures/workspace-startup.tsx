@@ -78,7 +78,7 @@ mockIPC(
   { shouldMockEvents: true },
 )
 
-const { useWorkspace } = await import("../use-workspace")
+const { useWorkspace, windowSessionOptions } = await import("../use-workspace")
 let workspace: ReturnType<typeof useWorkspace> | undefined
 let renders = 0
 export function Harness() {
@@ -128,7 +128,7 @@ assert.deepEqual(cleared, [])
 
 session = { active: first }
 const rendersBeforeRefetch = renders
-await act(async () => client.refetchQueries({ queryKey: ["window-session"] }))
+await act(async () => client.refetchQueries(windowSessionOptions))
 await waitUntil(() => renders > rendersBeforeRefetch)
 assert.equal(requests.filter((name) => name === "window_session").length, 2)
 assert.deepEqual(workspace.state, { active: second })

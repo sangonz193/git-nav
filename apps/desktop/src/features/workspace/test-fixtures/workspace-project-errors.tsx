@@ -36,6 +36,7 @@ globalThis.fetch = Object.assign(
   { preconnect: globalThis.fetch.preconnect },
 )
 const { WorkspaceWindow } = await import("../workspace-window")
+const { sidebarProjectsOptions } = await import("../use-workspace")
 notifyManager.setScheduler(queueMicrotask)
 notifyManager.setNotifyFunction((callback) => {
   act(callback)
@@ -87,7 +88,7 @@ function errorVisible() {
 await waitFor(errorVisible)
 failing = false
 await act(async () => {
-  await client.invalidateQueries({ queryKey: ["sidebar-projects"] })
+  await client.invalidateQueries(sidebarProjectsOptions)
 })
 await waitFor(() => {
   assert.equal(container.querySelector('[role="alert"]'), null)
@@ -95,7 +96,7 @@ await waitFor(() => {
 })
 failing = true
 await act(async () => {
-  await client.invalidateQueries({ queryKey: ["sidebar-projects"] })
+  await client.invalidateQueries(sidebarProjectsOptions)
 })
 await waitFor(errorVisible)
 assert.match(
@@ -104,7 +105,7 @@ assert.match(
 )
 failing = false
 await act(async () => {
-  await client.invalidateQueries({ queryKey: ["sidebar-projects"] })
+  await client.invalidateQueries(sidebarProjectsOptions)
 })
 await waitFor(() => {
   assert.equal(container.querySelector('[role="alert"]'), null)
@@ -112,7 +113,7 @@ await waitFor(() => {
 })
 projects = []
 await act(async () => {
-  await client.invalidateQueries({ queryKey: ["sidebar-projects"] })
+  await client.invalidateQueries(sidebarProjectsOptions)
 })
 await waitFor(() => {
   assert.match(container.textContent ?? "", /Open a repository to get started/)
