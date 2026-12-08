@@ -1,3 +1,4 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Download,
   Ellipsis,
@@ -20,6 +21,10 @@ import {
 } from "@workspace/shadcn/components/dropdown-menu"
 import { toast } from "sonner"
 import { invoke, isDesktop } from "@/lib/ipc"
+import {
+  commandLineLinkOptions,
+  type CommandLineLink,
+} from "./command-line-link"
 import { NetworkSharingDialog } from "../sharing/sharing-controls"
 import {
   checkForUpdateNow,
@@ -33,9 +38,8 @@ import {
   type DesktopAppCommand,
 } from "./app-menu-shortcuts"
 
-type CommandLineLink = {
-  path: string | null
-  state: "elsewhere" | "installed" | "missing" | "unsupported"
+function reportCommandError(error: unknown) {
+  toast.error("Could not run the command.", { description: String(error) })
 }
 
 function runDesktopCommand(command: DesktopAppCommand) {
@@ -54,6 +58,10 @@ function runDesktopCommand(command: DesktopAppCommand) {
 }
 
 export function AppKeyboardShortcuts() {
+  const { mutate: runCommand } = useMutation({
+    mutationFn: runDesktopCommand,
+    onError: reportCommandError,
+  })
   useEffect(() => {
     if (!isDesktop) {
       return
@@ -65,15 +73,11 @@ export function AppKeyboardShortcuts() {
         return
       }
       event.preventDefault()
-      runDesktopCommand(command).catch((error) => {
-        toast.error("Could not run the command.", {
-          description: String(error),
-        })
-      })
+      runCommand(command)
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [runCommand])
   return null
 }
 
@@ -89,37 +93,43 @@ export function AppMenuButton() {
   const [isSharingOpen, setIsSharingOpen] = useState(false)
   const availableUpdate = useAvailableUpdate()
   const version = useAppVersion()
-  const [commandLine, setCommandLine] = useState<CommandLineLink | null>(null)
+  const client = useQueryClient()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const { data, isError } = useQuery({
+    ...commandLineLinkOptions,
+    enabled: menuOpen,
+  })
+  const commandLine = isError ? null : data
+  const { mutate: runCommand } = useMutation({
+    mutationFn: runDesktopCommand,
+    onError: reportCommandError,
+  })
+  const { mutate: checkForUpdate } = useMutation({
+    mutationFn: checkForUpdateNow,
+  })
+  const { mutate: installUpdate } = useMutation({
+    mutationFn: installAvailableUpdate,
+  })
   const shortcutPrefix = usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
 
-  function reportCommandError(error: unknown) {
-    toast.error("Could not run the command.", { description: String(error) })
-  }
-
-  async function installCommandLineTool() {
-    try {
-      const link = await invoke<CommandLineLink>("install_command_line_link")
-      setCommandLine(link)
+  const installCommandLineTool = useMutation({
+    mutationFn: () => invoke<CommandLineLink>("install_command_line_link"),
+    onSuccess: async (link) => {
+      await client.cancelQueries(commandLineLinkOptions)
+      client.setQueryData(commandLineLinkOptions.queryKey, link)
       toast("Command line tool installed", {
         description: `Run git nav . from ${link.path ?? "your shell"}.`,
       })
-    } catch (error) {
+    },
+    onError: (error) =>
       toast("Could not install the command line tool", {
         description: String(error),
-      })
-    }
-  }
+      }),
+  })
 
   return (
     <>
-      <DropdownMenu
-        onOpenChange={(open) => {
-          if (!open) return
-          invoke<CommandLineLink>("command_line_link")
-            .then(setCommandLine)
-            .catch(() => setCommandLine(null))
-        }}
-      >
+      <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           aria-label={
             availableUpdate ?
@@ -134,11 +144,7 @@ export function AppMenuButton() {
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() =>
-              runDesktopCommand("new-window").catch(reportCommandError)
-            }
-          >
+          <DropdownMenuItem onSelect={() => runCommand("new-window")}>
             <Rows3 />
             New Window
             <Shortcut>{shortcutPrefix}N</Shortcut>
@@ -149,44 +155,35 @@ export function AppMenuButton() {
             Share on Network…
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() =>
-              runDesktopCommand("zoom-in").catch(reportCommandError)
-            }
-          >
+          <DropdownMenuItem onSelect={() => runCommand("zoom-in")}>
             <ZoomIn />
             Zoom In
             <Shortcut>{shortcutPrefix}=</Shortcut>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() =>
-              runDesktopCommand("zoom-out").catch(reportCommandError)
-            }
-          >
+          <DropdownMenuItem onSelect={() => runCommand("zoom-out")}>
             <ZoomOut />
             Zoom Out
             <Shortcut>{shortcutPrefix}-</Shortcut>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() =>
-              runDesktopCommand("actual-size").catch(reportCommandError)
-            }
-          >
+          <DropdownMenuItem onSelect={() => runCommand("actual-size")}>
             <Maximize />
             Actual Size
             <Shortcut>{shortcutPrefix}0</Shortcut>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           {availableUpdate && (
-            <DropdownMenuItem onSelect={() => void installAvailableUpdate()}>
+            <DropdownMenuItem onSelect={() => installUpdate()}>
               <Download />
               Install Update {availableUpdate}
             </DropdownMenuItem>
           )}
           {commandLine && commandLine.state !== "unsupported" && (
             <DropdownMenuItem
-              disabled={commandLine.state === "installed"}
-              onSelect={() => void installCommandLineTool()}
+              disabled={
+                commandLine.state === "installed" ||
+                installCommandLineTool.isPending
+              }
+              onSelect={() => installCommandLineTool.mutate()}
             >
               <SquareTerminal />
               {commandLine.state === "installed" ?
@@ -194,7 +191,7 @@ export function AppMenuButton() {
               : "Install Command Line Tool"}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => void checkForUpdateNow()}>
+          <DropdownMenuItem onSelect={() => checkForUpdate()}>
             <RefreshCw />
             Check for Updates…
           </DropdownMenuItem>
