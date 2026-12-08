@@ -46,6 +46,15 @@ fn asset(path: &str) -> Option<&'static [u8]> {
 
 const TOKEN_COOKIE: &str = "git_nav_token";
 
+// Browsers fetch the manifest and its icons without the auth cookie when installing the app.
+const INSTALL_ASSETS: &[&str] = &[
+    "/manifest.webmanifest",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/icon-maskable-512.png",
+    "/apple-touch-icon.png",
+];
+
 #[derive(Clone)]
 pub(crate) struct Options {
     pub host: IpAddr,
@@ -526,6 +535,10 @@ async fn authenticate(
         return next.run(request).await;
     };
 
+    if INSTALL_ASSETS.contains(&request.uri().path()) {
+        return next.run(request).await;
+    }
+
     if cookie_token(&request).as_deref() == Some(expected.as_str()) {
         return next.run(request).await;
     }
@@ -563,19 +576,23 @@ async fn static_asset(uri: Uri) -> Response {
         return index_html();
     };
     let mime = mime_guess::from_path(path).first_or_octet_stream();
-    let cache = if path == "index.html" {
-        "no-cache"
-    } else {
-        "public, max-age=31536000, immutable"
-    };
     (
         [
             (header::CONTENT_TYPE, mime.as_ref()),
-            (header::CACHE_CONTROL, cache),
+            (header::CACHE_CONTROL, cache_control(path)),
         ],
         contents,
     )
         .into_response()
+}
+
+// Only Vite's build output under `assets/` carries a content hash in its file name.
+fn cache_control(path: &str) -> &'static str {
+    if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
 }
 
 fn index_html() -> Response {
@@ -924,6 +941,35 @@ mod tests {
         assert!(head.to_ascii_lowercase().contains("content-type: image/png"), "{head}");
         assert_eq!(body, b"\x89PNG\0served");
         assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
+    }
+
+    #[test]
+    fn install_assets_skip_authentication() {
+        let server = start(Options {
+            token: Some("secret".to_string()),
+            ..local_options(0)
+        })
+        .unwrap();
+        let port = server.state().port.unwrap();
+
+        let (manifest, _) = http_get(port, "/manifest.webmanifest");
+        let (icon, _) = http_get(port, "/icon-512.png");
+        let (index, _) = http_get(port, "/");
+        let (lookalike, _) = http_get(port, "/manifest.webmanifest/x");
+        assert!(server.stop());
+
+        assert!(!manifest.starts_with("HTTP/1.1 401"), "{manifest}");
+        assert!(!icon.starts_with("HTTP/1.1 401"), "{icon}");
+        assert!(index.starts_with("HTTP/1.1 401"), "{index}");
+        assert!(lookalike.starts_with("HTTP/1.1 401"), "{lookalike}");
+    }
+
+    #[test]
+    fn only_hashed_build_output_is_cached_as_immutable() {
+        assert_eq!(cache_control("assets/index-a1b2c3.js"), "public, max-age=31536000, immutable");
+        assert_eq!(cache_control("manifest.webmanifest"), "no-cache");
+        assert_eq!(cache_control("icon-512.png"), "no-cache");
+        assert_eq!(cache_control("index.html"), "no-cache");
     }
 
     #[test]
