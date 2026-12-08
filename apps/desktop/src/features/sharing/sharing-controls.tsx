@@ -4,6 +4,7 @@ import {
   MonitorSmartphone,
   QrCode,
   Settings,
+  Smartphone,
   SquarePen,
   X,
 } from "lucide-react"
@@ -45,6 +46,7 @@ import {
   type SharingState,
   useSharingState,
 } from "./sharing-state"
+import { usePairingCode } from "./pairing-code"
 
 function entryUrl(state: SharingState | null) {
   return state?.entryUrls[0] ?? ""
@@ -307,6 +309,13 @@ function SharingQrDialog({
   const [isStopping, setIsStopping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const url = entryUrl(state)
+  const pairing = usePairingCode(setError)
+  const pairingCode = pairing.data
+
+  function changeOpen(next: boolean) {
+    if (!next) pairing.reset()
+    onOpenChange(next)
+  }
 
   async function rotateLink() {
     setError(null)
@@ -325,7 +334,7 @@ function SharingQrDialog({
     setIsStopping(true)
     try {
       await invoke<SharingState>("stop_sharing")
-      onOpenChange(false)
+      changeOpen(false)
     } catch (message) {
       setError(String(message))
     } finally {
@@ -334,7 +343,7 @@ function SharingQrDialog({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog onOpenChange={changeOpen} open={open}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Open Git Nav on another device</DialogTitle>
@@ -365,6 +374,33 @@ function SharingQrDialog({
             ))}
           </div>
         )}
+        {state?.pairing && (
+          <>
+            {pairingCode && (
+              <div className="grid justify-items-center gap-1">
+                <p className="font-mono text-2xl font-semibold tracking-[0.3em]">
+                  {pairingCode.code}
+                </p>
+                <p className="text-center text-sm text-muted-foreground">
+                  Enter this code on the device's sign-in screen. It works once
+                  and expires in {Math.round(pairingCode.expiresInSeconds / 60)}{" "}
+                  minutes.
+                </p>
+              </div>
+            )}
+            <Button
+              disabled={pairing.isPending || isRotating || isStopping}
+              onClick={() => pairing.mutate()}
+              type="button"
+              variant="outline"
+            >
+              {pairing.isPending ?
+                <LoaderCircle className="animate-spin" />
+              : <Smartphone />}
+              {pairingCode ? "New code" : "Pair a device"}
+            </Button>
+          </>
+        )}
         <p className="text-sm text-muted-foreground">
           Creating a new link invalidates existing browser cookies.
         </p>
@@ -372,7 +408,10 @@ function SharingQrDialog({
         <DialogFooter>
           <Button
             disabled={isRotating || isStopping}
-            onClick={onSettings}
+            onClick={() => {
+              changeOpen(false)
+              onSettings()
+            }}
             type="button"
             variant="outline"
           >
@@ -428,10 +467,7 @@ function SharingDialogs({
     <>
       <SharingQrDialog
         onOpenChange={setQrOpen}
-        onSettings={() => {
-          setQrOpen(false)
-          setSettingsOpen(true)
-        }}
+        onSettings={() => setSettingsOpen(true)}
         open={qrOpen}
         showStop={showStop}
         state={state}

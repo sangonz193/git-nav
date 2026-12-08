@@ -74,6 +74,12 @@ to turn sharing off. `git-nav serve --foreground` runs only the HTTP server for 
 and browser development; because it runs without the desktop app there are no windows to track, so
 worktrees never show as open.
 
+A browser without the cookie, such as the browser build installed as an app, opens Git Nav on a
+sign-in screen. There it can sign in with a pairing code instead of the link: choose Pair a device in
+the desktop app's sharing dialog and enter the code. A code works once and expires after five minutes
+or five wrong attempts. Servers started with `--foreground` have no desktop app to show a code, so
+their sign-in screen only asks for the link.
+
 `settings.json` also accepts `serve.host`, `serve.port`, and `serve.publicUrl`. `serve.host` accepts
 `127.0.0.1` (the default) or `0.0.0.0`; `serve.port` sets the listening port; and `serve.publicUrl`
 replaces the printed entry URL, for example when serving through a proxy. The proxy must serve Git
