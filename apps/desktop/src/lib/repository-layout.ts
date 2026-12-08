@@ -9,6 +9,7 @@ import type {
   WorkingTreePanelUserPreferences,
 } from "./panel-params"
 
+import { invoke } from "./ipc"
 import { createUserWinningRestore } from "./pending-restore"
 import { EMPTY_TREE_REF, WORKTREE_REF } from "./repository-constants"
 
@@ -273,6 +274,13 @@ export async function closeRepositoryWindowAfterSaving(
     globalThis.clearTimeout(timeout)
     await destroy()
   }
+}
+
+export function saveProjectLayout(
+  args: Record<string, unknown>,
+  keepalive?: boolean,
+) {
+  return invoke<void>("save_project_layout", args, { keepalive })
 }
 
 export function repositoryLayoutSaveScheduler<Snapshot>(
