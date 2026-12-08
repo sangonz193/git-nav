@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
-import { indexPullRequests } from "./commit-graph"
+import {
+  chipsContainSelectedRef,
+  displayRefs,
+  indexPullRequests,
+} from "./commit-graph"
 import type {
   BranchPullRequest,
   BranchSync,
@@ -340,6 +344,24 @@ describe("commitChips", () => {
     )
     expect(chips).toHaveLength(1)
     expect(chips[0].kind).toBe("remote")
+  })
+
+  test("a hidden selected tag does not count as a selected chip on the checkout row", () => {
+    const tag = "tag: refs/tags/v1"
+    const checkout = commit("a", ["HEAD -> refs/heads/main", tag])
+    const [ref] = displayRefs([tag])
+    const selection = { ref, sha: checkout.hash }
+    const shown = commitChips(checkout, context())
+    const hidden = commitChips(
+      checkout,
+      context({ chipKinds: { ...DEFAULT_VIEW_CONFIG.chipKinds, tag: false } }),
+    )
+
+    expect(chipsContainSelectedRef(shown, checkout.hash, selection)).toBe(true)
+    expect(hidden.map((chip) => chip.kind)).toEqual(["branch"])
+    expect(chipsContainSelectedRef(hidden, checkout.hash, selection)).toBe(
+      false,
+    )
   })
 
   test("keeps a stash on the commit it was made from", () => {
