@@ -31,7 +31,14 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
 import { cn } from "@workspace/shadcn/lib/utils"
-import { createContext, Fragment, useContext, type ReactNode } from "react"
+import { useIsMobile } from "@workspace/shadcn/hooks/use-mobile"
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useId,
+  type ReactNode,
+} from "react"
 
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 import {
@@ -54,6 +61,8 @@ import {
 import { pullRequestIcon } from "./chip-body"
 import { ChipMenuTrigger } from "./chip-menu-trigger"
 import { LabelText } from "./commit-operation-menu"
+import { MenuSheetPage } from "./menu-sheet"
+import { useMenuSheet } from "./menu-sheet-context"
 import { BranchPicker, ComparePicker } from "./ref-picker"
 import {
   applicableOperations,
@@ -97,10 +106,13 @@ export const dropdownMenuComponents: RefMenuComponents = {
 }
 // A submenu in the sheet opens as a dropdown beside its row, and everything inside it is a menu item.
 const InDropdown = createContext(false)
+// On a phone a submenu is a page of the menu sheet instead, named by the id this holds.
+const SheetSubmenu = createContext<string | null>(null)
 
 export const listMenuComponents: RefMenuComponents = {
   Item: (props) => {
     const { children, className, disabled, onSelect, title } = props
+    const sheet = useMenuSheet()
     if (useContext(InDropdown)) {
       return <dropdownMenuComponents.Item {...props} />
     }
@@ -108,7 +120,10 @@ export const listMenuComponents: RefMenuComponents = {
       <button
         className={cn("commit-graph-details-action", className)}
         disabled={disabled}
-        onClick={onSelect}
+        onClick={() => {
+          onSelect?.()
+          sheet?.close()
+        }}
         title={title}
         type="button"
       >
@@ -124,29 +139,68 @@ export const listMenuComponents: RefMenuComponents = {
     useContext(InDropdown) ?
       <dropdownMenuComponents.Separator />
     : <hr className="commit-graph-details-separator" />,
-  Sub: ({ children }) =>
-    useContext(InDropdown) ?
-      <dropdownMenuComponents.Sub>{children}</dropdownMenuComponents.Sub>
-    : <DropdownMenu>{children}</DropdownMenu>,
-  SubContent: ({ children }) =>
-    useContext(InDropdown) ?
-      <dropdownMenuComponents.SubContent>
-        {children}
-      </dropdownMenuComponents.SubContent>
-    : <DropdownMenuContent align="start" side="left">
+  Sub: ({ children }) => {
+    const id = useId()
+    const mobile = useIsMobile()
+    if (useContext(InDropdown)) {
+      return <dropdownMenuComponents.Sub>{children}</dropdownMenuComponents.Sub>
+    }
+    return mobile ?
+        <SheetSubmenu.Provider value={id}>{children}</SheetSubmenu.Provider>
+      : <DropdownMenu>{children}</DropdownMenu>
+  },
+  SubContent: ({ children }) => {
+    const page = useContext(SheetSubmenu)
+    if (useContext(InDropdown)) {
+      return (
+        <dropdownMenuComponents.SubContent>
+          {children}
+        </dropdownMenuComponents.SubContent>
+      )
+    }
+    if (page !== null) {
+      return <MenuSheetPage id={page}>{children}</MenuSheetPage>
+    }
+    return (
+      <DropdownMenuContent align="start" side="left">
         <InDropdown.Provider value>{children}</InDropdown.Provider>
-      </DropdownMenuContent>,
-  SubTrigger: ({ children, ...props }) =>
-    useContext(InDropdown) ?
-      <dropdownMenuComponents.SubTrigger {...props}>
-        {children}
-      </dropdownMenuComponents.SubTrigger>
-    : <DropdownMenuTrigger asChild>
+      </DropdownMenuContent>
+    )
+  },
+  SubTrigger: ({ children, ...props }) => {
+    const page = useContext(SheetSubmenu)
+    const sheet = useMenuSheet()
+    if (useContext(InDropdown)) {
+      return (
+        <dropdownMenuComponents.SubTrigger {...props}>
+          {children}
+        </dropdownMenuComponents.SubTrigger>
+      )
+    }
+    if (page !== null && sheet) {
+      return (
+        <button
+          aria-describedby={props["aria-describedby"]}
+          aria-haspopup="dialog"
+          aria-label={props["aria-label"]}
+          className="commit-graph-details-action"
+          onClick={() => sheet.push({ id: page, title: children })}
+          type="button"
+        >
+          {children}
+          <ChevronRight className="ml-auto" />
+        </button>
+      )
+    }
+    return (
+      <DropdownMenuTrigger asChild>
         <button className="commit-graph-details-action" type="button">
           {children}
           <ChevronRight className="ml-auto" />
         </button>
-      </DropdownMenuTrigger>,
+      </DropdownMenuTrigger>
+    )
+  },
 }
 
 type OperationEntry = ReturnType<typeof applicableOperations>[number]

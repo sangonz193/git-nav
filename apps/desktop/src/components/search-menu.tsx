@@ -116,6 +116,8 @@ export function SearchMenu({
         <div className="min-w-0 flex-1">
           <CommandInput
             aria-label={inputLabel}
+            autoCapitalize="none"
+            autoCorrect="off"
             onKeyDown={(event) => {
               if (event.key === "Home" || event.key === "End")
                 event.stopPropagation()
@@ -123,6 +125,7 @@ export function SearchMenu({
             onValueChange={onQueryChange}
             placeholder={placeholder}
             ref={field}
+            spellCheck={false}
             value={query}
           />
         </div>

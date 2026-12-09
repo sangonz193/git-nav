@@ -1,7 +1,7 @@
-import { ContextMenuItem } from "@workspace/shadcn/components/context-menu"
 import { MousePointerClick } from "lucide-react"
 
 import { type Commit, type CommitSelection, type RowChip } from "./commit-graph"
+import type { RefMenuComponents } from "./commit-operations"
 import {
   chipMenuSections,
   contextMenuComponents,
@@ -14,6 +14,7 @@ export function RowContextMenuBody({
   canSelectRange,
   chips,
   commit,
+  components = contextMenuComponents,
   index,
   menus,
   selectRangeTo,
@@ -22,28 +23,30 @@ export function RowContextMenuBody({
   canSelectRange: (index: number) => boolean
   chips: RowChip[]
   commit: Commit
+  components?: RefMenuComponents
   index: number
   menus: ChipMenuContext
   selectRangeTo: (commit: Commit) => void
   targetForRow: (index: number) => CommitSelection
 }) {
   const target = targetForRow(index)
+  const { Item } = components
   return rowMenuSections(
     menus,
     target,
     chips,
     commit.hash,
-    contextMenuComponents,
+    components,
     [
-      <ContextMenuItem key="select" onSelect={() => menus.selectCommit(commit)}>
+      <Item key="select" onSelect={() => menus.selectCommit(commit)}>
         <MousePointerClick />
         {target.commits.length > 1 ? "Select only this commit" : "Select"}
-      </ContextMenuItem>,
+      </Item>,
       canSelectRange(index) && (
-        <ContextMenuItem key="range" onSelect={() => selectRangeTo(commit)}>
+        <Item key="range" onSelect={() => selectRangeTo(commit)}>
           <MousePointerClick />
           Select range to here
-        </ContextMenuItem>
+        </Item>
       ),
     ].filter(Boolean),
   )

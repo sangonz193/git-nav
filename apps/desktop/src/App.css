@@ -604,8 +604,10 @@ body {
   width: 100%;
 }
 
-.commit-graph-details-action:hover:not(:disabled) {
-  background: var(--muted);
+@media (hover: hover) {
+  .commit-graph-details-action:hover:not(:disabled) {
+    background: var(--muted);
+  }
 }
 
 /* Faded rather than recoloured, as menu items are, so a destructive action still reads as disabled. */
