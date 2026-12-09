@@ -7,7 +7,6 @@ import {
 } from "react"
 import { flushSync } from "react-dom"
 
-const EDGE_WIDTH = 40
 const DRAG_THRESHOLD = 12
 const FLICK_SPEED = 0.5
 const FLICK_WINDOW = 80
@@ -68,23 +67,24 @@ export function sidebarSwipeVelocity(samples: Sample[], release: Sample) {
     : 0
 }
 
-function anotherDialogOpen(panel: HTMLElement | null) {
+function anotherDialogOrMenuOpen(panel: HTMLElement | null) {
   return Array.from(
     document.querySelectorAll(
-      ':is([role="dialog"], [role="alertdialog"])[data-state="open"]',
+      ':is([role="dialog"], [role="alertdialog"], [role="menu"])[data-state="open"]',
     ),
-  ).some((dialog) => dialog !== panel)
+  ).some((element) => element !== panel)
 }
 
-function canScrollHorizontally(
+export function ownsHorizontalSwipe(
   path: (EventTarget | undefined)[],
   swipeLeft: boolean,
 ) {
   for (const element of path) {
     if (!(element instanceof Element)) continue
+    const { touchAction, overflowX, direction } = getComputedStyle(element)
+    if (!swipeLeft && touchAction === "none") return true
     const range = element.scrollWidth - element.clientWidth
     if (range <= 0) continue
-    const { overflowX, direction } = getComputedStyle(element)
     if (overflowX !== "auto" && overflowX !== "scroll") continue
     const min = direction === "rtl" ? -range : 0
     const max = direction === "rtl" ? 0 : range
@@ -204,11 +204,10 @@ export function useSidebarSwipe(
       if (
         pointerType === "pen" ||
         ("touchType" in touch && touch.touchType === "stylus") ||
-        (startedOpen ?
-          !panel || !path.includes(panel)
-        : touch.clientX > EDGE_WIDTH) ||
-        anotherDialogOpen(panel) ||
-        canScrollHorizontally(path, startedOpen)
+        // Android's back gesture owns the screen edge, so opening starts anywhere.
+        (startedOpen && (!panel || !path.includes(panel))) ||
+        anotherDialogOrMenuOpen(panel) ||
+        ownsHorizontalSwipe(path, startedOpen)
       )
         return
       swipe = {
@@ -235,7 +234,7 @@ export function useSidebarSwipe(
         if (
           intent === "ignore" ||
           isOpen() !== swipe.startedOpen ||
-          anotherDialogOpen(panelRef.current)
+          anotherDialogOrMenuOpen(panelRef.current)
         ) {
           swipe = null
           return
@@ -265,7 +264,7 @@ export function useSidebarSwipe(
         })
         settle(
           drag,
-          anotherDialogOpen(panelRef.current) ?
+          anotherDialogOrMenuOpen(panelRef.current) ?
             swipe.startedOpen
           : sidebarSwipeOpen(progress, velocity, swipe.startedOpen),
         )

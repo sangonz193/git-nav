@@ -1,11 +1,55 @@
 import { describe, expect, test } from "bun:test"
+import { Window } from "happy-dom"
 
 import {
+  ownsHorizontalSwipe,
   sidebarSwipeIntent,
   sidebarSwipeOpen,
   sidebarSwipeProgress,
   sidebarSwipeVelocity,
 } from "./use-sidebar-swipe"
+
+test("a touch-action none control owns a swipe to open the sidebar", async () => {
+  const window = new Window()
+  const globals = {
+    Element: window.Element,
+    getComputedStyle: window.getComputedStyle.bind(window),
+  }
+  const previous = Object.keys(globals).map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+  )
+  for (const [name, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  }
+  try {
+    const control = window.document.createElement("div")
+    const child = window.document.createElement("span")
+    control.append(child)
+    window.document.body.append(control)
+    const path = [child, control, window.document] as unknown as EventTarget[]
+
+    child.style.touchAction = "none"
+    expect(ownsHorizontalSwipe(path, false)).toBe(true)
+
+    child.style.touchAction = "auto"
+    control.style.touchAction = "none"
+    expect(ownsHorizontalSwipe(path, false)).toBe(true)
+    expect(ownsHorizontalSwipe(path, true)).toBe(false)
+
+    control.style.touchAction = "pan-x"
+    expect(ownsHorizontalSwipe(path, false)).toBe(false)
+  } finally {
+    for (const [name, descriptor] of previous) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor)
+      } else {
+        Reflect.deleteProperty(globalThis, name)
+      }
+    }
+    await window.happyDOM.close()
+  }
+})
 
 describe("sidebar swipe intent", () => {
   test("waits for a clearly horizontal move in the direction of travel", () => {
