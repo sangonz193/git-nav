@@ -18,6 +18,7 @@ import { RepositorySidebar } from "./repository-sidebar"
 import { SidebarHandle } from "./sidebar-handle"
 import { SidebarToggleContext } from "./sidebar-toggle-context"
 import { useSidebar } from "./use-sidebar"
+import { useSidebarSwipe } from "./use-sidebar-swipe"
 import { useWorkspace } from "./use-workspace"
 
 export function WorkspaceWindow() {
@@ -35,8 +36,16 @@ export function WorkspaceWindow() {
   } = useWorkspace(layoutFlush)
   const active = state?.active ?? null
   const sheetContent = useRef<HTMLDivElement>(null)
+  const sheetOverlay = useRef<HTMLDivElement>(null)
   const sidebar = useSidebar()
   const setMobileSidebarOpen = sidebar.setMobileOpen
+  useSidebarSwipe(
+    state !== null && sidebar.isMobile,
+    sidebar.mobileOpen,
+    setMobileSidebarOpen,
+    sheetContent,
+    sheetOverlay,
+  )
   const repositorySidebar = useMemo(
     () => (
       <RepositorySidebar
@@ -151,6 +160,7 @@ export function WorkspaceWindow() {
                 event.preventDefault()
                 sheetContent.current?.focus()
               }}
+              overlayRef={sheetOverlay}
               ref={sheetContent}
               showCloseButton={false}
               side="left"
