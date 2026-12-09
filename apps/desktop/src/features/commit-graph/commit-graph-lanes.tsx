@@ -1,19 +1,21 @@
 import type { VirtualItem } from "@tanstack/react-virtual"
 import { useLayoutEffect, useMemo, useRef } from "react"
-import { GRAPH_HEADER_HEIGHT, graphChunk } from "./commit-graph"
+import { graphChunk } from "./commit-graph"
 import { drawCommitGraph, type CommitGraphDrawing } from "./commit-graph-canvas"
 
 type CommitGraphLanesProps = Omit<
   CommitGraphDrawing,
-  "canvas" | "height" | "items" | "top"
+  "canvas" | "headerHeight" | "height" | "items" | "top"
 > & {
   chunk: number
+  headerHeight: number
   measurements: VirtualItem[]
 }
 
 export function CommitGraphLanes({
   chunk,
   commits,
+  headerHeight,
   measurements,
   pixelRatio,
   rowHeight,
@@ -33,6 +35,7 @@ export function CommitGraphLanes({
     drawCommitGraph({
       canvas: canvas.current!,
       commits,
+      headerHeight,
       height,
       items,
       pixelRatio,
@@ -46,6 +49,7 @@ export function CommitGraphLanes({
     })
   }, [
     commits,
+    headerHeight,
     height,
     items,
     pixelRatio,
@@ -63,7 +67,7 @@ export function CommitGraphLanes({
       aria-hidden
       className="commit-graph-canvas"
       ref={canvas}
-      style={{ transform: `translateY(${top - GRAPH_HEADER_HEIGHT}px)` }}
+      style={{ transform: `translateY(${top - headerHeight}px)` }}
     />
   )
 }

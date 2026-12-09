@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { GRAPH_GUTTER, LANE_WIDTH, type Commit } from "./commit-graph"
-import { drawCommitGraph } from "./commit-graph-canvas"
+import { drawCommitGraph, type CommitGraphDrawing } from "./commit-graph-canvas"
 import type { GraphRow } from "./commit-graph-view"
 
 type Path = { command: string; values: number[] }
@@ -27,6 +27,7 @@ function pathsFor(
   commits: Commit[],
   rows: GraphRow[] | null = null,
   unpushedLanes: number[] = [],
+  drawing: Partial<CommitGraphDrawing> = {},
 ) {
   const paths: Path[][] = []
   let path: Path[] = []
@@ -83,6 +84,7 @@ function pathsFor(
       top: 0,
       squashMergeEdges: [],
       unpushedLanes,
+      ...drawing,
     })
   } finally {
     Object.defineProperty(globalThis, "document", {
@@ -372,3 +374,32 @@ test.each([31, 32, 33])(
     ])
   },
 )
+
+test("places squash merge edges past the header the rows are drawn under", () => {
+  const commits = [commit({ hash: "target" }), commit({ hash: "branch" })]
+  const edge = {
+    branchLane: 1,
+    branchRow: 1,
+    isLocal: false,
+    targetLane: 0,
+    targetRow: 0,
+  }
+  const branchX = GRAPH_GUTTER + LANE_WIDTH
+  const startOf = (paths: Path[][]) =>
+    paths.find(
+      (path) => path[0]?.command === "moveTo" && path[0].values[0] === branchX,
+    )?.[0].values[1]
+
+  expect(
+    startOf(pathsFor(commits, null, [], { squashMergeEdges: [edge] })),
+  ).toBe(32 + 32 + 16)
+  expect(
+    startOf(
+      pathsFor(commits, null, [], {
+        headerHeight: 0,
+        rowHeight: 52,
+        squashMergeEdges: [edge],
+      }),
+    ),
+  ).toBe(52 + 26)
+})

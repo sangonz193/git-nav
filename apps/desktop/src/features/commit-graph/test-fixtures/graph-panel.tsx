@@ -22,7 +22,8 @@ const testingPredictionQueue = mode === "picker-prediction-queue"
 const testingMenus =
   mode === "menus" || movingSelection || testingPredictionQueue
 const filtered = mode === "filtered" || linked || rename
-const testingRefresh = mode === "refresh" || filtered || testingMenus
+const testingRefresh =
+  mode === "refresh" || mode === "resize" || filtered || testingMenus
 const browser = mode === "browser"
 const undoingOffline = mode === "undo-offline"
 const undoingLate = mode === "undo-late" || undoingOffline
@@ -980,6 +981,19 @@ async function testRefresh() {
   }
   const grid = () =>
     window.document.querySelector<TestElement>(".commit-graph-scroll")!
+  let width = 720
+  let resize: () => void
+  if (mode === "resize") {
+    Object.defineProperty(window.HTMLElement.prototype, "clientWidth", {
+      get: () => width,
+    })
+    globalThis.ResizeObserver = class extends window.ResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        super()
+        resize = () => callback([], this)
+      }
+    }
+  }
   const scrollTo = (top: number) =>
     act(async () => {
       grid().scrollTop = top
@@ -1129,6 +1143,26 @@ async function testRefresh() {
   await act(async () => send(0, 0, batch(0, 500)))
   assert.ok(row(0), "initial batches render before completion")
   await act(async () => send(0, 1, batch(500, 500)))
+  if (mode === "resize") {
+    await scrollTo(500 * 32 + 24)
+    const commit = row(500)!
+    assert.equal(commit.getAttribute("aria-rowindex"), "502")
+    await act(async () => {
+      width = 719
+      resize()
+    })
+    assert.equal(grid().scrollTop, 500 * 52 + 39)
+    assert.equal(commit.style.transform, `translateY(${500 * 52}px)`)
+    assert.equal(commit.getAttribute("aria-rowindex"), "501")
+    await act(async () => {
+      width = 720
+      resize()
+    })
+    assert.equal(grid().scrollTop, 500 * 32 + 24)
+    assert.equal(commit.style.transform, `translateY(${500 * 32}px)`)
+    assert.equal(commit.getAttribute("aria-rowindex"), "502")
+    return
+  }
   if (mode === "refresh") {
     const firstRow = row(1)!
     const secondRow = row(2)!
