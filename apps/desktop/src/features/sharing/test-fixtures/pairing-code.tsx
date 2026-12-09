@@ -16,7 +16,6 @@ Object.assign(globalThis, {
   document: window.document,
   IS_REACT_ACT_ENVIRONMENT: true,
 })
-const errors: (string | null)[] = []
 let nextCreation = {
   code: "",
   announcedBeforeResponse: [] as (string | null)[],
@@ -44,7 +43,7 @@ notifyManager.setNotifyFunction((callback) => {
 })
 let pairing: ReturnType<typeof usePairingCode> | undefined
 export function Harness() {
-  const value = usePairingCode((error) => errors.push(error))
+  const value = usePairingCode()
   useLayoutEffect(() => {
     pairing = value
   })
@@ -99,7 +98,7 @@ assert.equal(displayedCode(), undefined)
 
 await createCode("FFFFFF", ["FFFFFF", null])
 assert.equal(displayedCode(), undefined)
-assert.deepEqual(errors, [null, null, null, null, null])
+assert.equal(pairing?.error, null)
 
 await act(async () => root.unmount())
 client.clear()

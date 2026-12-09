@@ -1,3 +1,4 @@
+import { useMutation } from "@tanstack/react-query"
 import {
   DockviewReact,
   type DockviewApi,
@@ -63,6 +64,7 @@ import {
   repositoryLayoutSaveScheduler,
   REPOSITORY_LAYOUT_VERSION,
   restoreRepositoryLayout,
+  saveProjectLayout,
   unresolvablePanelIds,
   usableRepositoryLayout,
 } from "../../lib/repository-layout"
@@ -523,6 +525,9 @@ export const RepositoryView = memo(function RepositoryView({
   onOpenedRepositoryShown: () => void
   registerLayoutFlush: (flush: () => Promise<void>) => () => void
 }) {
+  const { mutateAsync: saveLayout } = useMutation({
+    mutationFn: (args: Record<string, unknown>) => saveProjectLayout(args),
+  })
   const [repositoryPath, setRepositoryPath] = useState<string | null>(null)
   const [layoutDrafts] = useState(repositoryLayoutDrafts)
   const [compact] = useState(compactLayout)
@@ -646,15 +651,12 @@ export const RepositoryView = memo(function RepositoryView({
                             },
                           }
                         : null,
-                      (snapshot, keepalive) =>
-                        invoke<void>(
-                          "save_project_layout",
-                          {
-                            clientId,
-                            ...snapshot,
-                          },
-                          { keepalive },
-                        ),
+                      (snapshot, keepalive) => {
+                        const args = { clientId, ...snapshot }
+                        return keepalive ?
+                            saveProjectLayout(args, true)
+                          : saveLayout(args)
+                      },
                       (error) => {
                         toast.error("Could not save repository layout", {
                           description: String(error),

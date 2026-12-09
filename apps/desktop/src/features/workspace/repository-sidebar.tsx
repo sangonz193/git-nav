@@ -1,3 +1,4 @@
+import { useMutation } from "@tanstack/react-query"
 import {
   AppWindow,
   CodeXml,
@@ -70,10 +71,6 @@ function reportOpenError(error: unknown) {
   toast.error("Could not open the repository", { description: String(error) })
 }
 
-function openIn(path: string, target: WorktreeTarget) {
-  openWorktree(path, target).catch(reportOpenError)
-}
-
 function ProjectMenuItems({
   components: { Item, Separator },
   onOpenInNewWindow,
@@ -83,17 +80,21 @@ function ProjectMenuItems({
   components: MenuComponents
   project: Project
 }) {
+  const { mutate: openIn } = useMutation({
+    mutationFn: (target: WorktreeTarget) => openWorktree(project.path, target),
+    onError: reportOpenError,
+  })
   return (
     <>
-      <Item onSelect={() => openIn(project.path, "finder")}>
+      <Item onSelect={() => openIn("finder")}>
         <FolderOpen />
         Open in File Manager
       </Item>
-      <Item onSelect={() => openIn(project.path, "vscode")}>
+      <Item onSelect={() => openIn("vscode")}>
         <CodeXml />
         Open in VS Code
       </Item>
-      <Item onSelect={() => openIn(project.path, "terminal")}>
+      <Item onSelect={() => openIn("terminal")}>
         <Terminal />
         Open in Terminal
       </Item>
@@ -180,9 +181,18 @@ export function RepositorySidebar({
 }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false)
 
+  const { mutate: chooseDesktopRepository } = useMutation({
+    mutationFn: () => invoke<void>("choose_repository"),
+    onError: reportOpenError,
+  })
+  const { mutate: openFolder } = useMutation({
+    mutationFn: openRepository,
+    onError: reportOpenError,
+  })
+
   function chooseRepository() {
     if (isDesktop) {
-      invoke<void>("choose_repository").catch(reportOpenError)
+      chooseDesktopRepository()
     } else {
       setIsPickerOpen(true)
     }
@@ -250,7 +260,7 @@ export function RepositorySidebar({
           onCancel={() => setIsPickerOpen(false)}
           onChoose={(path) => {
             setIsPickerOpen(false)
-            openRepository(path).catch(reportOpenError)
+            openFolder(path)
           }}
           open={isPickerOpen}
         />

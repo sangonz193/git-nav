@@ -26,6 +26,7 @@ let releaseFlush = () => {}
 let flushGate = new Promise<void>((resolve) => (releaseFlush = resolve))
 const layoutFlush = { current: () => flushGate }
 const requests: string[] = []
+let session: WorkspaceState = { active: null }
 
 function select(target: ActiveProject, source: string) {
   const existing = [...routes].find(
@@ -41,7 +42,7 @@ mockIPC(
   async (command, args) => {
     requests.push(command)
     if (command === "sidebar_projects") return projects
-    if (command === "window_session") return { active: null }
+    if (command === "window_session") return session
     if (command === "take_opened_repositories") return pending.splice(0)
     if (command === "save_window_project") {
       saved.push(args as WorkspaceState)
@@ -77,12 +78,14 @@ mockIPC(
   { shouldMockEvents: true },
 )
 
-const { useWorkspace } = await import("../use-workspace")
+const { useWorkspace, windowSessionOptions } = await import("../use-workspace")
 let workspace: ReturnType<typeof useWorkspace> | undefined
+let renders = 0
 export function Harness() {
   const value = useWorkspace(layoutFlush)
   useLayoutEffect(() => {
     workspace = value
+    renders++
   })
   return null
 }
@@ -97,8 +100,15 @@ await act(async () => {
     </QueryClientProvider>,
   )
 })
+async function waitUntil(condition: () => boolean) {
+  for (let attempt = 0; attempt < 40 && !condition(); attempt++) {
+    await act(async () => Bun.sleep(5))
+  }
+  assert.ok(condition())
+}
+
 assert.ok(workspace)
-assert.ok(requests.includes("take_opened_repositories"))
+await waitUntil(() => requests.includes("take_opened_repositories"))
 assert.deepEqual(saved, [{ active: null }])
 assert.deepEqual(cleared, [])
 assert.equal(select(first, "other-window"), "main")
@@ -115,6 +125,13 @@ await act(async () => workspace!.show(other))
 assert.deepEqual(workspace.state, { active: second })
 assert.equal(select(second, "other-window"), "main")
 assert.deepEqual(cleared, [])
+
+session = { active: first }
+const rendersBeforeRefetch = renders
+await act(async () => client.refetchQueries(windowSessionOptions))
+await waitUntil(() => renders > rendersBeforeRefetch)
+assert.equal(requests.filter((name) => name === "window_session").length, 2)
+assert.deepEqual(workspace.state, { active: second })
 
 await act(async () => workspace!.show(null))
 assert.deepEqual(workspace.state, { active: null })

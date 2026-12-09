@@ -1,4 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import {
@@ -30,11 +35,21 @@ import {
 
 const REPOSITORIES_OPENED_EVENT = "repositories-opened"
 const SIDEBAR_PROJECTS_CHANGED_EVENT = "sidebar-projects-changed"
-const SIDEBAR_PROJECTS_KEY = ["sidebar-projects"]
 const SIDEBAR_REFRESH_INTERVAL = 30_000
 const BROWSER_WORKSPACE_KEY = "git-nav.workspace"
 // A stalled save must not leave the sidebar unresponsive, the same bound a closing window gets.
 const LAYOUT_FLUSH_TIMEOUT = 1_000
+
+export const sidebarProjectsOptions = queryOptions({
+  queryKey: ["sidebar-projects"],
+  queryFn: () => invoke<Project[]>("sidebar_projects"),
+  refetchInterval: SIDEBAR_REFRESH_INTERVAL,
+})
+
+export const windowSessionOptions = queryOptions({
+  queryKey: ["window-session"],
+  queryFn: () => invoke<WorkspaceState>("window_session"),
+})
 
 function storedBrowserWorkspace() {
   try {
@@ -72,13 +87,9 @@ export function useWorkspace(
   const saving = useRef(Promise.resolve())
   const [openedRepository, setOpenedRepository] =
     useState<OpenedRepository | null>(null)
-  const projects = useQuery({
-    queryKey: SIDEBAR_PROJECTS_KEY,
-    queryFn: () => invoke<Project[]>("sidebar_projects"),
-    refetchInterval: SIDEBAR_REFRESH_INTERVAL,
-  })
+  const projects = useQuery(sidebarProjectsOptions)
   const refreshProjects = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: SIDEBAR_PROJECTS_KEY }),
+    () => queryClient.invalidateQueries(sidebarProjectsOptions),
     [queryClient],
   )
 
@@ -95,15 +106,23 @@ export function useWorkspace(
 
   const clearOpenedRepository = useCallback(() => setOpenedRepository(null), [])
 
-  const clear = useCallback(async (active: ActiveProject) => {
-    if (isDesktop) {
-      await invoke<void>("clear_window_project", { project: active.project })
-    }
-    setOpenedRepository(null)
-    setState((current) =>
-      current?.active?.project === active.project ? { active: null } : current,
-    )
-  }, [])
+  const { mutateAsync: clearWindowProject } = useMutation({
+    mutationFn: (project: string) =>
+      invoke<void>("clear_window_project", { project }),
+  })
+
+  const clear = useCallback(
+    async (active: ActiveProject) => {
+      if (isDesktop) await clearWindowProject(active.project)
+      setOpenedRepository(null)
+      setState((current) =>
+        current?.active?.project === active.project ?
+          { active: null }
+        : current,
+      )
+    },
+    [clearWindowProject],
+  )
 
   const showLocally = useCallback(
     async (
@@ -121,10 +140,14 @@ export function useWorkspace(
     [clear, flushLayout],
   )
 
+  const { mutateAsync: openProject } = useMutation({
+    mutationFn: openRepository,
+  })
+
   const show = useCallback(
     async (project: Pick<Project, "id" | "path"> | null) => {
       if (isDesktop && project) {
-        await openRepository(project.path).catch(
+        await openProject(project.path).catch(
           reportError("Could not open the repository"),
         )
       } else {
@@ -133,7 +156,7 @@ export function useWorkspace(
         )
       }
     },
-    [showLocally],
+    [openProject, showLocally],
   )
 
   useEffect(() => {
@@ -160,12 +183,53 @@ export function useWorkspace(
     }
   }, [refreshProjects])
 
-  useEffect(() => {
-    let disposed = false
-    const showOpened = (opened: OpenedRepository[]) => {
+  const { mutateAsync: restoreRequested } = useMutation({
+    mutationFn: (path: string) =>
+      invoke<OpenedRepository>("open_repository", { path }),
+  })
+  const { mutateAsync: takeOpened } = useMutation({
+    mutationFn: () => invoke<OpenedRepository[]>("take_opened_repositories"),
+  })
+  const { mutateAsync: saveWindow } = useMutation({
+    mutationFn: (state: WorkspaceState) =>
+      invoke<void>("save_window_project", state),
+  })
+
+  const [listening, setListening] = useState(false)
+  const [listenError, setListenError] = useState<unknown>(null)
+  const subscribed = useRef(false)
+  const loaded = useRef(false)
+  const { data: session, error: sessionError } = useQuery({
+    ...windowSessionOptions,
+    enabled: listening,
+    // A remount must read the session again rather than restore a cached one.
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+
+  const showOpened = useCallback(
+    (opened: OpenedRepository[]) => {
       const last = opened.at(-1)
-      if (!disposed && last) void showLocally({ project: last.project }, last)
-    }
+      if (subscribed.current && last) {
+        void showLocally({ project: last.project }, last)
+      }
+    },
+    [showLocally],
+  )
+
+  const drain = useCallback(
+    () =>
+      takeOpened()
+        .then(showOpened)
+        .catch(reportError("Could not open the repository")),
+    [showOpened, takeOpened],
+  )
+
+  useEffect(() => {
+    subscribed.current = true
+    let disposed = false
 
     if (!isDesktop) {
       const unsubscribe = onRepositoryOpened((opened) => {
@@ -174,64 +238,66 @@ export function useWorkspace(
       })
       if (requestedRepository) {
         window.history.replaceState(null, "", window.location.pathname)
-        invoke<OpenedRepository>("open_repository", {
-          path: requestedRepository,
-        })
+        restoreRequested(requestedRepository)
           .then((opened) => {
             void refreshProjects()
-            showOpened([opened])
+            if (!disposed) showOpened([opened])
           })
           .catch(reportError("Could not open the repository"))
       }
       return () => {
         disposed = true
+        subscribed.current = false
         unsubscribe()
       }
     }
 
-    let loaded = false
     let unlisten: (() => void) | undefined
-    const drain = () =>
-      invoke<OpenedRepository[]>("take_opened_repositories")
-        .then(showOpened)
-        .catch(reportError("Could not open the repository"))
-    void (async () => {
-      try {
-        const dispose = await getCurrentWindow().listen(
-          REPOSITORIES_OPENED_EVENT,
-          () => {
-            if (loaded) void drain()
-          },
-        )
+    getCurrentWindow()
+      .listen(REPOSITORIES_OPENED_EVENT, () => {
+        if (loaded.current) void drain()
+      })
+      .then((dispose) => {
         if (disposed) {
           dispose()
           return
         }
         unlisten = dispose
-        const session = await invoke<WorkspaceState>("window_session")
-        if (disposed) return
-        setState({ active: session.active })
-        loaded = true
-        await drain()
-      } catch (error) {
-        if (disposed) return
-        setState((current) => current ?? EMPTY_WORKSPACE)
-        loaded = true
-        void drain()
-        reportError("Could not restore this window")(error)
-      }
-    })()
+        setListening(true)
+      })
+      .catch((error: unknown) => {
+        if (!disposed) setListenError(error)
+      })
     return () => {
       disposed = true
+      subscribed.current = false
       unlisten?.()
     }
-  }, [refreshProjects, requestedRepository, showLocally])
+  }, [
+    drain,
+    refreshProjects,
+    requestedRepository,
+    restoreRequested,
+    showOpened,
+  ])
+
+  const restoreError = sessionError ?? listenError
+  useEffect(() => {
+    // Only the first read restores the window, so a later one cannot replace what it shows.
+    if (loaded.current || (!session && !restoreError)) return
+    loaded.current = true
+    setState((current) =>
+      session ? { active: session.active } : (current ?? EMPTY_WORKSPACE),
+    )
+    if (!session) reportError("Could not restore this window")(restoreError)
+    void drain()
+  }, [drain, restoreError, session])
 
   useEffect(() => {
     if (!state || state === EMPTY_WORKSPACE) return
     if (isDesktop) {
       saving.current = saving.current.then(() =>
-        invoke<void>("save_window_project", state).catch(
+        saveWindow(state).catch(
           reportError("Could not save what this window shows"),
         ),
       )
@@ -242,10 +308,10 @@ export function useWorkspace(
     } catch {
       // Without storage the window still works for as long as the page stays open.
     }
-  }, [state])
+  }, [saveWindow, state])
 
-  const remove = useCallback(
-    async (project: string) => {
+  const { mutateAsync: remove } = useMutation({
+    mutationFn: async (project: string) => {
       try {
         await invoke<void>("remove_sidebar_project", { project })
       } catch (error) {
@@ -275,15 +341,22 @@ export function useWorkspace(
         )
       }
     },
-    [clear, flushLayout, listed, refreshProjects, show],
-  )
+  })
+
+  const { mutateAsync: openWindow } = useMutation({
+    mutationFn: openRepositoryInNewWindow,
+  })
 
   const openInNewWindow = useCallback(
     async (target: Pick<Project, "id" | "path">) => {
       const showsTarget = state?.active?.project === target.id
       try {
-        if (isDesktop && showsTarget) await flushLayout()
-        await openRepositoryInNewWindow(target.path)
+        if (isDesktop) {
+          if (showsTarget) await flushLayout()
+          await openWindow(target.path)
+        } else {
+          await openRepositoryInNewWindow(target.path)
+        }
         if (showsTarget) {
           if (!isDesktop) await flushLayout()
           await clear({ project: target.id })
@@ -292,7 +365,7 @@ export function useWorkspace(
         reportError("Could not open a new window")(error)
       }
     },
-    [clear, flushLayout, state],
+    [clear, flushLayout, openWindow, state],
   )
 
   return {

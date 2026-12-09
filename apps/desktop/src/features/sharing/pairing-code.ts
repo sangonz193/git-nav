@@ -6,17 +6,13 @@ import { invoke } from "@/lib/ipc"
 
 type PairingCode = { code: string; expiresInSeconds: number }
 
-export function usePairingCode(setError: (error: string | null) => void) {
+export function usePairingCode() {
   const [announcedSinceCreation, setAnnouncedSinceCreation] = useState<{
     code: string | null
   }>()
   const pairing = useMutation({
     mutationFn: () => invoke<PairingCode>("create_pairing_code"),
-    onMutate: () => {
-      setError(null)
-      setAnnouncedSinceCreation(undefined)
-    },
-    onError: (message) => setError(String(message)),
+    onMutate: () => setAnnouncedSinceCreation(undefined),
   })
   const { data, reset } = pairing
 

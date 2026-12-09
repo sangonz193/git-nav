@@ -1,5 +1,9 @@
 import assert from "node:assert/strict"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query"
 import { mockIPC } from "@tauri-apps/api/mocks"
 import { renderToStaticMarkup } from "react-dom/server"
 
@@ -16,6 +20,7 @@ if (desktop) {
     requests.push({ command, args })
   })
 } else {
+  onlineManager.setOnline(false)
   globalThis.fetch = Object.assign(
     () => {
       throw new Error("Selecting a worktree in a browser must stay local")

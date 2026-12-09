@@ -1,18 +1,24 @@
 import { FolderOpen, Plus } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { useCallback, useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
 import { useTabShortcuts } from "@/lib/tab-shortcuts"
 import { invoke, isDesktop } from "@/lib/ipc"
+import { latestMutationError } from "@/lib/mutation-error"
 import { openRepository } from "@/lib/navigation"
 import { FolderPicker } from "./folder-picker"
 import { EmptyTile } from "../workspace/empty-tile"
 
 export function Launcher({ hasProjects }: { hasProjects: boolean }) {
-  const [error, setError] = useState<string | null>(null)
-  const [isChoosing, setIsChoosing] = useState(false)
   const [isPickerOpen, setIsPickerOpen] = useState(false)
+  const folderChoice = useMutation({
+    mutationFn: () => invoke<void>("choose_repository"),
+  })
+  const folderOpen = useMutation({ mutationFn: openRepository })
+  const error = latestMutationError(folderChoice, folderOpen)
+  const isChoosing = folderChoice.isPending
 
   useTabShortcuts({
     closeTab: useCallback(() => {
@@ -20,22 +26,13 @@ export function Launcher({ hasProjects }: { hasProjects: boolean }) {
     }, []),
   })
 
-  async function chooseRepository() {
+  function chooseRepository() {
     if (!isDesktop) {
       setIsPickerOpen(true)
       return
     }
 
-    setIsChoosing(true)
-    setError(null)
-
-    try {
-      await invoke<void>("choose_repository")
-    } catch (message) {
-      setError(String(message))
-    } finally {
-      setIsChoosing(false)
-    }
+    folderChoice.mutate()
   }
 
   return (
@@ -61,9 +58,7 @@ export function Launcher({ hasProjects }: { hasProjects: boolean }) {
         onCancel={() => setIsPickerOpen(false)}
         onChoose={(path) => {
           setIsPickerOpen(false)
-          openRepository(path).catch((message: unknown) =>
-            setError(String(message)),
-          )
+          folderOpen.mutate(path)
         }}
         open={isPickerOpen}
       />

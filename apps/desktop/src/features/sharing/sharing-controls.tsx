@@ -8,6 +8,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
 import { QRCodeSVG } from "qrcode.react"
 import { useEffect, useState } from "react"
 
@@ -33,6 +34,7 @@ import {
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
 import { invoke, isDesktop } from "@/lib/ipc"
+import { latestMutationError } from "@/lib/mutation-error"
 import { loadSettings, saveSetting } from "@/lib/settings"
 import { copyToClipboard } from "@/lib/clipboard"
 import {
@@ -97,14 +99,18 @@ function SharingSettingsDialog({
   const [portInput, setPortInput] = useState(
     String(defaultSharingSettings.port),
   )
-  const [error, setError] = useState<string | null>(null)
-  const [isSaving, setIsSaving] = useState(false)
+  const [inputError, setInputError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [startsAtLogin, setStartsAtLogin] = useState(false)
+  const portRepair = useMutation({
+    mutationFn: (port: number) => saveSetting("serve.port", port),
+  })
+  const { mutate: repairPort } = portRepair
 
   useEffect(() => {
     if (!open || !isDesktop) return
     void loadSettings()
-      .then(async (stored) => {
+      .then((stored) => {
         const displayed = displayedSharingSettings(
           sharingSettings(stored),
           state,
@@ -113,51 +119,36 @@ function SharingSettingsDialog({
         setSavedSettings(displayed)
         setPortInput(String(displayed.port))
         const repairedPort = repairedSharingPort(stored, state)
-        if (repairedPort !== null) {
-          setIsSaving(true)
-          try {
-            await saveSetting("serve.port", repairedPort)
-          } finally {
-            setIsSaving(false)
-          }
-        }
+        if (repairedPort !== null) repairPort(repairedPort)
       })
-      .catch((message: unknown) => setError(String(message)))
+      .catch((message: unknown) => setLoadError(String(message)))
     void invoke<boolean>("autostart_enabled")
       .then(setStartsAtLogin)
-      .catch((message: unknown) => setError(String(message)))
-  }, [open, state])
+      .catch((message: unknown) => setLoadError(String(message)))
+  }, [open, state, repairPort])
 
-  async function updateAutostart(checked: boolean) {
-    setError(null)
-    setIsSaving(true)
-    try {
-      await invoke("set_autostart", { enabled: checked })
-      setStartsAtLogin(checked)
-    } catch (message) {
-      setError(String(message))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function updateSetting<Key extends keyof SharingSettings>(
-    key: Key,
-    value: SharingSettings[Key],
-  ) {
-    if (value === savedSettings[key]) return
-    const next = { ...settings, [key]: value }
-    setSettings(next)
-    setError(null)
-    setIsSaving(true)
-    try {
+  const autostartUpdate = useMutation({
+    mutationFn: (enabled: boolean) => invoke("set_autostart", { enabled }),
+    onSuccess: (_, enabled) => setStartsAtLogin(enabled),
+  })
+  const settingUpdate = useMutation({
+    mutationFn: async ({
+      key,
+      value,
+      sharing,
+    }: {
+      key: keyof SharingSettings
+      value: SharingSettings[keyof SharingSettings]
+      sharing: boolean
+      next: SharingSettings
+    }) => {
       const settingKey = {
         host: "serve.host",
         port: "serve.port",
         publicUrl: "serve.publicUrl",
         startSharing: "serve.startSharing",
       }[key]
-      if (state?.sharing && key !== "startSharing") {
+      if (sharing && key !== "startSharing") {
         // The backend restarts from the running configuration with only this
         // setting replaced, so command-line overrides for the others survive.
         await invoke<SharingState>("update_sharing_setting", {
@@ -172,16 +163,38 @@ function SharingSettingsDialog({
       } else {
         await saveSetting(settingKey, value)
       }
-      setSavedSettings(next)
-    } catch (message) {
-      setError(String(message))
-    } finally {
-      setIsSaving(false)
-    }
+    },
+    onMutate: ({ next }) => setSettings(next),
+    onSuccess: (_, { next }) => setSavedSettings(next),
+  })
+  const isSaving =
+    portRepair.isPending || autostartUpdate.isPending || settingUpdate.isPending
+  const error =
+    inputError ??
+    latestMutationError(portRepair, autostartUpdate, settingUpdate) ??
+    loadError
+
+  function updateSetting<Key extends keyof SharingSettings>(
+    key: Key,
+    value: SharingSettings[Key],
+  ) {
+    if (value === savedSettings[key]) return
+    settingUpdate.mutate({
+      key,
+      value,
+      sharing: state?.sharing === true,
+      next: { ...settings, [key]: value },
+    })
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next) setLoadError(null)
+        onOpenChange(next)
+      }}
+      open={open}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Network sharing settings</DialogTitle>
@@ -196,11 +209,13 @@ function SharingSettingsDialog({
               onBlur={() => {
                 const port = sharingPort(Number(portInput))
                 if (port === null) {
-                  setError("The port must be a number between 1024 and 65535.")
+                  setInputError(
+                    "The port must be a number between 1024 and 65535.",
+                  )
                   return
                 }
-                setError(null)
-                void updateSetting("port", port)
+                setInputError(null)
+                updateSetting("port", port)
               }}
               onChange={(event) => setPortInput(event.target.value)}
               type="number"
@@ -213,7 +228,7 @@ function SharingSettingsDialog({
               className="w-full"
               disabled={isSaving}
               onChange={(event) =>
-                void updateSetting(
+                updateSetting(
                   "host",
                   event.target.value as SharingSettings["host"],
                 )
@@ -233,7 +248,7 @@ function SharingSettingsDialog({
               checked={settings.startSharing}
               disabled={isSaving}
               onCheckedChange={(checked) =>
-                void updateSetting("startSharing", checked === true)
+                updateSetting("startSharing", checked === true)
               }
             />
             <span className="grid gap-0.5">
@@ -248,7 +263,7 @@ function SharingSettingsDialog({
               checked={startsAtLogin}
               disabled={isSaving}
               onCheckedChange={(checked) =>
-                void updateAutostart(checked === true)
+                autostartUpdate.mutate(checked === true)
               }
             />
             <span className="grid gap-0.5">
@@ -265,11 +280,13 @@ function SharingSettingsDialog({
               onBlur={(event) => {
                 const publicUrl = sharingPublicUrl(event.target.value)
                 if (publicUrl === null) {
-                  setError("The public URL must be an http or https address.")
+                  setInputError(
+                    "The public URL must be an http or https address.",
+                  )
                   return
                 }
-                setError(null)
-                void updateSetting("publicUrl", publicUrl)
+                setInputError(null)
+                updateSetting("publicUrl", publicUrl)
               }}
               onChange={(event) =>
                 setSettings((current) => ({
@@ -305,11 +322,8 @@ function SharingQrDialog({
   showStop?: boolean
   state: SharingState | null
 }) {
-  const [isRotating, setIsRotating] = useState(false)
-  const [isStopping, setIsStopping] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const url = entryUrl(state)
-  const pairing = usePairingCode(setError)
+  const pairing = usePairingCode()
   const pairingCode = pairing.data
 
   function changeOpen(next: boolean) {
@@ -317,30 +331,16 @@ function SharingQrDialog({
     onOpenChange(next)
   }
 
-  async function rotateLink() {
-    setError(null)
-    setIsRotating(true)
-    try {
-      await invoke<SharingState>("rotate_sharing_token")
-    } catch (message) {
-      setError(String(message))
-    } finally {
-      setIsRotating(false)
-    }
-  }
-
-  async function stopSharing() {
-    setError(null)
-    setIsStopping(true)
-    try {
-      await invoke<SharingState>("stop_sharing")
-      changeOpen(false)
-    } catch (message) {
-      setError(String(message))
-    } finally {
-      setIsStopping(false)
-    }
-  }
+  const rotation = useMutation({
+    mutationFn: () => invoke<SharingState>("rotate_sharing_token"),
+  })
+  const stop = useMutation({
+    mutationFn: () => invoke<SharingState>("stop_sharing"),
+    onSuccess: () => changeOpen(false),
+  })
+  const error = latestMutationError(pairing, rotation, stop)
+  const isRotating = rotation.isPending
+  const isStopping = stop.isPending
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
@@ -420,7 +420,7 @@ function SharingQrDialog({
           </Button>
           <Button
             disabled={isRotating || isStopping}
-            onClick={() => void rotateLink()}
+            onClick={() => rotation.mutate()}
             type="button"
             variant="outline"
           >
@@ -432,7 +432,7 @@ function SharingQrDialog({
           {showStop && (
             <Button
               disabled={isStopping || isRotating}
-              onClick={() => void stopSharing()}
+              onClick={() => stop.mutate()}
               type="button"
               variant="outline"
             >
@@ -483,36 +483,23 @@ function SharingDialogs({
 
 export function NetworkSharingRow() {
   const state = useSharingState()
-  const [error, setError] = useState<string | null>(null)
-  const [isChanging, setIsChanging] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const sharingChange = useMutation({
+    mutationFn: (command: "start_sharing" | "stop_sharing") =>
+      invoke<SharingState>(command),
+  })
+  const linkCopy = useMutation({
+    mutationFn: copyToClipboard,
+    onSuccess: () => toast.success("Link copied"),
+  })
+  const error = latestMutationError(sharingChange, linkCopy)
+  const isChanging = sharingChange.isPending
 
   if (!isDesktop) return null
 
   const sharing = state?.sharing === true
   const url = entryUrl(state)
-
-  async function changeSharing(command: "start_sharing" | "stop_sharing") {
-    setError(null)
-    setIsChanging(true)
-    try {
-      await invoke<SharingState>(command)
-    } catch (message) {
-      setError(String(message))
-    } finally {
-      setIsChanging(false)
-    }
-  }
-
-  async function copyLink() {
-    try {
-      await copyToClipboard(url)
-      toast.success("Link copied")
-    } catch (message) {
-      setError(String(message))
-    }
-  }
 
   return (
     <div className="rounded-xl border bg-card p-4">
@@ -532,7 +519,10 @@ export function NetworkSharingRow() {
           {sharing && (
             <div className="mt-2 flex min-w-0 items-center gap-1">
               <p className="min-w-0 flex-1 truncate font-mono text-xs">{url}</p>
-              <IconButton label="Copy link" onClick={() => void copyLink()}>
+              <IconButton
+                label="Copy link"
+                onClick={() => linkCopy.mutate(url)}
+              >
                 <Copy />
               </IconButton>
               <IconButton label="Show QR code" onClick={() => setQrOpen(true)}>
@@ -551,7 +541,7 @@ export function NetworkSharingRow() {
           <Button
             disabled={isChanging}
             onClick={() =>
-              void changeSharing(sharing ? "stop_sharing" : "start_sharing")
+              sharingChange.mutate(sharing ? "stop_sharing" : "start_sharing")
             }
             size="sm"
             type="button"
