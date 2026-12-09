@@ -995,12 +995,12 @@ mod tests {
     fn http(port: u16, request_line: &str, headers: &str, body: &str) -> (String, Vec<u8>) {
         use std::io::{Read, Write};
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(
-            stream,
+        let request = format!(
             "{request_line} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",
             body.len()
-        )
-        .unwrap();
+        );
+        // A body arriving after the server already rejected the headers makes it reset the connection.
+        stream.write_all(request.as_bytes()).unwrap();
         let mut raw = Vec::new();
         stream.read_to_end(&mut raw).unwrap();
         let split = raw.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
