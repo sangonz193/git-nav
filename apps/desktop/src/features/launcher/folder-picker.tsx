@@ -1,5 +1,5 @@
 import { ChevronRight, CornerLeftUp, FolderGit2, Folder } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
@@ -31,17 +31,15 @@ export function FolderPicker({
   open: boolean
 }) {
   const [path, setPath] = useState<string | null>(null)
-  const [lastListing, setLastListing] = useState<DirectoryListing>()
-  const { data, error } = useQuery({
+  const { data: listing, error } = useQuery({
     queryKey: ["list-directory", path],
     queryFn: () => invoke<DirectoryListing>("list_directory", { path }),
     enabled: open,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    placeholderData: keepPreviousData,
   })
-  if (data && data !== lastListing) setLastListing(data)
-  const listing = data ?? lastListing
 
   return (
     <Dialog onOpenChange={(next) => !next && onCancel()} open={open}>
