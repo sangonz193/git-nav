@@ -17,13 +17,18 @@ const mode = process.argv[2]
 const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
 const testingStash = mode === "stash"
+const testingCompactToolbar = mode === "compact-toolbar"
 const movingSelection = mode === "moving-selection"
 const testingPredictionQueue = mode === "picker-prediction-queue"
 const testingMenus =
   mode === "menus" || movingSelection || testingPredictionQueue
 const filtered = mode === "filtered" || linked || rename
 const testingRefresh =
-  mode === "refresh" || mode === "resize" || filtered || testingMenus
+  mode === "refresh" ||
+  mode === "resize" ||
+  filtered ||
+  testingMenus ||
+  testingCompactToolbar
 const browser = mode === "browser"
 const undoingOffline = mode === "undo-offline"
 const undoingLate = mode === "undo-late" || undoingOffline
@@ -46,6 +51,7 @@ Object.assign(globalThis, {
   MutationObserver: window.MutationObserver,
   CustomEvent: window.CustomEvent,
   KeyboardEvent: window.KeyboardEvent,
+  CSS: window.CSS,
   Element: window.Element,
   Node: window.Node,
   getComputedStyle: window.getComputedStyle.bind(window),
@@ -183,6 +189,7 @@ let stashes =
         sha: "unnamed",
       },
     ]
+  : testingCompactToolbar ? [stash]
   : testingMenus ? [{ ...stash, base: "commit-3", branch: "feature" }]
   : []
 
@@ -670,6 +677,60 @@ async function testStashMenu() {
   )
 }
 
+async function testCompactToolbar() {
+  const more = window.document.querySelector<TestElement>(
+    '[aria-label="More graph actions"]',
+  )!
+  const sheet = () =>
+    window.document.querySelector<TestElement>('[data-slot="sheet-content"]')
+  const title = () =>
+    sheet()?.querySelector('[data-slot="sheet-title"]')?.textContent
+  const pageButton = (label: string) =>
+    [...sheet()!.querySelectorAll("button")].find(
+      (button) => button.textContent === label,
+    )!
+
+  await act(async () => more.click())
+  assert.equal(sheet()?.dataset.state, "open")
+  assert.equal(title(), "Graph")
+  await act(async () => pageButton("Stashes1").click())
+  assert.equal(title(), "Stashes")
+  const stashRow = sheet()!.querySelector<TestElement>(
+    'button[aria-haspopup="menu"]',
+  )!
+  await act(async () => stashRow.dispatchEvent(pointer("pointerdown", "touch")))
+  await act(async () => stashRow.dispatchEvent(pointer("click", "touch")))
+  const item = [
+    ...window.document.querySelectorAll<TestElement>('[role="menuitem"]'),
+  ].find((element) => element.textContent === "Show stashed changes")!
+  assert.ok(item)
+  assert.equal(sheet()?.dataset.state, "open")
+  assert.equal(title(), "Stashes")
+  await act(async () => item.click())
+  assert.ok(!sheet(), "selecting a stash action closes the sheet")
+
+  const style = document.createElement("style")
+  // Radix waits for animationend only when the closed sheet has an animation.
+  style.textContent =
+    '[data-slot="sheet-content"][data-state="closed"] { animation-name: exit; }'
+  document.head.append(style)
+  await act(async () => more.click())
+  assert.equal(title(), "Graph")
+  await act(async () => pageButton("View").click())
+  assert.equal(title(), "View")
+  await act(async () =>
+    sheet()!.querySelector<TestElement>('[data-slot="sheet-close"]')!.click(),
+  )
+  assert.equal(sheet()?.dataset.state, "closed")
+  assert.equal(title(), "View")
+  await act(async () =>
+    sheet()!.dispatchEvent(
+      new window.AnimationEvent("animationend", { animationName: "exit" }),
+    ),
+  )
+  assert.ok(!sheet(), "the sheet unmounts when the exit animation ends")
+}
+
 function pointer(type: string, pointerType: string) {
   return new window.PointerEvent(type, {
     bubbles: true,
@@ -981,12 +1042,14 @@ async function testRefresh() {
   }
   const grid = () =>
     window.document.querySelector<TestElement>(".commit-graph-scroll")!
-  let width = 720
-  let resize: () => void
-  if (mode === "resize") {
+  let width = testingCompactToolbar ? 719 : 720
+  if (mode === "resize" || testingCompactToolbar) {
     Object.defineProperty(window.HTMLElement.prototype, "clientWidth", {
       get: () => width,
     })
+  }
+  let resize: () => void
+  if (mode === "resize") {
     globalThis.ResizeObserver = class extends window.ResizeObserver {
       constructor(callback: ResizeObserverCallback) {
         super()
@@ -1061,6 +1124,7 @@ async function testRefresh() {
     return
   }
   if (testingStash) return testStashMenu()
+  if (testingCompactToolbar) return testCompactToolbar()
   if (testingMenus) {
     await act(async () => send(0, 0, batch(0, 12)))
     if (movingSelection) {

@@ -9,6 +9,7 @@ const modes = [
   "browser",
   "refresh",
   "resize",
+  "compact-toolbar",
   "search-shortcut",
   "filtered",
   "linked",

@@ -10,7 +10,7 @@ import {
 } from "@/components/view-panel"
 import { isDesktop } from "@/lib/ipc"
 import { Button } from "@workspace/shadcn/components/button"
-import type { CSSProperties } from "react"
+import { useState, type CSSProperties } from "react"
 import { ButtonGroup } from "@workspace/shadcn/components/button-group"
 import {
   DropdownMenu,
@@ -27,6 +27,13 @@ import {
   PopoverTrigger,
 } from "@workspace/shadcn/components/popover"
 import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@workspace/shadcn/components/sheet"
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -35,13 +42,21 @@ import { cn } from "@workspace/shadcn/lib/utils"
 import {
   AppWindow,
   Archive,
+  ArrowDown,
+  ArrowUp,
   Broom,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CloudDownload,
+  Ellipsis,
   FastForward,
+  FoldVertical,
   ListFilter,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  type LucideIcon,
 } from "lucide-react"
 
 import {
@@ -74,6 +89,7 @@ import { applicableOperations, CHIP_ICONS } from "./commit-operations"
 import {
   chipMenuEntry,
   dropdownMenuComponents,
+  listMenuComponents,
   operationItems,
 } from "./menu-sections"
 import type { ChipMenuContext } from "./row-chips"
@@ -95,10 +111,12 @@ function worktreeDetail(worktree: RowWorktree) {
 }
 
 function WorktreeSelector({
+  className,
   onSelect,
   path,
   worktrees,
 }: {
+  className?: string
   onSelect: (path: string) => void
   path: string
   worktrees: RowWorktree[]
@@ -108,7 +126,7 @@ function WorktreeSelector({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          className="max-w-60 min-w-0 shrink justify-between"
+          className={cn("max-w-60 min-w-0 shrink justify-between", className)}
           size="sm"
           type="button"
           variant="outline"
@@ -158,35 +176,8 @@ function CountBadge({ count }: { count: number }) {
   )
 }
 
-export function GraphToolbar({
-  cleanup,
-  collapseUnmarked,
-  config,
-  hasRevealedRuns,
-  fastForward,
-  fetch,
-  filters,
-  graphOffset,
-  hasOlderCommits,
-  isFetching,
-  isGraphWindowLoading,
-  menus,
-  onActivateSearchHit,
-  onCollapseUnmarked,
-  onDefaultBranchSaved,
-  onSelectWorktree,
-  pullRequestCount,
-  refreshGraph,
-  search,
-  setAutoFetch,
-  showGraphWindow,
-  stashes,
-  syncStatus,
-  updateConfig,
-  updateFilters,
-  worktreePath,
-  worktrees,
-}: {
+type GraphToolbarProps = {
+  compact: boolean
   cleanup: ReturnType<typeof useBranchCleanup>
   collapseUnmarked: boolean
   config: ViewConfig
@@ -214,65 +205,111 @@ export function GraphToolbar({
   updateFilters: (change: Partial<BranchFilters>) => void
   worktreePath: string
   worktrees: RowWorktree[]
-}) {
+}
+
+export function GraphToolbar(props: GraphToolbarProps) {
+  const {
+    cleanup,
+    collapseUnmarked,
+    config,
+    hasRevealedRuns,
+    fastForward,
+    fetch,
+    filters,
+    graphOffset,
+    hasOlderCommits,
+    isFetching,
+    isGraphWindowLoading,
+    menus,
+    onActivateSearchHit,
+    onCollapseUnmarked,
+    onDefaultBranchSaved,
+    onSelectWorktree,
+    pullRequestCount,
+    refreshGraph,
+    search,
+    setAutoFetch,
+    showGraphWindow,
+    stashes,
+    syncStatus,
+    updateConfig,
+    updateFilters,
+    worktreePath,
+    worktrees,
+  } = props
   const filterCount = activeFilterCount(filters)
   const stashOperations =
     menus.repository ?
       applicableOperations(menus.repository, null, { kind: "worktree" })
     : []
+  const searchPopover = (
+    <Popover
+      onOpenChange={(open) => (open ? search.open() : search.setIsOpen(false))}
+      open={search.isOpen}
+    >
+      <Tooltip>
+        <PopoverTrigger asChild>
+          <TooltipTrigger asChild>
+            <Button
+              aria-label="Search the graph"
+              size="icon-sm"
+              type="button"
+              variant="outline"
+            >
+              <Search />
+            </Button>
+          </TooltipTrigger>
+        </PopoverTrigger>
+        <TooltipContent>Find a branch, tag or commit</TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        align="start"
+        className="w-80 p-0"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+      >
+        <SearchMenu
+          activeIndex={search.hitIndex}
+          inputLabel="Search refs and commits"
+          inputRef={search.field}
+          items={search.menuItems}
+          onActiveIndexChange={search.setHitIndex}
+          onClose={() => search.setIsOpen(false)}
+          onHighlight={(index) => {
+            search.setHitIndex(index)
+            onActivateSearchHit(search.hits[index])
+          }}
+          onQueryChange={search.setInput}
+          onSelect={(index, source) => {
+            search.setHitIndex(index)
+            onActivateSearchHit(search.hits[index])
+            if (source === "enter") {
+              search.setIsOpen(false)
+            }
+          }}
+          placeholder="Branch, tag or commit"
+          query={search.input}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+  if (props.compact) {
+    return (
+      <div className="commit-graph-toolbar flex items-center gap-1 border-b px-2 py-2">
+        {searchPopover}
+        <WorktreeSelector
+          className="max-w-none flex-1"
+          onSelect={onSelectWorktree}
+          path={worktreePath}
+          worktrees={worktrees}
+        />
+        <GraphToolbarSheet {...props} stashOperations={stashOperations} />
+      </div>
+    )
+  }
   return (
     <div className="commit-graph-toolbar flex items-center justify-between gap-1 border-b px-2 py-2">
       <div className="flex min-w-[calc(--spacing(24)+2px)] items-center gap-1">
-        <Popover
-          onOpenChange={(open) =>
-            open ? search.open() : search.setIsOpen(false)
-          }
-          open={search.isOpen}
-        >
-          <Tooltip>
-            <PopoverTrigger asChild>
-              <TooltipTrigger asChild>
-                <Button
-                  aria-label="Search the graph"
-                  size="icon-sm"
-                  type="button"
-                  variant="outline"
-                >
-                  <Search />
-                </Button>
-              </TooltipTrigger>
-            </PopoverTrigger>
-            <TooltipContent>Find a branch, tag or commit</TooltipContent>
-          </Tooltip>
-          <PopoverContent
-            align="start"
-            className="w-80 p-0"
-            onOpenAutoFocus={(event) => event.preventDefault()}
-          >
-            <SearchMenu
-              activeIndex={search.hitIndex}
-              inputLabel="Search refs and commits"
-              inputRef={search.field}
-              items={search.menuItems}
-              onActiveIndexChange={search.setHitIndex}
-              onClose={() => search.setIsOpen(false)}
-              onHighlight={(index) => {
-                search.setHitIndex(index)
-                onActivateSearchHit(search.hits[index])
-              }}
-              onQueryChange={search.setInput}
-              onSelect={(index, source) => {
-                search.setHitIndex(index)
-                onActivateSearchHit(search.hits[index])
-                if (source === "enter") {
-                  search.setIsOpen(false)
-                }
-              }}
-              placeholder="Branch, tag or commit"
-              query={search.input}
-            />
-          </PopoverContent>
-        </Popover>
+        {searchPopover}
         <WorktreeSelector
           onSelect={onSelectWorktree}
           path={worktreePath}
@@ -520,6 +557,298 @@ export function GraphToolbar({
       </div>
     </div>
   )
+}
+
+type SheetPage = "actions" | "view" | "stashes"
+
+const SHEET_TITLES: Record<SheetPage, string> = {
+  actions: "Graph",
+  stashes: "Stashes",
+  view: "View",
+}
+
+function GraphToolbarSheet({
+  cleanup,
+  collapseUnmarked,
+  config,
+  fastForward,
+  fetch,
+  filters,
+  graphOffset,
+  hasOlderCommits,
+  hasRevealedRuns,
+  isFetching,
+  isGraphWindowLoading,
+  menus,
+  onCollapseUnmarked,
+  onDefaultBranchSaved,
+  pullRequestCount,
+  refreshGraph,
+  setAutoFetch,
+  showGraphWindow,
+  stashOperations,
+  stashes,
+  syncStatus,
+  updateConfig,
+  updateFilters,
+}: GraphToolbarProps & {
+  stashOperations: ReturnType<typeof applicableOperations>
+}) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState<SheetPage>("actions")
+  const filterCount = activeFilterCount(filters)
+  const needsAttention =
+    filterCount + cleanup.candidateCount + fastForward.candidateCount > 0
+
+  function closeThen(action: () => void) {
+    setOpen(false)
+    action()
+  }
+
+  return (
+    <Sheet
+      onOpenChange={(next) => {
+        if (next) setPage("actions")
+        setOpen(next)
+      }}
+      open={open}
+    >
+      <SheetTrigger asChild>
+        <Button
+          aria-label="More graph actions"
+          className="relative"
+          size="icon-sm"
+          type="button"
+          variant="outline"
+        >
+          <Ellipsis />
+          {needsAttention && (
+            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
+          )}
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        aria-describedby={undefined}
+        className="max-h-[85dvh] gap-0 rounded-t-xl pb-[env(safe-area-inset-bottom)]"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        side="bottom"
+      >
+        <SheetHeader className="flex-row items-center gap-1 border-b px-2 py-2">
+          {page !== "actions" && (
+            <Button
+              aria-label="Back"
+              onClick={() => setPage("actions")}
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+            >
+              <ChevronLeft />
+            </Button>
+          )}
+          <SheetTitle className="px-2 leading-8">
+            {SHEET_TITLES[page]}
+          </SheetTitle>
+        </SheetHeader>
+        <div className="flex flex-col overflow-y-auto p-2">
+          {page === "view" ?
+            <>
+              {menus.repository && (
+                <RepositoryDefaultBranch
+                  defaultBranch={menus.repository.defaultBranch}
+                  onSaved={onDefaultBranchSaved}
+                  override={menus.repository.defaultBranchOverride}
+                  repoPath={menus.repoPath}
+                />
+              )}
+              <ViewPanel
+                config={config}
+                filters={filters}
+                pullRequestCount={pullRequestCount}
+                updateConfig={updateConfig}
+                updateFilters={updateFilters}
+              />
+            </>
+          : page === "stashes" ?
+            <div
+              className="commit-graph-details-actions"
+              // Rows here open dialogs and tabs, which the sheet would otherwise stay open over.
+              onClick={(event) => {
+                if (
+                  (event.target as Element).closest(
+                    '[role="menuitem"]:not([aria-haspopup]), .commit-graph-details-action:not([aria-haspopup])',
+                  )
+                ) {
+                  setOpen(false)
+                }
+              }}
+              style={
+                {
+                  "--commit-ref-color": "var(--muted-foreground)",
+                } as CSSProperties
+              }
+            >
+              {operationItems(
+                listMenuComponents,
+                stashOperations,
+                menus.setRequest,
+              )}
+              {stashOperations.length > 0 && stashes.length > 0 && (
+                <listMenuComponents.Separator />
+              )}
+              {stashChips(stashes).map((chip) =>
+                chipMenuEntry(menus, chip, chip.entry.sha, listMenuComponents),
+              )}
+              {stashes.length === 0 && !menus.repository?.isDirty && (
+                <p className="px-2 py-3 text-muted-foreground">
+                  Nothing is stashed
+                </p>
+              )}
+            </div>
+          : <>
+              <SwitchRow
+                checked={collapseUnmarked && !hasRevealedRuns}
+                className={SHEET_ROW_CLASS}
+                icon={FoldVertical}
+                id="graph-sheet-collapse"
+                label="Collapse commits nothing points at"
+                onCheckedChange={onCollapseUnmarked}
+              />
+              <SheetRow
+                detail={
+                  filterCount > 0 &&
+                  `${filterCount} filter${filterCount === 1 ? "" : "s"}`
+                }
+                icon={SlidersHorizontal}
+                label="View"
+                onClick={() => setPage("view")}
+                opensPage
+              />
+              <SheetRow
+                detail={stashes.length > 0 && stashes.length}
+                icon={Archive}
+                label="Stashes"
+                onClick={() => setPage("stashes")}
+                opensPage
+              />
+              {!isDesktop && graphOffset > 0 && (
+                <SheetRow
+                  disabled={isGraphWindowLoading}
+                  icon={ArrowUp}
+                  label="Show newer commits"
+                  onClick={() =>
+                    closeThen(() =>
+                      showGraphWindow(
+                        Math.max(0, graphOffset - BROWSER_GRAPH_WINDOW_SIZE),
+                      ),
+                    )
+                  }
+                />
+              )}
+              {!isDesktop && hasOlderCommits && (
+                <SheetRow
+                  disabled={isGraphWindowLoading}
+                  icon={ArrowDown}
+                  label="Show older commits"
+                  onClick={() =>
+                    closeThen(() =>
+                      showGraphWindow(graphOffset + BROWSER_GRAPH_WINDOW_SIZE),
+                    )
+                  }
+                />
+              )}
+              <SheetSeparator />
+              <SheetRow
+                detail={cleanup.candidateCount > 0 && cleanup.candidateCount}
+                disabled={isFetching || cleanup.isPending}
+                icon={Broom}
+                label="Clean merged branches"
+                onClick={() =>
+                  closeThen(() => cleanup.setIsConfirmationOpen(true))
+                }
+              />
+              <SheetRow
+                detail={
+                  fastForward.candidateCount > 0 && fastForward.candidateCount
+                }
+                disabled={isFetching || fastForward.isPending}
+                icon={FastForward}
+                label="Fast-forward branches"
+                onClick={() =>
+                  closeThen(() => fastForward.setIsConfirmationOpen(true))
+                }
+              />
+              <SheetSeparator />
+              <SheetRow
+                disabled={isFetching || cleanup.isPending}
+                icon={RefreshCw}
+                label="Refresh graph"
+                onClick={() => closeThen(refreshGraph)}
+              />
+              <SheetRow
+                disabled={isFetching}
+                icon={CloudDownload}
+                label="Fetch remotes"
+                onClick={() => closeThen(fetch)}
+              />
+              <SwitchRow
+                checked={syncStatus?.autoFetch ?? true}
+                className={SHEET_ROW_CLASS}
+                disabled={syncStatus === null}
+                icon={RefreshCw}
+                id="graph-sheet-auto-fetch"
+                label="Fetch automatically"
+                onCheckedChange={setAutoFetch}
+              />
+              {syncStatus && (
+                <div className="px-3 pt-1 pb-2 text-xs text-muted-foreground">
+                  {describeSync(syncStatus)}
+                </div>
+              )}
+            </>
+          }
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+const SHEET_ROW_CLASS = "h-11 gap-3 px-3 [&>svg]:size-4"
+
+function SheetRow({
+  detail,
+  disabled = false,
+  icon: Icon,
+  label,
+  onClick,
+  opensPage = false,
+}: {
+  detail?: number | string | false
+  disabled?: boolean
+  icon: LucideIcon
+  label: string
+  onClick: () => void
+  opensPage?: boolean
+}) {
+  return (
+    <Button
+      className={cn(SHEET_ROW_CLASS, "w-full justify-start font-normal")}
+      disabled={disabled}
+      onClick={onClick}
+      type="button"
+      variant="ghost"
+    >
+      <Icon className="text-muted-foreground" />
+      <span className="flex-1 text-left">{label}</span>
+      {detail !== undefined && detail !== false && (
+        <span className="text-muted-foreground tabular-nums">{detail}</span>
+      )}
+      {opensPage && <ChevronRight className="text-muted-foreground" />}
+    </Button>
+  )
+}
+
+function SheetSeparator() {
+  return <hr className="my-1 border-border" />
 }
 
 function describeSync(status: SyncStatus) {

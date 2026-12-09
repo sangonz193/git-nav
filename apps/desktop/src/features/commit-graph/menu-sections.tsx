@@ -1,4 +1,5 @@
 import {
+  ChevronRight,
   CodeXml,
   Copy,
   ExternalLink,
@@ -19,15 +20,18 @@ import {
   ContextMenuSubTrigger,
 } from "@workspace/shadcn/components/context-menu"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
 import { cn } from "@workspace/shadcn/lib/utils"
-import { Fragment, type ReactNode } from "react"
+import { createContext, Fragment, useContext, type ReactNode } from "react"
 
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 import {
@@ -91,6 +95,60 @@ export const dropdownMenuComponents: RefMenuComponents = {
     <DropdownMenuSubTrigger className={MUTED_ICONS} {...props} />
   ),
 }
+// A submenu in the sheet opens as a dropdown beside its row, and everything inside it is a menu item.
+const InDropdown = createContext(false)
+
+export const listMenuComponents: RefMenuComponents = {
+  Item: (props) => {
+    const { children, className, disabled, onSelect, title } = props
+    if (useContext(InDropdown)) {
+      return <dropdownMenuComponents.Item {...props} />
+    }
+    return (
+      <button
+        className={cn("commit-graph-details-action", className)}
+        disabled={disabled}
+        onClick={onSelect}
+        title={title}
+        type="button"
+      >
+        {children}
+      </button>
+    )
+  },
+  Label: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.Label>{children}</dropdownMenuComponents.Label>
+    : <div className="commit-graph-details-action-heading">{children}</div>,
+  Separator: () =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.Separator />
+    : <hr className="commit-graph-details-separator" />,
+  Sub: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.Sub>{children}</dropdownMenuComponents.Sub>
+    : <DropdownMenu>{children}</DropdownMenu>,
+  SubContent: ({ children }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.SubContent>
+        {children}
+      </dropdownMenuComponents.SubContent>
+    : <DropdownMenuContent align="start" side="left">
+        <InDropdown.Provider value>{children}</InDropdown.Provider>
+      </DropdownMenuContent>,
+  SubTrigger: ({ children, ...props }) =>
+    useContext(InDropdown) ?
+      <dropdownMenuComponents.SubTrigger {...props}>
+        {children}
+      </dropdownMenuComponents.SubTrigger>
+    : <DropdownMenuTrigger asChild>
+        <button className="commit-graph-details-action" type="button">
+          {children}
+          <ChevronRight className="ml-auto" />
+        </button>
+      </DropdownMenuTrigger>,
+}
+
 type OperationEntry = ReturnType<typeof applicableOperations>[number]
 
 export function operationItems(
