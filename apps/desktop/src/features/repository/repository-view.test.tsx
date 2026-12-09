@@ -93,7 +93,9 @@ describe("RepositoryView in the document", () => {
     }
   })
 
-  async function openWorktree() {
+  async function openWorktree(
+    checkTabs?: (container: HTMLElement) => Promise<void>,
+  ) {
     const container = document.createElement("div")
     document.body.append(container)
     const root = createRoot(container)
@@ -131,8 +133,12 @@ describe("RepositoryView in the document", () => {
     observer.disconnect()
     const shownTabLabels = tabLabels()
 
-    await act(async () => root.unmount())
-    container.remove()
+    try {
+      await checkTabs?.(container)
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
     return { insertedTabLabels, shownTabLabels }
   }
 
@@ -161,5 +167,42 @@ describe("RepositoryView in the document", () => {
       insertedTabLabels: ["Graph"],
       shownTabLabels: ["Graph"],
     })
+  })
+
+  test("a phone tab stays inactive through a canceled touch and activates on tap", async () => {
+    projectLayout = () => Response.json({ path: home, layout: storedLayout })
+    window.happyDOM.setViewport({ width: 390 })
+    window.happyDOM.settings.navigator.maxTouchPoints = 1
+    try {
+      await openWorktree(async (container) => {
+        const tab = container.querySelector(".dv-inactive-tab")!
+        const label = tab.querySelector(".dv-default-tab-content")!
+        const dispatch = (target: Element, type: string) =>
+          act(() => {
+            target.dispatchEvent(
+              new window.PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                pointerId: 1,
+                pointerType: "touch",
+              }) as unknown as Event,
+            )
+          })
+
+        await dispatch(label, "pointerdown")
+        expect(tab.getAttribute("aria-selected")).toBe("false")
+        await dispatch(label, "pointercancel")
+        expect(tab.getAttribute("aria-selected")).toBe("false")
+
+        await dispatch(tab, "pointerdown")
+        await dispatch(tab, "pointerup")
+        expect(tab.getAttribute("aria-selected")).toBe("false")
+        await dispatch(tab, "click")
+        expect(tab.getAttribute("aria-selected")).toBe("true")
+      })
+    } finally {
+      window.happyDOM.settings.navigator.maxTouchPoints = 0
+      window.happyDOM.setViewport({ width: 1024 })
+    }
   })
 })
