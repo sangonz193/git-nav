@@ -535,8 +535,15 @@ export function isMarkedCommit(commit: Commit, context: ChipContext) {
 // opened. That row carries the count and shares its index with the commit under it.
 // A branch line can open or end on a commit folded into a run, so the run carries that join for the lines
 // on either side of it to meet at. `opens` tells which end of the join is the branch, which it is drawn in.
-export type LaneJoin = { from: number; opens: boolean; to: number }
+// A folded merge's edge is unpushed with the merge, not with either line it joins, so `merge` names that commit.
+export type LaneJoin = {
+  from: number
+  merge?: number
+  opens: boolean
+  to: number
+}
 export type GraphRow = {
+  folded?: number
   hidden: number
   index: number
   joins?: LaneJoin[]
@@ -569,6 +576,8 @@ function closeRun(rows: GraphRow[], commits: Commit[]) {
   const last = run.index + run.hidden - 1
   const above = first > 0 ? commits[first - 1].activeLanes : []
   const below = commits[last].activeLanes
+  let folded = 0
+  const originLanes = new Map<number, number>()
   const origins = new Map(
     above.flatMap((active, lane) => {
       const origin = { lane, opened: false }
@@ -577,6 +586,9 @@ function closeRun(rows: GraphRow[], commits: Commit[]) {
   )
   for (let index = first; index <= last; index += 1) {
     const commit = commits[index]
+    if (commit.lane < 31) {
+      folded |= 1 << commit.lane
+    }
     // A line that starts inside the run has no origin, so the commit continues whichever incoming line has one.
     const origin = commit.incomingLanes
       .map((lane) => origins.get(lane))
@@ -588,6 +600,7 @@ function closeRun(rows: GraphRow[], commits: Commit[]) {
     }
     if (origin) {
       origins.set(commit.lane, origin)
+      originLanes.set(index, origin.lane)
     } else {
       origins.delete(commit.lane)
     }
@@ -610,11 +623,26 @@ function closeRun(rows: GraphRow[], commits: Commit[]) {
       return active ? [[lane, destination] as const] : []
     }),
   )
+  const merges: LaneJoin[] = []
   for (let index = last; index >= first; index -= 1) {
     const commit = commits[index]
+    const originLane = originLanes.get(index)
     for (const lane of commit.parentLanes) {
-      if (lane !== commit.lane && startsLane(commits, index, lane)) {
+      if (lane === commit.lane) {
+        continue
+      }
+      if (startsLane(commits, index, lane)) {
         destinations.delete(lane)
+        continue
+      }
+      const merged = destinations.get(lane)?.lane
+      // A merged line that rejoins the merge's own line inside the run leaves nothing for a curve to join.
+      if (
+        originLane !== undefined &&
+        merged !== undefined &&
+        merged !== originLane
+      ) {
+        merges.push({ from: originLane, merge: index, opens: true, to: merged })
       }
     }
     // A line that ends inside the run has no destination, so the commit continues into whichever line it
@@ -647,6 +675,12 @@ function closeRun(rows: GraphRow[], commits: Commit[]) {
       : [],
     ),
   ]
+  // A merge whose own line ends inside the run is already drawn by that line's closing join.
+  for (const merge of merges) {
+    if (!joins.some(({ from, to }) => from === merge.from && to === merge.to)) {
+      joins.push(merge)
+    }
+  }
   // A lane crosses the run only when the line it carries below the run is the one it carried above it, so a
   // line that ends inside the run is not drawn as one with whichever line takes its lane over.
   const lanes = activeLaneMask(
@@ -657,6 +691,7 @@ function closeRun(rows: GraphRow[], commits: Commit[]) {
   )
   rows[rows.length - 1] = {
     ...run,
+    folded,
     ...(joins.length > 0 ? { joins } : {}),
     lanes,
   }

@@ -23,14 +23,16 @@ function commit(overrides: Partial<Commit>): Commit {
   }
 }
 
-function pathsFor(
+function strokesFor(
   commits: Commit[],
   rows: GraphRow[] | null = null,
   unpushedLanes: number[] = [],
   drawing: Partial<CommitGraphDrawing> = {},
 ) {
   const paths: Path[][] = []
+  const dashed: Path[][] = []
   let path: Path[] = []
+  let dash: number[] = []
   const context = {
     beginPath() {
       path = []
@@ -52,10 +54,15 @@ function pathsFor(
     fill() {},
     restore() {},
     save() {},
-    setLineDash() {},
+    setLineDash(segments: number[]) {
+      dash = segments
+    },
     setTransform() {},
     stroke() {
       paths.push(path)
+      if (dash.length > 0) {
+        dashed.push(path)
+      }
     },
   }
   const canvas = {
@@ -93,7 +100,11 @@ function pathsFor(
     })
   }
 
-  return paths
+  return { dashed, paths }
+}
+
+function pathsFor(...args: Parameters<typeof strokesFor>) {
+  return strokesFor(...args).paths
 }
 
 test("does not redraw a merge parent lane as an incoming connector", () => {
@@ -222,6 +233,39 @@ test("opens a lane above a collapsed run without a second line beside it", () =>
   ])
 })
 
+test("breaks only the lines a collapsed run folds commits on", () => {
+  const { dashed, paths } = strokesFor(
+    [
+      commit({ hash: "above", lane: 1, activeLanes: [true, true] }),
+      commit({
+        hash: "hidden",
+        lane: 1,
+        incomingLanes: [1],
+        parentLanes: [1],
+        activeLanes: [true, true],
+      }),
+      commit({ hash: "below", lane: 1, activeLanes: [true, true] }),
+    ],
+    [
+      { hidden: 0, index: 0, lanes: 0 },
+      { folded: 2, hidden: 1, index: 1, lanes: 3 },
+      { hidden: 0, index: 2, lanes: 0 },
+    ],
+  )
+
+  const passing = [
+    { command: "moveTo", values: [GRAPH_GUTTER, 48] },
+    { command: "lineTo", values: [GRAPH_GUTTER, 64] },
+  ]
+  const folded = [
+    { command: "moveTo", values: [GRAPH_GUTTER + LANE_WIDTH, 48] },
+    { command: "lineTo", values: [GRAPH_GUTTER + LANE_WIDTH, 64] },
+  ]
+  expect(paths).toContainEqual(passing)
+  expect(dashed).not.toContainEqual(passing)
+  expect(dashed).toContainEqual(folded)
+})
+
 test("draws straight through the header of a revealed run", () => {
   const paths = pathsFor(
     [
@@ -339,6 +383,59 @@ test("joins a branch closed inside a collapsed run to the lane it forked from", 
     { command: "moveTo", values: [branchX, 48] },
     { command: "lineTo", values: [branchX, 64] },
   ])
+})
+
+test("keeps a line merged inside a collapsed run solid and dashes the merge into it", () => {
+  const draw = (unpushed?: Set<string>) =>
+    strokesFor(
+      [
+        commit({ hash: "above", activeLanes: [true, true] }),
+        commit({
+          hash: "merge",
+          parentLanes: [0, 1],
+          incomingLanes: [0],
+          activeLanes: [true, true],
+        }),
+        commit({ hash: "below", activeLanes: [true, true] }),
+      ],
+      [
+        { hidden: 0, index: 0, lanes: 0 },
+        {
+          folded: 1,
+          hidden: 1,
+          index: 1,
+          joins: [{ from: 0, merge: 1, opens: true, to: 1 }],
+          lanes: 3,
+        },
+        { hidden: 0, index: 2, lanes: 0 },
+      ],
+      [0, 0, 0],
+      { unpushed },
+    )
+
+  const mainX = GRAPH_GUTTER
+  const branchX = GRAPH_GUTTER + LANE_WIDTH
+  const passing = [
+    { command: "moveTo", values: [branchX, 48] },
+    { command: "lineTo", values: [branchX, 64] },
+  ]
+  const mergeEdge = [
+    { command: "moveTo", values: [mainX, 48] },
+    { command: "bezierCurveTo", values: [mainX, 56, branchX, 56, branchX, 64] },
+  ]
+  const pushed = draw()
+  expect(pushed.paths).toContainEqual(passing)
+  expect(pushed.dashed).not.toContainEqual(passing)
+  expect(pushed.dashed).toContainEqual([
+    { command: "moveTo", values: [mainX, 48] },
+    { command: "lineTo", values: [mainX, 64] },
+  ])
+  expect(pushed.dashed).toContainEqual(mergeEdge)
+
+  // Neither line is unpushed, so only the merge being unpushed can move its edge to the faded layer.
+  const local = draw(new Set(["merge"]))
+  expect(local.paths).not.toContainEqual(mergeEdge)
+  expect(local.paths).toContainEqual([{ command: "drawImage", values: [] }])
 })
 
 test.each([31, 32, 33])(
