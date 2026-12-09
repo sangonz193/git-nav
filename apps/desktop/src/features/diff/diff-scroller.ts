@@ -252,14 +252,15 @@ export function useDiffScroller({
     },
     overscan: 10,
     useFlushSync: false,
-    onChange: (instance, sync) => {
-      if (!sync) return
+    onChange: (instance) => {
+      const previousMeasurements = instance.measurementsCache
       instance.getTotalSize()
-      // Scroll corrections above the viewport move scrollTop before React commits.
+      // Scroll notifications already refresh measurements when calculating the range.
+      const measurements = instance.measurementsCache
+      if (measurements === previousMeasurements) return
       for (const [key, card] of cards.current) {
         const index = indexOf.get(key)
-        const item =
-          index === undefined ? undefined : instance.measurementsCache[index]
+        const item = index === undefined ? undefined : measurements[index]
         if (item) {
           const top = `${item.start}px`
           if (card.style.top !== top) card.style.top = top
