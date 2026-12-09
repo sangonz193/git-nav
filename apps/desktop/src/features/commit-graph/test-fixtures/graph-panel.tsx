@@ -762,6 +762,14 @@ const phoneViewport = Object.assign(new window.EventTarget(), {
 })
 
 async function testPhoneMenuSheet(row: TestElement) {
+  const { repositoryReferencesOptions } =
+    await import("../use-repository-references")
+  assert.ok(
+    client
+      .getQueryCache()
+      .find(repositoryReferencesOptions(graphPath))
+      ?.isActive(),
+  )
   const sheet = () =>
     window.document.querySelector<TestElement>('[data-slot="sheet-content"]')
   const title = () =>
@@ -851,6 +859,17 @@ async function testPhoneMenuSheet(row: TestElement) {
     field,
     "a touch screen opens the picker without raising the keyboard",
   )
+  const pickerRows = () =>
+    [
+      ...sheet()!.querySelectorAll<TestElement>(
+        "button:not([aria-label='Back']) > span.flex-col",
+      ),
+    ].filter((rowText) => !rowText.closest("[hidden]"))
+  assert.ok(pickerRows().length > 0)
+  assert.ok(
+    pickerRows().every((rowText) => rowText.children.length === 2),
+    "every picker row keeps its second line so a late prediction can't resize the sheet",
+  )
 
   await act(async () => {
     phoneViewport.dispatchEvent(new window.Event("resize"))
@@ -884,6 +903,12 @@ async function testPhoneMenuSheet(row: TestElement) {
   )
   assert.ok(title().includes("folded"))
   assert.equal(style("min-height"), "", "another page sizes itself")
+  await act(async () => shown("Compare with").click())
+  assert.ok(pickerRows().length > 0)
+  assert.ok(pickerRows().every((rowText) => rowText.children.length === 1))
+  await act(async () =>
+    sheet()!.querySelector<TestElement>('[aria-label="Back"]')!.click(),
+  )
   await act(async () =>
     sheet()!.querySelector<TestElement>('[aria-label="Back"]')!.click(),
   )

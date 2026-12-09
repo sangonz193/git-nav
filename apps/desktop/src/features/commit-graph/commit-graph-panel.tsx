@@ -6,7 +6,7 @@ import {
   useTable,
 } from "@tanstack/react-table"
 import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { isMacOS } from "@/lib/platform"
 import { invoke } from "@/lib/ipc"
@@ -133,6 +133,7 @@ import { useBranchFastForward } from "./use-branch-fast-forward"
 import { useGraphData } from "./use-graph-data"
 import { useGraphSearch } from "./use-graph-search"
 import { useGraphSelection } from "./use-graph-selection"
+import { repositoryReferencesOptions } from "./use-repository-references"
 
 const EMPTY_COMMITS: Commit[] = []
 const DRAG_THRESHOLD = 4
@@ -294,6 +295,11 @@ function CommitGraphPanelContent({
   const [error, setError] = useState<string | null>(null)
   const mobile = useIsMobile()
   const menuSheet = useMenuSheet()
+  useQuery({
+    ...repositoryReferencesOptions(params.path),
+    enabled: mobile,
+    notifyOnChangeProps: [],
+  })
   const cleanOptions = config.cleanOptions
   const [request, setRequest] = useState<DialogRequest | null>(null)
   const [columnGraphWidth, setGraphWidth] = useState(GRAPH_WIDTH)

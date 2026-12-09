@@ -27,6 +27,7 @@ import {
   type PredictionRequest,
   type RefMenuComponents,
 } from "./commit-operations"
+import { useInMenuSheet } from "./menu-sheet-context"
 import { blockedReason } from "./ref-picker-branches"
 import { rankCandidates, type PickerCandidate } from "./ref-picker-search"
 import type { ChipMenuContext } from "./row-chips"
@@ -46,6 +47,8 @@ export function RefPicker({
   onShow?: (keys: string) => void
 }) {
   const [query, setQuery] = useState("")
+  // Stacking a branch hint leaves room for a conflict prediction without resizing the sheet.
+  const stacked = useInMenuSheet()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const { hits, more } = rankCandidates(candidates, query)
@@ -138,13 +141,13 @@ export function RefPicker({
               <Icon />
               <span className="flex min-w-0 flex-1 flex-col">
                 <LabelText label={hit.name} />
-                {hit.disabled && (
+                {(hit.disabled || (stacked && hit.hint)) && (
                   <span className="max-w-80 truncate text-xs text-muted-foreground">
-                    {hit.disabled}
+                    {hit.disabled || hit.hint}
                   </span>
                 )}
               </span>
-              {hit.hint && !hit.disabled && (
+              {!stacked && hit.hint && !hit.disabled && (
                 <span className="ml-auto shrink-0 pl-3 text-xs text-muted-foreground">
                   {hit.hint}
                 </span>

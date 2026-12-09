@@ -18,6 +18,7 @@ import { createPortal } from "react-dom"
 import { useVisibleViewport } from "@/lib/visible-viewport"
 
 import {
+  InMenuSheet,
   MenuSheetContext,
   useMenuSheet,
   type MenuSheet,
@@ -158,7 +159,7 @@ export function MenuSheetPage({
   }
   return createPortal(
     <div className="flex flex-col" hidden={sheet.pages.at(-1)?.id !== id}>
-      {children}
+      <InMenuSheet.Provider value>{children}</InMenuSheet.Provider>
     </div>,
     sheet.target,
   )
