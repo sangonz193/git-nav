@@ -37,12 +37,20 @@ export function WorkspaceWindow() {
   const active = state?.active ?? null
   const sheetContent = useRef<HTMLDivElement>(null)
   const sheetOverlay = useRef<HTMLDivElement>(null)
+  const openingSidebarBySwipe = useRef(false)
   const sidebar = useSidebar()
   const setMobileSidebarOpen = sidebar.setMobileOpen
+  const setSidebarOpenFromSwipe = useCallback(
+    (open: boolean) => {
+      openingSidebarBySwipe.current = open
+      setMobileSidebarOpen(open)
+    },
+    [setMobileSidebarOpen],
+  )
   useSidebarSwipe(
     state !== null && sidebar.isMobile,
     sidebar.mobileOpen,
-    setMobileSidebarOpen,
+    setSidebarOpenFromSwipe,
     sheetContent,
     sheetOverlay,
   )
@@ -155,9 +163,14 @@ export function WorkspaceWindow() {
           <Sheet onOpenChange={sidebar.setMobileOpen} open={sidebar.mobileOpen}>
             <SheetContent
               aria-describedby={undefined}
-              className="gap-0 bg-sidebar p-0"
+              className="gap-0 bg-sidebar p-0 -outline-offset-2 data-[opened-by-swipe]:outline-none"
               onOpenAutoFocus={(event) => {
                 event.preventDefault()
+                sheetContent.current?.toggleAttribute(
+                  "data-opened-by-swipe",
+                  openingSidebarBySwipe.current,
+                )
+                openingSidebarBySwipe.current = false
                 sheetContent.current?.focus()
               }}
               overlayRef={sheetOverlay}
