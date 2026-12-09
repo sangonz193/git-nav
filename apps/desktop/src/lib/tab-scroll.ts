@@ -22,8 +22,10 @@ export function observeAttachedElementRect<
 // Leaving the document also resets the scroll offset, so it is put back as soon as dockview reattaches the
 // tab, before the frame paints. The saved offset stands in for the element's own while the tab is away.
 export function useTabScrollTop(
-  api: DockviewPanelApi,
+  api: Pick<DockviewPanelApi, "onDidVisibilityChange">,
   scrollElement: RefObject<HTMLElement | null>,
+  layoutKey?: unknown,
+  onRestore?: () => void,
 ) {
   const savedScrollTop = useRef(0)
   useEffect(() => {
@@ -32,18 +34,21 @@ export function useTabScrollTop(
       return
     }
     const onScroll = () => {
-      savedScrollTop.current = element.scrollTop
+      if (element.isConnected) {
+        savedScrollTop.current = element.scrollTop
+      }
     }
     element.addEventListener("scroll", onScroll, { passive: true })
     const visibility = api.onDidVisibilityChange(({ isVisible }) => {
       if (isVisible) {
         element.scrollTop = savedScrollTop.current
+        onRestore?.()
       }
     })
     return () => {
       element.removeEventListener("scroll", onScroll)
       visibility.dispose()
     }
-  }, [api, scrollElement])
+  }, [api, layoutKey, onRestore, scrollElement])
   return savedScrollTop
 }

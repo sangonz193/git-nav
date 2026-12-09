@@ -936,12 +936,14 @@ body {
   position: relative;
 }
 
-.diff-file-stack > .diff-file-slot:last-child {
+.diff-file-stack > .diff-file-slot[data-last-file]:last-child {
   min-height: calc(var(--diff-view-height) / 2);
 }
 
 .diff-file-slot {
+  inset-inline: 0;
   padding: 12px 12px 0;
+  position: absolute;
 }
 
 .diff-file-view {

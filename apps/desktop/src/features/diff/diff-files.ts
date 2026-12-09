@@ -152,21 +152,24 @@ function buildDiffMetadata({
     : metadata
 }
 
-// The view keeps how far each gap is unfolded to itself, and asking it line by line walks every hunk before the line.
+export function expandedHunks(view: PierreFileDiff<unknown>) {
+  const { hunksRenderer } = view as unknown as {
+    hunksRenderer: DiffHunksRenderer<unknown>
+  }
+  return hunksRenderer.getExpandedHunksMap()
+}
+
 export function hasUnfoldedGap(view: PierreFileDiff<unknown>) {
   const diff = view.fileDiff
   if (!diff || diff.isPartial) {
     return false
-  }
-  const { hunksRenderer } = view as unknown as {
-    hunksRenderer: DiffHunksRenderer<unknown>
   }
   const last = diff.hunks.at(-1)
   const trailing =
     last ?
       diff.additionLines.length - last.additionLineIndex - last.additionCount
     : 0
-  for (const [index, region] of hunksRenderer.getExpandedHunksMap()) {
+  for (const [index, region] of expandedHunks(view)) {
     const gap =
       index < diff.hunks.length ? diff.hunks[index].collapsedBefore
       : index === diff.hunks.length ? trailing

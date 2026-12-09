@@ -1,5 +1,10 @@
 import { Virtualizer } from "@pierre/diffs"
 import { useStableCallback } from "@pierre/diffs/react"
+import {
+  defaultRangeExtractor,
+  observeElementOffset,
+  useVirtualizer,
+} from "@tanstack/react-virtual"
 import type { DockviewPanelApi } from "dockview-react"
 import {
   useCallback,
@@ -11,9 +16,18 @@ import {
   type RefObject,
 } from "react"
 
+import { observeAttachedElementRect, useTabScrollTop } from "@/lib/tab-scroll"
+import type { DiffExpansionMemory } from "./diff-file-row"
+import { isLargeDiff, viewPlaceholderHeight } from "./diff-files"
 import { fileName, type ChangedFile } from "./diff-panel-state"
 
-type Anchor = { card: HTMLElement; offset: number }
+const SLOT_PADDING = 12
+const FOLDED_HEIGHT = SLOT_PADDING + 36
+
+type Anchor = { key: string; offset: number }
+type ResolveSpan = Parameters<
+  Virtualizer["scrollSpanIntoView"]
+>[0]["resolveSpan"]
 
 type DiffInstance = Parameters<Virtualizer["connect"]>[1]
 type OnScrollDone = NonNullable<Parameters<Virtualizer["cancelScroll"]>[0]>
@@ -21,49 +35,36 @@ type OnScrollDone = NonNullable<Parameters<Virtualizer["cancelScroll"]>[0]>
 // Detached by dockview, every diff swaps its lines for a placeholder, and the visibility check restores them a frame late.
 export class TabVirtualizer extends Virtualizer {
   private instances = new Map<HTMLElement, DiffInstance>()
-  private precedingCards?: ResizeObserver
+  private alignCard?: () => void
 
   cancelScroll(onDone?: Parameters<Virtualizer["cancelScroll"]>[0]) {
     if (!onDone) {
-      this.precedingCards?.disconnect()
-      this.precedingCards = undefined
+      this.alignCard = undefined
     }
     super.cancelScroll(onDone)
   }
 
-  scrollToCard(card: HTMLElement, onDone?: OnScrollDone) {
+  scrollToCard(resolveSpan: ResolveSpan, onDone?: OnScrollDone) {
     this.cancelScroll()
     const aim = (onDone: OnScrollDone = () => {}) => {
       this.markDOMDirty()
-      this.scrollSpanIntoView({
-        align: "start",
-        onDone,
-        resolveSpan: () =>
-          card.isConnected ?
-            { top: card.offsetTop, height: card.offsetHeight }
-          : undefined,
-      })
+      this.scrollSpanIntoView({ align: "start", onDone, resolveSpan })
     }
     aim(onDone)
-    let top = card.offsetTop
-    // A diff can replace its placeholder after the virtualizer has settled its scroll request.
-    this.precedingCards = new ResizeObserver(() => {
-      const nextTop = card.offsetTop
-      if (card.isConnected && nextTop !== top) {
-        // The request below lands a frame later, which would show the card out of place until then.
+    let top = resolveSpan()?.top
+    this.alignCard = () => {
+      const next = resolveSpan()?.top
+      if (next !== undefined && next !== top) {
         this.markDOMDirty()
-        this.scrollTo({ behavior: "instant", top: nextTop })
-        top = nextTop
+        this.scrollTo({ behavior: "instant", top: next })
+        top = next
         aim()
       }
-    })
-    for (
-      let sibling = card.previousElementSibling;
-      sibling;
-      sibling = sibling.previousElementSibling
-    ) {
-      this.precedingCards.observe(sibling, { box: "border-box" })
     }
+  }
+
+  realignCard() {
+    this.alignCard?.()
   }
 
   connect(container: HTMLElement, instance: DiffInstance) {
@@ -147,19 +148,33 @@ export function restoreDiffFileOnVisibility(
 }
 
 export function useDiffScroller({
+  allExpanded,
+  expanded,
   files,
+  hasNotice,
+  isFolded,
   keyOf,
+  layoutKey,
   panel,
   request,
   resetKey,
   shouldLoad,
+  split,
+  wrap,
 }: {
+  allExpanded: ReadonlySet<string>
+  expanded: ReadonlySet<string>
   files: ChangedFile[]
+  hasNotice: boolean
+  isFolded: (file: ChangedFile) => boolean
+  layoutKey: unknown
   panel: Pick<DockviewPanelApi, "onDidVisibilityChange">
   keyOf: (file: ChangedFile) => string
   request: (files: ChangedFile[]) => void
   resetKey: unknown
   shouldLoad: (file: ChangedFile) => boolean
+  split: boolean
+  wrap: boolean
 }) {
   const [virtualizer] = useState(() => new TabVirtualizer())
   const scrollElement = useRef<HTMLDivElement>(null)
@@ -168,17 +183,106 @@ export function useDiffScroller({
   const cards = useRef(new Map<string, HTMLElement>())
   const atTop = useRef(new Set<string>())
   const nearby = useRef(new Set<string>())
-  const [nearKeys, setNearKeys] = useState<ReadonlySet<string>>(new Set())
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
   const observers = useRef<IntersectionObserver[]>([])
   const anchor = useRef<Anchor | null>(null)
   const pendingAnchor = useRef<Anchor | null>(null)
-  const handoff = useRef<{ key: string; offset: number } | null>(null)
-  const savedScrollTop = useRef(0)
+  const restore = useStableCallback(() => {
+    virtualizer.renderInView()
+    scrollElement.current
+      ?.querySelectorAll<HTMLElement>("[data-index]")
+      .forEach(stack.measureElement)
+  })
+  const savedScrollTop = useTabScrollTop(
+    panel,
+    scrollElement,
+    layoutKey,
+    restore,
+  )
+  const expansions = useRef<DiffExpansionMemory>(new Map()).current
   const anchoredFiles = useRef(files)
+  const anchoredLayout = useRef(layoutKey)
   const indexOf = useMemo(
-    () => new Map(files.map((file, index) => [keyOf(file), index])),
+    () => new Map(files.map((file, index) => [keyOf(file), index + 1])),
     [files, keyOf],
   )
+  const sizes = useMemo(
+    () =>
+      files.map((file) => {
+        const key = keyOf(file)
+        const folded = isFolded(file)
+        const body =
+          isLargeDiff(file) && !expanded.has(key) ?
+            40
+          : viewPlaceholderHeight(file, split)
+        const height = FOLDED_HEIGHT + (folded ? 0 : body)
+        return {
+          height,
+          key: JSON.stringify([key, height, split, wrap, allExpanded.has(key)]),
+        }
+      }),
+    [allExpanded, expanded, files, isFolded, keyOf, split, wrap],
+  )
+  // eslint-disable-next-line react-hooks/incompatible-library -- The virtualizer exposes mutable measurements.
+  const stack = useVirtualizer<HTMLDivElement, HTMLElement>({
+    count: files.length ? files.length + 1 : 0,
+    getItemKey: useCallback(
+      (index) => sizes[index - 1]?.key ?? Number(hasNotice),
+      [hasNotice, sizes],
+    ),
+    estimateSize: (index) => sizes[index - 1]?.height ?? 0,
+    getScrollElement: () => scrollElement.current,
+    observeElementRect: observeAttachedElementRect,
+    observeElementOffset: (instance, notify) =>
+      observeElementOffset(instance, (_, isScrolling) => {
+        const element = instance.scrollElement
+        notify(
+          element?.isConnected ? element.scrollTop : savedScrollTop.current,
+          isScrolling,
+        )
+      }),
+    // The last slot has a CSS minimum, so measure its card and add the slot padding.
+    measureElement: (element, entry, instance) => {
+      const index = instance.indexFromElement(element)
+      const height = entry?.borderBoxSize[0]?.blockSize ?? element.offsetHeight
+      return element.isConnected && height > 0 ?
+          Math.round(height) + (index === 0 ? 0 : SLOT_PADDING)
+        : (instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
+            instance.options.estimateSize(index))
+    },
+    overscan: 10,
+    useFlushSync: false,
+    onChange: (instance, sync) => {
+      if (!sync) return
+      instance.getTotalSize()
+      // Scroll corrections above the viewport move scrollTop before React commits.
+      for (const [key, card] of cards.current) {
+        const index = indexOf.get(key)
+        const item =
+          index === undefined ? undefined : instance.measurementsCache[index]
+        if (item) {
+          const top = `${item.start}px`
+          if (card.style.top !== top) card.style.top = top
+        }
+      }
+    },
+    rangeExtractor: useCallback(
+      (range) => {
+        const indexes = defaultRangeExtractor(range)
+        const focused =
+          focusedKey === null ? undefined : indexOf.get(focusedKey)
+        if (focused === undefined) return indexes
+        const neighbors = [focused - 1, focused, focused + 1].filter(
+          (index) => index > 0 && index <= files.length,
+        )
+        return [...new Set([...indexes, ...neighbors])].sort((a, b) => a - b)
+      },
+      [files.length, focusedKey, indexOf],
+    ),
+  })
+  const items = stack.getVirtualItems()
+  const totalSize = stack.getTotalSize()
+  const lastSize = stack.measurementsCache[files.length]?.size ?? 0
 
   const updateActive = useStableCallback(() => {
     const scroller = scrollElement.current
@@ -188,7 +292,7 @@ export function useDiffScroller({
     }
     let index = -1
     for (const key of atTop.current) {
-      index = Math.max(index, indexOf.get(key) ?? -1)
+      index = Math.max(index, (indexOf.get(key) ?? 0) - 1)
     }
     if (index < 0 && files.length > 0) {
       // Past the last card only the tail is left to scroll, and that still belongs to the last file.
@@ -208,22 +312,26 @@ export function useDiffScroller({
     if (!scroller?.isConnected) {
       return
     }
-    const card =
-      active.current === null ? undefined : cards.current.get(active.current)
+    const key = active.current
+    const card = key === null ? undefined : cards.current.get(key)
     // At the very top a notice above the cards is part of what is being read.
     anchor.current =
-      card && scroller.scrollTop > 0 ?
-        { card, offset: card.offsetTop - scroller.scrollTop }
+      key !== null && card && scroller.scrollTop > 0 ?
+        { key, offset: card.offsetTop - scroller.scrollTop }
       : null
   })
 
   const requestNearby = useStableCallback(() => {
-    const first =
+    const activeIndex =
       active.current === null ? 0 : (indexOf.get(active.current) ?? 0)
+    const indexes = Array.from(nearby.current, (key) => indexOf.get(key) ?? 0)
+      .filter((index) => index > 0)
+      .sort((a, b) => a - b)
+    const first = indexes.findLastIndex((index) => index < activeIndex) + 1
     request(
-      loadOrder(files, first).filter(
-        (file) => nearby.current.has(keyOf(file)) && shouldLoad(file),
-      ),
+      loadOrder(indexes, first)
+        .map((index) => files[index - 1])
+        .filter(shouldLoad),
     )
   })
 
@@ -236,6 +344,9 @@ export function useDiffScroller({
         (entries: IntersectionObserverEntry[]) => {
           for (const { isIntersecting, target } of entries) {
             const key = (target as HTMLElement).dataset.fileKey ?? ""
+            if (cards.current.get(key) !== target) {
+              continue
+            }
             if (isIntersecting) {
               keys.add(key)
             } else {
@@ -267,13 +378,10 @@ export function useDiffScroller({
       observers.current = [
         observeTop(),
         // Diffs load once they come as close as the diff view starts drawing them at.
-        new IntersectionObserver(
-          track(nearby.current, () => {
-            requestNearby()
-            setNearKeys(new Set(nearby.current))
-          }),
-          { root: scroller, rootMargin: `${margin}px 0px` },
-        ),
+        new IntersectionObserver(track(nearby.current, requestNearby), {
+          root: scroller,
+          rootMargin: `${margin}px 0px`,
+        }),
       ]
       for (const card of cards.current.values()) {
         for (const observer of observers.current) {
@@ -282,7 +390,7 @@ export function useDiffScroller({
       }
       const resizeObserver = new ResizeObserver(() => {
         const nextHeight = scroller.clientHeight
-        if (height === nextHeight) {
+        if (!scroller.isConnected || height === nextHeight) {
           return
         }
         height = nextHeight
@@ -295,36 +403,26 @@ export function useDiffScroller({
         }
       })
       resizeObserver.observe(scroller)
-      // A layout change mounts a new scroller, which starts at the top unless it is put on the card being read.
-      const carried = handoff.current
-      handoff.current = null
-      const card = carried && cards.current.get(carried.key)
-      if (card) {
-        scroller.scrollTop = card.offsetTop - carried.offset
-        virtualizer.renderInView()
+      const onFocus = (event: FocusEvent) => {
+        const target = event.target as HTMLElement
+        setFocusedKey(
+          target.closest<HTMLElement>(".diff-file-slot")?.dataset.fileKey ??
+            null,
+        )
+        virtualizer.cancelScroll()
       }
-      const onScroll = () => {
-        savedScrollTop.current = scroller.scrollTop
-        capture()
+      const onBlur = (event: FocusEvent) => {
+        if (!scroller.contains(event.relatedTarget as Node | null)) {
+          setFocusedKey(null)
+        }
       }
-      const onFocus = () => virtualizer.cancelScroll()
       scroller.addEventListener("focusin", onFocus)
-      scroller.addEventListener("scroll", onScroll, { passive: true })
-      // Leaving the document resets the offset, so it is put back as soon as dockview reattaches the tab.
-      const visibility = panel.onDidVisibilityChange(({ isVisible }) => {
-        if (isVisible) {
-          scroller.scrollTop = savedScrollTop.current
-          virtualizer.renderInView()
-        }
-      })
+      scroller.addEventListener("focusout", onBlur)
+      scroller.addEventListener("scroll", capture, { passive: true })
       return () => {
-        handoff.current = anchor.current && {
-          key: anchor.current.card.dataset.fileKey ?? "",
-          offset: anchor.current.offset,
-        }
-        visibility.dispose()
         scroller.removeEventListener("focusin", onFocus)
-        scroller.removeEventListener("scroll", onScroll)
+        scroller.removeEventListener("focusout", onBlur)
+        scroller.removeEventListener("scroll", capture)
         resizeObserver.disconnect()
         for (const observer of observers.current) {
           observer.disconnect()
@@ -337,7 +435,7 @@ export function useDiffScroller({
         scrollElement.current = null
       }
     },
-    [capture, panel, requestNearby, updateActive, virtualizer],
+    [capture, requestNearby, updateActive, virtualizer],
   )
 
   const observeCard = useCallback((card: HTMLDivElement) => {
@@ -363,27 +461,58 @@ export function useDiffScroller({
     virtualizer.cancelScroll()
     anchor.current = null
     pendingAnchor.current = null
+    expansions.clear()
+    savedScrollTop.current = 0
+    stack.measure()
     if (scroller) {
       scroller.scrollTop = 0
     }
-  }, [resetKey, virtualizer])
+  }, [expansions, resetKey, savedScrollTop, stack, virtualizer])
 
   // Only the app's own changes are put back here: a card folded or unfolded, or files listed above or taken out.
   useLayoutEffect(() => {
     const scroller = scrollElement.current
     const isRelisted = anchoredFiles.current !== files
+    const isNewLayout = anchoredLayout.current !== layoutKey
     anchoredFiles.current = files
-    const target = pendingAnchor.current ?? (isRelisted ? anchor.current : null)
+    anchoredLayout.current = layoutKey
+    const target =
+      pendingAnchor.current ??
+      (isRelisted || isNewLayout ? anchor.current : null)
     pendingAnchor.current = null
-    if (scroller?.isConnected && target?.card.isConnected) {
-      scroller.scrollTop = target.card.offsetTop - target.offset
+    if (scroller?.isConnected && target) {
+      stack.getTotalSize()
+      const index = indexOf.get(target.key)
+      const item =
+        index === undefined ? undefined : stack.measurementsCache[index]
+      if (item) {
+        scroller.scrollTop = item.start - target.offset
+      }
     }
     if (isRelisted) {
       virtualizer.cancelScroll()
       updateActive()
     }
+    if (isNewLayout && scroller?.isConnected) {
+      virtualizer.renderInView()
+    }
+    virtualizer.realignCard()
     capture()
   })
+
+  useLayoutEffect(() => {
+    stack.shouldAdjustScrollPositionOnItemSizeChange = (item, _, instance) =>
+      item.end <= (instance.scrollOffset ?? 0)
+  }, [stack])
+
+  useLayoutEffect(() => {
+    for (const key of expansions.keys()) {
+      const index = indexOf.get(key)
+      if (index === undefined || isFolded(files[index - 1])) {
+        expansions.delete(key)
+      }
+    }
+  }, [expansions, files, indexOf, isFolded])
 
   useEffect(() => {
     requestNearby()
@@ -393,9 +522,9 @@ export function useDiffScroller({
   const anchorAt = useCallback((key: string | null) => {
     const scroller = scrollElement.current
     const card = key === null ? undefined : cards.current.get(key)
-    if (scroller && card) {
+    if (scroller && key !== null && card) {
       pendingAnchor.current = {
-        card,
+        key,
         offset: Math.max(card.offsetTop - scroller.scrollTop, 0),
       }
     }
@@ -406,24 +535,42 @@ export function useDiffScroller({
     pendingAnchor.current = anchor.current
   })
 
-  const scrollToFile = useCallback(
+  const scrollToFile = useStableCallback(
     (file: ChangedFile, onDone?: OnScrollDone) => {
-      const card = cards.current.get(keyOf(file))
-      if (card) {
-        virtualizer.scrollToCard(card, onDone)
+      const key = keyOf(file)
+      const resolveSpan = () => {
+        const card = cards.current.get(key)
+        if (card?.isConnected) {
+          return { top: card.offsetTop, height: card.offsetHeight }
+        }
+        const index = indexOf.get(key)
+        const item =
+          index === undefined ? undefined : stack.measurementsCache[index]
+        return item && { top: item.start, height: item.size }
       }
+      virtualizer.scrollToCard(resolveSpan, onDone)
     },
-    [keyOf, virtualizer],
   )
 
   return {
     activeKey,
     anchorAt,
+    expansions,
     holdPlace,
-    nearKeys,
     observeCard,
     scrollToFile,
     setScroller,
     virtualizer,
+    measure: stack.measureElement,
+    height: `calc(${totalSize}px + max(0px, var(--diff-view-height, 0px) / 2 - ${lastSize}px))`,
+    items: items
+      .filter(({ index }) => index > 0)
+      .map(({ index, start }) => ({
+        file: files[index - 1],
+        index,
+        top: start,
+        last: index === files.length,
+        sizeKey: sizes[index - 1].key,
+      })),
   }
 }
