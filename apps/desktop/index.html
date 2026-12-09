@@ -23,6 +23,7 @@
         --splash-surface: oklch(1 0 0);
         --splash-mark: oklch(0.205 0 0);
         --splash-glyph: oklch(0.985 0 0);
+        --splash-delay: 150ms;
         background-color: var(--splash-surface);
       }
 
@@ -30,6 +31,16 @@
         --splash-surface: oklch(0.185 0 0);
         --splash-mark: oklch(0.922 0 0);
         --splash-glyph: oklch(0.205 0 0);
+      }
+
+      /* A home screen launch opens behind the system splash, painted from the manifest background_color, so
+         the page carries on in that same flat color, and shows the mark only if loading runs long enough to
+         need it. */
+      html.installed:has(#splash) {
+        --splash-surface: #131313;
+        --splash-mark: oklch(0.922 0 0);
+        --splash-glyph: oklch(0.205 0 0);
+        --splash-delay: 1s;
       }
 
       /* The splash carries no class from the app stylesheet: it has to stand on its own to paint before
@@ -46,8 +57,9 @@
       #splash-mark {
         align-items: center;
         animation:
-          splash-appear 240ms ease 150ms both,
-          splash-breathe 1.6s ease-in-out 900ms infinite;
+          splash-appear 240ms ease var(--splash-delay) both,
+          splash-breathe 1.6s ease-in-out calc(var(--splash-delay) + 750ms)
+            infinite;
         background-color: var(--splash-mark);
         border-radius: 14px;
         color: var(--splash-glyph);
@@ -73,7 +85,7 @@
 
       @media (prefers-reduced-motion: reduce) {
         #splash-mark {
-          animation: splash-appear 1ms linear 150ms both;
+          animation: splash-appear 1ms linear var(--splash-delay) both;
         }
       }
     </style>
@@ -84,6 +96,22 @@
             "dark"
           : "light"
         document.documentElement.classList.add(theme)
+
+        // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.
+        const params = new URLSearchParams(window.location.search)
+        if (params.has("installed")) {
+          // Safari, the only browser with navigator.standalone, launches on its own screen, not on background_color.
+          if (!("standalone" in navigator)) {
+            document.documentElement.classList.add("installed")
+          }
+          params.delete("installed")
+          const search = params.size ? `?${params}` : ""
+          window.history.replaceState(
+            null,
+            "",
+            window.location.pathname + search + window.location.hash,
+          )
+        }
       })()
     </script>
   </head>
