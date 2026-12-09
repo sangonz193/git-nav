@@ -181,7 +181,13 @@ describe("TabVirtualizer", () => {
     return element
   }
 
-  test("keeps the target aligned in the same frame when a preceding diff resizes", async () => {
+  test.each([
+    [
+      "keeps the target aligned in the same frame when a preceding diff resizes",
+      true,
+    ],
+    ["moves the next card in the same frame when a visible diff grows", false],
+  ])("%s", async (_, alignTarget) => {
     const original = Object.getOwnPropertyDescriptor(window, "ResizeObserver")!
     const reports = new Map<HTMLElement, (height: number) => void>()
     class TestResizeObserver {
@@ -305,25 +311,32 @@ describe("TabVirtualizer", () => {
       const target = scroller.querySelector<HTMLElement>(
         '[data-file-key="target"]',
       )!
-      const completed: string[] = []
-      await act(async () => {
-        view.scrollToFile(files[1], (result) => completed.push(result))
-        await nextFrame()
-        await nextFrame()
-      })
-      expect(scroller.scrollTop).toBe(300)
+      if (alignTarget) {
+        const completed: string[] = []
+        await act(async () => {
+          view.scrollToFile(files[1], (result) => completed.push(result))
+          await nextFrame()
+          await nextFrame()
+        })
+        expect(completed).toEqual(["settled"])
+        await act(() =>
+          scroller.dispatchEvent(
+            new window.Event("scroll") as unknown as Event,
+          ),
+        )
+      }
+      expect(scroller.scrollTop).toBe(alignTarget ? 300 : 0)
       expect(target.offsetTop).toBe(300)
-      expect(completed).toEqual(["settled"])
-      await act(() =>
-        scroller.dispatchEvent(new window.Event("scroll") as unknown as Event),
-      )
 
       await act(() => {
         preceding.dataset.height = "438"
         reports.get(preceding)!(438)
-        expect(scroller.scrollTop).toBe(450)
-        expect(target.offsetTop).toBe(scroller.scrollTop)
+        expect(view.items[1]?.top).toBe(300)
+        expect(scroller.scrollTop).toBe(alignTarget ? 450 : 0)
+        expect(target.style.top).toBe("450px")
       })
+      expect(view.items[1]?.top).toBe(450)
+      expect(target.style.top).toBe("450px")
     } finally {
       await act(() => root.unmount())
       container.remove()
