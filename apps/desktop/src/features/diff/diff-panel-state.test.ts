@@ -56,8 +56,9 @@ describe("savedDiffFilePath", () => {
     expect(savedDiffFilePath(files, fileKey(first), null, saved)).toBeNull()
   })
 
-  test("keeps the restored file while the top file is still unknown", () => {
+  test("keeps the restored file before and after the top file is reported", () => {
     expect(savedDiffFilePath([], fileKey(first), saved, saved)).toBe(saved)
+    expect(savedDiffFilePath(files, fileKey(first), saved, saved)).toBe(saved)
   })
 
   test("keeps the saved file when a hidden tab has no active file", () => {

@@ -113,7 +113,7 @@ import {
   useDiffLoader,
   type FileDiff,
 } from "./diff-files"
-import { useDiffScroller } from "./diff-scroller"
+import { restoreDiffFileOnVisibility, useDiffScroller } from "./diff-scroller"
 import { FileStat } from "./file-stat"
 import type {
   DiffPanelParams,
@@ -864,24 +864,28 @@ export function DiffPanel({
     [isDrawerLayout, scrollToFile],
   )
 
-  useEffect(() => {
-    const path = pendingRestoredFilePath.current
-    if (!comparison || !path) {
+  useLayoutEffect(() => {
+    if (!comparison) {
       return
     }
-    pendingRestoredFilePath.current = null
-    const file = files.find((candidate) => fileName(candidate) === path)
-    if (file) {
-      scrollToFile(file)
-    }
-  }, [comparison, files, scrollToFile])
+    return restoreDiffFileOnVisibility(
+      api,
+      files,
+      pendingRestoredFilePath,
+      scrollToFile,
+      () => setSelectedFilePath(null),
+    )
+    // Switching layout rebuilds the scroller and cancels the restore scroll, so retry it.
+  }, [api, comparison, files, isDrawerLayout, scrollToFile])
 
   useEffect(() => {
-    const pendingPath = pendingRestoredFilePath.current
-    setSelectedFilePath((savedPath) =>
-      savedDiffFilePath(files, activeKey, pendingPath, savedPath),
-    )
-  }, [activeKey, files])
+    if (api.isVisible) {
+      const pendingPath = pendingRestoredFilePath.current
+      setSelectedFilePath((savedPath) =>
+        savedDiffFilePath(files, activeKey, pendingPath, savedPath),
+      )
+    }
+  }, [activeKey, api, files])
   const fileList = useMemo(
     () => (
       <FileTree
