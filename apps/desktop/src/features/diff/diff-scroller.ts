@@ -8,9 +8,10 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react"
 
-import type { ChangedFile } from "./diff-panel-state"
+import { fileName, type ChangedFile } from "./diff-panel-state"
 
 type Anchor = { card: HTMLElement; offset: number }
 
@@ -96,6 +97,53 @@ export class TabVirtualizer extends Virtualizer {
 // The card being read and those below it come first, since the cards above it are already off screen.
 export function loadOrder<T>(items: T[], first: number) {
   return [...items.slice(first), ...items.slice(0, first).reverse()]
+}
+
+export function restoreDiffFileOnVisibility(
+  panel: Pick<DockviewPanelApi, "isVisible" | "onDidVisibilityChange">,
+  files: ChangedFile[],
+  pendingPath: RefObject<string | null>,
+  scrollToFile: (file: ChangedFile, onDone: OnScrollDone) => void,
+  clearMissingFile: () => void,
+) {
+  let attempt = 0
+  const restore = () => {
+    const current = ++attempt
+    if (!panel.isVisible || pendingPath.current === null) {
+      return
+    }
+    // The scroller's visibility listener can cancel a scroll during reattachment.
+    queueMicrotask(() => {
+      const path = pendingPath.current
+      if (current !== attempt || !panel.isVisible || path === null) {
+        return
+      }
+      const file = files.find((candidate) => fileName(candidate) === path)
+      if (!file) {
+        pendingPath.current = null
+        clearMissingFile()
+        return
+      }
+      scrollToFile(file, () => {
+        // A relist or remount can cancel the scroll before React runs effect cleanup.
+        queueMicrotask(() => {
+          if (
+            current === attempt &&
+            panel.isVisible &&
+            pendingPath.current === path
+          ) {
+            pendingPath.current = null
+          }
+        })
+      })
+    })
+  }
+  const visibility = panel.onDidVisibilityChange(restore)
+  restore()
+  return () => {
+    attempt += 1
+    visibility.dispose()
+  }
 }
 
 export function useDiffScroller({

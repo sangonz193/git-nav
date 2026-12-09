@@ -502,7 +502,7 @@ export function NetworkSharingRow() {
   const url = entryUrl(state)
 
   return (
-    <div className="rounded-xl border bg-card p-4">
+    <div className="rounded-xl border bg-muted/50 p-4">
       <div className="flex items-start gap-3">
         <MonitorSmartphone
           className={`mt-0.5 size-5 shrink-0 ${sharing ? "text-primary" : "text-muted-foreground"}`}
