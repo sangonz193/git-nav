@@ -135,8 +135,9 @@ const COMPACT_ROW_HEIGHT = 52
 const COMPACT_GRAPH_SHARE = 0.2
 const COMPACT_SHA_WIDTH = 64
 const UNDO_TOAST_DURATION = 10_000
+const LONG_PRESS_MS = 500
 const ROW_CLASS =
-  "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
+  "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none [-webkit-touch-callout:none] *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
 // The left and right padding ROW_CLASS gives each cell.
 const ROW_CELL_PADDING = 24
 const GRAPH_CELL_CLASS = "relative h-full"
@@ -1116,6 +1117,71 @@ function CommitGraphPanelContent({
     window.addEventListener("pointercancel", onPointerCancel)
   }
 
+  function startTouchPress(
+    event: ReactPointerEvent<HTMLElement>,
+    commit: Commit,
+    row: number,
+    touchOpensDetails: boolean,
+  ) {
+    if (
+      event.pointerType === "mouse" ||
+      !event.isPrimary ||
+      rowVirtualizer.isScrolling ||
+      !event.currentTarget.contains(event.target as Node) ||
+      (event.target as HTMLElement).closest(".commit-ref")
+    ) {
+      return
+    }
+    const { clientX: originX, clientY: originY, pointerId } = event
+    if (touchOpensDetails) {
+      // Keeps the context menu from starting its own long press.
+      event.preventDefault()
+    }
+    const timer = window.setTimeout(() => {
+      cleanUp()
+      if (!touchOpensDetails) {
+        return
+      }
+      if (!selectedHashes.has(commit.hash)) {
+        selectCommit(commit)
+      }
+      setDetailsExpanded(true)
+      // The expanded sheet covers the lower rows, so the pressed one moves above it.
+      rowVirtualizer.scrollToIndex(row, { align: "start" })
+    }, LONG_PRESS_MS)
+
+    const cleanUp = () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointercancel", cleanUp)
+      window.removeEventListener("contextmenu", cleanUp, true)
+    }
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (
+        moveEvent.pointerId === pointerId &&
+        (Math.abs(moveEvent.clientX - originX) >= DRAG_THRESHOLD ||
+          Math.abs(moveEvent.clientY - originY) >= DRAG_THRESHOLD)
+      ) {
+        cleanUp()
+      }
+    }
+    const onPointerUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) {
+        return
+      }
+      cleanUp()
+      selectCommit(commit)
+    }
+
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointercancel", cleanUp)
+    if (!touchOpensDetails) {
+      window.addEventListener("contextmenu", cleanUp, true)
+    }
+  }
+
   const triggerWorktree = useCallback(
     (path: string, target: WorktreeTarget) => mutateWorktree({ path, target }),
     [mutateWorktree],
@@ -1406,6 +1472,7 @@ function CommitGraphPanelContent({
             const refColor = laneColor(commit.lane)
             const currentCheckout = isCurrentCheckout(commit.refs)
             const selected = selectedHashes.has(commit.hash)
+            const touchOpensDetails = compact && (!selection || selected)
             const edges = selectionRowEdges
             const chips = commitChips(commit, chipContext)
             const shown = visibleChipCount(chips, refBudget)
@@ -1484,7 +1551,26 @@ function CommitGraphPanelContent({
                     onKeyDown={(event) =>
                       selectCommitFromKeyboard(event, index)
                     }
-                    onPointerDown={(event) => startRangeDrag(event, index)}
+                    onContextMenu={(event) => {
+                      const { pointerType } =
+                        event.nativeEvent as Partial<PointerEvent>
+                      if (
+                        touchOpensDetails &&
+                        pointerType &&
+                        pointerType !== "mouse"
+                      ) {
+                        event.preventDefault()
+                      }
+                    }}
+                    onPointerDown={(event) => {
+                      startRangeDrag(event, index)
+                      startTouchPress(
+                        event,
+                        commit,
+                        row.index,
+                        touchOpensDetails,
+                      )
+                    }}
                     role="row"
                     style={
                       {

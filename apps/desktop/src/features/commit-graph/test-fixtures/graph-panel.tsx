@@ -23,12 +23,16 @@ const testingPredictionQueue = mode === "picker-prediction-queue"
 const testingMenus =
   mode === "menus" || movingSelection || testingPredictionQueue
 const filtered = mode === "filtered" || linked || rename
+const testingTouch = mode.startsWith("touch-")
+const touchWithBranch = mode === "touch-hold-narrow-branch"
+const touchOutsideRange = mode === "touch-hold-narrow-range"
 const testingRefresh =
   mode === "refresh" ||
   mode === "resize" ||
   filtered ||
   testingMenus ||
-  testingCompactToolbar
+  testingCompactToolbar ||
+  testingTouch
 const browser = mode === "browser"
 const undoingOffline = mode === "undo-offline"
 const undoingLate = mode === "undo-late" || undoingOffline
@@ -391,7 +395,13 @@ const mockCommands = {
           worktreePath: null,
         }
       case "repository_state":
-        return testingMenus || mode === "refresh" || choosingDefault ?
+        return (
+            testingMenus ||
+              mode === "refresh" ||
+              choosingDefault ||
+              touchWithBranch ||
+              touchOutsideRange
+          ) ?
             {
               currentBranch: "main",
               defaultBranch: defaultBranchOverride ?? "refs/heads/main",
@@ -575,6 +585,8 @@ async function testFastForwardPreview() {
 }
 
 function refs(n: number) {
+  if ((touchWithBranch || touchOutsideRange) && n === 0)
+    return ["refs/heads/feature"]
   if (testingMenus && n === 5)
     return [
       `HEAD -> refs/heads/${wideWorktree.branch}`,
@@ -731,9 +743,12 @@ async function testCompactToolbar() {
   assert.ok(!sheet(), "the sheet unmounts when the exit animation ends")
 }
 
-function pointer(type: string, pointerType: string) {
+function pointer(type: string, pointerType: string, clientY = 0) {
   return new window.PointerEvent(type, {
     bubbles: true,
+    cancelable: true,
+    clientY,
+    isPrimary: true,
     pointerType,
     detail: 1,
   })
@@ -1042,8 +1057,15 @@ async function testRefresh() {
   }
   const grid = () =>
     window.document.querySelector<TestElement>(".commit-graph-scroll")!
-  let width = testingCompactToolbar ? 719 : 720
-  if (mode === "resize" || testingCompactToolbar) {
+  let width =
+    (
+      testingCompactToolbar ||
+      mode.startsWith("touch-hold-narrow") ||
+      mode === "touch-during-scroll"
+    ) ?
+      719
+    : 720
+  if (mode === "resize" || testingCompactToolbar || testingTouch) {
     Object.defineProperty(window.HTMLElement.prototype, "clientWidth", {
       get: () => width,
     })
@@ -1121,6 +1143,108 @@ async function testRefresh() {
     dialog.remove()
     assert.equal(await pressFind(), true)
     assert.ok(field())
+    return
+  }
+  if (testingTouch) {
+    await act(async () => send(0, 0, batch(0, 12)))
+    const rows = [...grid().querySelectorAll("article")]
+    const commits = rows.slice(0, 3)
+    const [first, middle, last] = commits
+    const pressed = touchOutsideRange ? rows[4] : middle
+    const touch = (type: string, clientY = 0) =>
+      act(async () => pressed.dispatchEvent(pointer(type, "touch", clientY)))
+    const selected = () =>
+      commits.map((commit) => commit.getAttribute("aria-selected") === "true")
+    const sheet = () => container.querySelector('[aria-label="Selection"]')
+    const menu = () => window.document.querySelector('[role="menu"]')
+    jest.useFakeTimers()
+    const timer = spyOn(window, "setTimeout").mockImplementation(
+      (callback, delay, ...args) => setTimeout(() => callback(...args), delay),
+    )
+    const clearTimer = spyOn(window, "clearTimeout").mockImplementation(
+      (handle) => clearTimeout(handle),
+    )
+    try {
+      if (mode === "touch-tap" || mode === "touch-drag") {
+        await touch("pointerdown")
+        assert.deepEqual(selected(), [false, false, false])
+        if (mode === "touch-drag") await touch("pointermove", 8)
+        await touch("pointerup")
+        assert.deepEqual(selected(), [false, mode === "touch-tap", false])
+        return
+      }
+      if (mode === "touch-during-scroll") {
+        await scrollTo(1)
+        await touch("pointerdown")
+        await act(async () => jest.advanceTimersByTime(200))
+        await touch("pointerup")
+        assert.deepEqual(selected(), [false, false, false])
+        assert.equal(sheet(), null)
+        return
+      }
+      if (touchWithBranch) {
+        const branch = first.querySelector<TestElement>(".commit-ref-branch")!
+        await act(async () => branch.dispatchEvent(pointer("click", "mouse")))
+        assert.equal(branch.getAttribute("aria-pressed"), "true")
+        await touch("pointerdown")
+        await act(async () => jest.advanceTimersByTime(400))
+        await touch("contextmenu")
+        assert.ok(menu()?.textContent.includes("Rebase onto this commit"))
+        await touch("pointerup")
+        assert.equal(branch.getAttribute("aria-pressed"), "true")
+        assert.deepEqual(selected(), [false, false, false])
+        return
+      }
+      const range = [true, true, true]
+      await act(async () => first.dispatchEvent(key("Enter")))
+      await act(async () =>
+        last.dispatchEvent(
+          new window.KeyboardEvent("keydown", {
+            bubbles: true,
+            key: "Enter",
+            shiftKey: true,
+          }),
+        ),
+      )
+      assert.deepEqual(selected(), range)
+      await touch("pointerdown")
+      if (mode === "touch-hold-narrow") {
+        assert.ok(sheet()?.querySelector('button[aria-expanded="false"]'))
+        await act(async () => jest.advanceTimersByTime(400))
+        await touch("contextmenu")
+        assert.equal(menu(), null)
+        await act(async () => jest.advanceTimersByTime(300))
+        assert.ok(
+          sheet()?.querySelector(
+            'button[aria-label="Collapse"][aria-expanded="true"]',
+          ),
+        )
+        assert.equal(menu(), null)
+      } else if (touchOutsideRange) {
+        await act(async () => jest.advanceTimersByTime(700))
+        assert.ok(menu()?.textContent.includes("Rebase onto this commit"))
+        assert.ok(sheet()?.querySelector('button[aria-expanded="false"]'))
+      } else if (mode === "touch-hold-wide-context-menu") {
+        await act(async () => jest.advanceTimersByTime(400))
+        await touch("contextmenu")
+        assert.ok(menu()?.textContent.includes("These 3 commits"))
+      } else {
+        await act(async () => jest.advanceTimersByTime(700))
+        assert.ok(menu()?.textContent.includes("These 3 commits"))
+      }
+      await touch("pointerup")
+      assert.deepEqual(selected(), range)
+      if (touchOutsideRange) {
+        assert.equal(pressed.getAttribute("aria-selected"), "false")
+      }
+      if (mode === "touch-hold-wide") {
+        assert.ok(menu()?.textContent.includes("These 3 commits"))
+      }
+    } finally {
+      clearTimer.mockRestore()
+      timer.mockRestore()
+      jest.useRealTimers()
+    }
     return
   }
   if (testingStash) return testStashMenu()
