@@ -6,22 +6,18 @@ import { useCallback, useState } from "react"
 import { Button } from "@workspace/shadcn/components/button"
 import { useTabShortcuts } from "@/lib/tab-shortcuts"
 import { invoke, isDesktop } from "@/lib/ipc"
+import { latestMutationError } from "@/lib/mutation-error"
 import { openRepository } from "@/lib/navigation"
 import { FolderPicker } from "./folder-picker"
 import { EmptyTile } from "../workspace/empty-tile"
 
 export function Launcher({ hasProjects }: { hasProjects: boolean }) {
-  const [error, setError] = useState<string | null>(null)
   const [isPickerOpen, setIsPickerOpen] = useState(false)
   const folderChoice = useMutation({
     mutationFn: () => invoke<void>("choose_repository"),
-    onMutate: () => setError(null),
-    onError: (message) => setError(String(message)),
   })
-  const { mutate: openFolder } = useMutation({
-    mutationFn: openRepository,
-    onError: (message) => setError(String(message)),
-  })
+  const folderOpen = useMutation({ mutationFn: openRepository })
+  const error = latestMutationError(folderChoice, folderOpen)
   const isChoosing = folderChoice.isPending
 
   useTabShortcuts({
@@ -62,7 +58,7 @@ export function Launcher({ hasProjects }: { hasProjects: boolean }) {
         onCancel={() => setIsPickerOpen(false)}
         onChoose={(path) => {
           setIsPickerOpen(false)
-          openFolder(path)
+          folderOpen.mutate(path)
         }}
         open={isPickerOpen}
       />
