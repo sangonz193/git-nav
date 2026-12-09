@@ -1,8 +1,9 @@
+import { useQuery } from "@tanstack/react-query"
 import { getVersion } from "@tauri-apps/api/app"
 import { invoke } from "@tauri-apps/api/core"
 import { relaunch } from "@tauri-apps/plugin-process"
 import { check, type Update } from "@tauri-apps/plugin-updater"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { compareVersions } from "./version-comparison"
 import { copyToClipboard } from "@/lib/clipboard"
@@ -54,13 +55,13 @@ export function useAvailableUpdate() {
 }
 
 export function useAppVersion() {
-  const [version, setVersion] = useState<string | null>(null)
-  useEffect(() => {
-    void getVersion()
-      .then(setVersion)
-      .catch(() => setVersion(null))
-  }, [])
-  return version
+  const { data } = useQuery({
+    queryKey: ["app-version"],
+    queryFn: getVersion,
+    staleTime: Infinity,
+    retry: false,
+  })
+  return data ?? null
 }
 
 async function installUpdate(update: Update) {

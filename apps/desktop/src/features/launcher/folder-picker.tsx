@@ -1,5 +1,6 @@
 import { ChevronRight, CornerLeftUp, FolderGit2, Folder } from "lucide-react"
-import { useEffect, useState } from "react"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useState } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
 import {
@@ -29,27 +30,16 @@ export function FolderPicker({
   onChoose: (path: string) => void
   open: boolean
 }) {
-  const [listing, setListing] = useState<DirectoryListing | null>(null)
   const [path, setPath] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    let disposed = false
-    invoke<DirectoryListing>("list_directory", { path })
-      .then((listing) => {
-        if (!disposed) {
-          setListing(listing)
-          setError(null)
-        }
-      })
-      .catch((message: unknown) => {
-        if (!disposed) setError(String(message))
-      })
-    return () => {
-      disposed = true
-    }
-  }, [open, path])
+  const { data: listing, error } = useQuery({
+    queryKey: ["list-directory", path],
+    queryFn: () => invoke<DirectoryListing>("list_directory", { path }),
+    enabled: open,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    placeholderData: keepPreviousData,
+  })
 
   return (
     <Dialog onOpenChange={(next) => !next && onCancel()} open={open}>
@@ -93,7 +83,9 @@ export function FolderPicker({
           {listing?.entries.length === 0 && (
             <p className="p-3 text-sm text-muted-foreground">No subfolders</p>
           )}
-          {error && <p className="p-3 text-sm text-destructive">{error}</p>}
+          {error && (
+            <p className="p-3 text-sm text-destructive">{String(error)}</p>
+          )}
         </div>
 
         <DialogFooter>
