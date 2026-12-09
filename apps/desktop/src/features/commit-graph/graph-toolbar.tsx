@@ -597,8 +597,6 @@ function GraphToolbarSheet({
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState<SheetPage>("actions")
   const filterCount = activeFilterCount(filters)
-  const needsAttention =
-    filterCount + cleanup.candidateCount + fastForward.candidateCount > 0
 
   function closeThen(action: () => void) {
     setOpen(false)
@@ -616,15 +614,11 @@ function GraphToolbarSheet({
       <SheetTrigger asChild>
         <Button
           aria-label="More graph actions"
-          className="relative"
           size="icon-sm"
           type="button"
           variant="outline"
         >
           <Ellipsis />
-          {needsAttention && (
-            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
-          )}
         </Button>
       </SheetTrigger>
       <SheetContent
