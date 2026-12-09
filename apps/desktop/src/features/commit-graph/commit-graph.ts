@@ -590,9 +590,15 @@ export function stackParent(
   return null
 }
 
-let relativeTimeFormatter: Intl.RelativeTimeFormat | null = null
+const relativeTimeFormatters = new Map<
+  Intl.RelativeTimeFormatStyle,
+  Intl.RelativeTimeFormat
+>()
 
-export function relativeDate(value: string) {
+export function relativeDate(
+  value: string,
+  style: Intl.RelativeTimeFormatStyle = "long",
+) {
   const milliseconds = Date.parse(value)
   if (Number.isNaN(milliseconds)) {
     return value
@@ -610,9 +616,15 @@ export function relativeDate(value: string) {
   ]
   const [unit, size] =
     units.find(([, size]) => Math.abs(seconds) >= size) ?? units.at(-1)!
-  return (relativeTimeFormatter ??= new Intl.RelativeTimeFormat(undefined, {
-    numeric: "auto",
-  })).format(Math.round(seconds / size), unit)
+  let formatter = relativeTimeFormatters.get(style)
+  if (!formatter) {
+    formatter = new Intl.RelativeTimeFormat(undefined, {
+      numeric: "auto",
+      style,
+    })
+    relativeTimeFormatters.set(style, formatter)
+  }
+  return formatter.format(Math.round(seconds / size), unit)
 }
 
 export function refName(ref: DisplayRef) {

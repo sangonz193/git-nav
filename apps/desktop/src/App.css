@@ -229,6 +229,10 @@ body {
   overflow-anchor: none;
 }
 
+.commit-graph-scroll.is-compact {
+  overflow-x: hidden;
+}
+
 .commit-graph-scroll.is-selecting {
   user-select: none;
   -webkit-user-select: none;

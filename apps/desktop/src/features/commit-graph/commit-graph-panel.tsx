@@ -131,9 +131,14 @@ const DRAG_THRESHOLD = 4
 const AUTOSCROLL_EDGE = 24
 const AUTOSCROLL_STEP = 18
 const COARSE_POINTER_ROW_HEIGHT = 36
+const COMPACT_ROW_HEIGHT = 52
+const COMPACT_GRAPH_SHARE = 0.2
+const COMPACT_SHA_WIDTH = 64
 const UNDO_TOAST_DURATION = 10_000
 const ROW_CLASS =
   "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
+// The left and right padding ROW_CLASS gives each cell.
+const ROW_CELL_PADDING = 24
 const GRAPH_CELL_CLASS = "relative h-full"
 const SELECTION_HANDLE_CLASS =
   "absolute inset-x-2.5 z-2 h-0.5 touch-none cursor-ns-resize rounded-[2px] border-none border-current bg-foreground/45 p-0 after:absolute after:inset-x-0 after:-inset-y-[9px] pointer-coarse:h-[3px] pointer-coarse:after:-inset-y-[14.5px]"
@@ -279,10 +284,10 @@ function CommitGraphPanelContent({
   const [error, setError] = useState<string | null>(null)
   const cleanOptions = config.cleanOptions
   const [request, setRequest] = useState<DialogRequest | null>(null)
-  const [graphWidth, setGraphWidth] = useState(GRAPH_WIDTH)
+  const [columnGraphWidth, setGraphWidth] = useState(GRAPH_WIDTH)
   const pixelRatio = useSyncExternalStore(subscribeToPixelRatio, getPixelRatio)
   const [isResizingGraph, setIsResizingGraph] = useState(false)
-  const [rowHeight, setRowHeight] = useState(ROW_HEIGHT)
+  const [pointerRowHeight, setPointerRowHeight] = useState(ROW_HEIGHT)
   const [columnSizing, setColumnSizing] = useState<Record<string, number>>(
     () => params.userPreferences?.columnWidths ?? {},
   )
@@ -304,6 +309,9 @@ function CommitGraphPanelContent({
     scrollbarHeight: 0,
   })
   const [sheetPeekHeight, setSheetPeekHeight] = useState(0)
+  const compact = scroll.width > 0 && scroll.width < NARROW_SHEET_PANEL_WIDTH
+  const rowHeight = compact ? COMPACT_ROW_HEIGHT : pointerRowHeight
+  const headerHeight = compact ? 0 : GRAPH_HEADER_HEIGHT
   const savedScrollTop = useTabScrollTop(api, scrollElement)
   const {
     branchSync,
@@ -390,13 +398,23 @@ function CommitGraphPanelContent({
     columns: commitColumns,
     state: { columnSizing },
   })
+  const fittedGraphWidth = useMemo(() => fitGraphWidth(commits), [commits])
+  const graphWidth =
+    compact ?
+      Math.min(fittedGraphWidth, Math.round(scroll.width * COMPACT_GRAPH_SHARE))
+    : columnGraphWidth
   const columnTemplate = table
     .getAllLeafColumns()
     .map((column) => `${column.getSize()}px`)
     .join(" ")
-  // Refs share the commit column with the subject, which keeps whatever they do not take.
-  const refBudget = table.getAllLeafColumns()[0].getSize() * REF_BUDGET_SHARE
-  const tableWidth = graphWidth + table.getTotalSize()
+  const rowColumns = `${graphWidth}px ${compact ? "minmax(0, 1fr)" : columnTemplate}`
+  // Refs share the commit column with the subject, which keeps whatever they do not take. A compact row gives
+  // them the whole second line.
+  const refBudget =
+    compact ?
+      scroll.width - graphWidth - ROW_CELL_PADDING - COMPACT_SHA_WIDTH
+    : table.getAllLeafColumns()[0].getSize() * REF_BUDGET_SHARE
+  const tableWidth = compact ? 0 : graphWidth + table.getTotalSize()
   const commitIndexesByHash = useMemo(
     () => new Map(commits.map((commit, index) => [commit.hash, index])),
     [commits],
@@ -544,18 +562,16 @@ function CommitGraphPanelContent({
         )
       }),
     // A fast scroll is painted ahead of the main thread, so a viewport of rows waits on each side.
-    overscan: Math.ceil(
-      Math.max(0, scroll.height - GRAPH_HEADER_HEIGHT) / rowHeight,
-    ),
+    overscan: Math.ceil(Math.max(0, scroll.height - headerHeight) / rowHeight),
     // Room past the last row reserves the expanded sheet, otherwise half the viewport, so rows can clear it.
     paddingEnd: Math.max(
       0,
       expandedSheet ? expandedSheetHeight : (
-        Math.floor((scroll.height - GRAPH_HEADER_HEIGHT) / 2)
+        Math.floor((scroll.height - headerHeight) / 2)
       ),
     ),
-    scrollMargin: GRAPH_HEADER_HEIGHT,
-    scrollPaddingStart: GRAPH_HEADER_HEIGHT,
+    scrollMargin: headerHeight,
+    scrollPaddingStart: headerHeight,
   })
   const view = {
     commits,
@@ -573,7 +589,9 @@ function CommitGraphPanelContent({
   if (previous.graphOffset !== graphOffset) {
     restoredScrollTop = 0
   } else if (
-    (previous.commits !== commits || previous.rows !== rows) &&
+    (previous.commits !== commits ||
+      previous.rows !== rows ||
+      previous.rowHeight !== rowHeight) &&
     previous.filters === filters &&
     previous.revealed === revealed &&
     previous.collapseUnmarked === collapseUnmarked &&
@@ -587,13 +605,14 @@ function CommitGraphPanelContent({
     const commit =
       previous.commits[previous.rows ? previous.rows[anchor]?.index : anchor]
     const index = commit && commitIndexesByHash.get(commit.hash)
-    const delta =
+    const offsetFromAnchor = top - anchor * previous.rowHeight
+    const nextTop =
       top > 0 && index !== undefined ?
-        rowOfCommit(index) * rowHeight - anchor * previous.rowHeight
-      : 0
-    const maxTop =
-      rowVirtualizer.getTotalSize() + GRAPH_HEADER_HEIGHT - scroll.height
-    restoredScrollTop = Math.max(0, Math.min(top + delta, maxTop))
+        rowOfCommit(index) * rowHeight +
+        offsetFromAnchor * (rowHeight / previous.rowHeight)
+      : top
+    const maxTop = rowVirtualizer.getTotalSize() + headerHeight - scroll.height
+    restoredScrollTop = Math.max(0, Math.min(nextTop, maxTop))
   }
   if (restoredScrollTop !== undefined) {
     // Set the range before React reconciles the keyed rows and their menus.
@@ -614,7 +633,7 @@ function CommitGraphPanelContent({
     currentCheckoutRow === -1 || scroll.height === 0 ? null
     : (currentCheckoutRow + 1) * rowHeight < virtualScrollTop ? "up"
     : (
-      currentCheckoutRow * rowHeight + GRAPH_HEADER_HEIGHT >=
+      currentCheckoutRow * rowHeight + headerHeight >=
       virtualScrollTop + scroll.height
     ) ?
       "down"
@@ -746,7 +765,9 @@ function CommitGraphPanelContent({
   useEffect(() => {
     const query = window.matchMedia("(pointer: coarse)")
     const updateRowHeight = () =>
-      setRowHeight(query.matches ? COARSE_POINTER_ROW_HEIGHT : ROW_HEIGHT)
+      setPointerRowHeight(
+        query.matches ? COARSE_POINTER_ROW_HEIGHT : ROW_HEIGHT,
+      )
     updateRowHeight()
     query.addEventListener("change", updateRowHeight)
     return () => query.removeEventListener("change", updateRowHeight)
@@ -1002,7 +1023,7 @@ function CommitGraphPanelContent({
         scroll.scrollTop +
         pointerY -
         scroll.getBoundingClientRect().top -
-        GRAPH_HEADER_HEIGHT
+        headerHeight
       return commitIndexAtRow(
         Math.max(0, Math.min(rowCount - 1, Math.floor(offset / rowHeight))),
       )
@@ -1011,8 +1032,7 @@ function CommitGraphPanelContent({
     const autoScroll = () => {
       const rect = scroll.getBoundingClientRect()
       // The sticky header covers the top row of the scroll box.
-      const overTop =
-        pointerY - (rect.top + GRAPH_HEADER_HEIGHT + AUTOSCROLL_EDGE)
+      const overTop = pointerY - (rect.top + headerHeight + AUTOSCROLL_EDGE)
       const overBottom = pointerY - (rect.bottom - AUTOSCROLL_EDGE)
       const distance =
         overTop < 0 ? overTop
@@ -1223,6 +1243,7 @@ function CommitGraphPanelContent({
         aria-multiselectable
         className={cn(
           "commit-graph-scroll",
+          compact && "is-compact",
           rangeDrag && "is-selecting",
           rangeDrag && !selection && "is-unrelated",
         )}
@@ -1235,70 +1256,72 @@ function CommitGraphPanelContent({
           } as CSSProperties
         }
       >
-        <div className="commit-graph-header">
-          <div
-            className="commit-graph-header-content"
-            role="row"
-            style={{ minWidth: tableWidth }}
-          >
+        {!compact && (
+          <div className="commit-graph-header">
             <div
-              aria-label="Graph"
-              className="commit-graph-header-spacer"
-              role="columnheader"
+              className="commit-graph-header-content"
+              role="row"
+              style={{ minWidth: tableWidth }}
             >
               <div
-                aria-label="Resize Graph column"
-                className={cn(
-                  "commit-graph-resize-handle",
-                  isResizingGraph && "is-resizing",
-                )}
-                onDoubleClick={() => setGraphWidth(fitGraphWidth(commits))}
-                onMouseDown={(event) => {
-                  event.preventDefault()
-                  startGraphResize(event)
-                }}
-                onTouchStart={(event) => {
-                  event.preventDefault()
-                  startGraphResize(event)
-                }}
-                role="separator"
-              />
-            </div>
-            <div
-              className="commit-graph-header-columns"
-              style={{ gridTemplateColumns: columnTemplate }}
-            >
-              {table.getFlatHeaders().map((header) => (
+                aria-label="Graph"
+                className="commit-graph-header-spacer"
+                role="columnheader"
+              >
                 <div
-                  className="commit-graph-header-cell"
-                  key={header.id}
-                  role="columnheader"
-                >
-                  <table.FlexRender header={header} />
-                  {header.column.getCanResize() && (
-                    <div
-                      aria-label={`Resize ${String(header.column.columnDef.header)} column`}
-                      className={cn(
-                        "commit-graph-resize-handle",
-                        header.column.getIsResizing() && "is-resizing",
-                      )}
-                      onDoubleClick={() => header.column.resetSize()}
-                      onMouseDown={(event) => {
-                        event.preventDefault()
-                        header.getResizeHandler()(event)
-                      }}
-                      onTouchStart={(event) => {
-                        event.preventDefault()
-                        header.getResizeHandler()(event)
-                      }}
-                      role="separator"
-                    />
+                  aria-label="Resize Graph column"
+                  className={cn(
+                    "commit-graph-resize-handle",
+                    isResizingGraph && "is-resizing",
                   )}
-                </div>
-              ))}
+                  onDoubleClick={() => setGraphWidth(fitGraphWidth(commits))}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    startGraphResize(event)
+                  }}
+                  onTouchStart={(event) => {
+                    event.preventDefault()
+                    startGraphResize(event)
+                  }}
+                  role="separator"
+                />
+              </div>
+              <div
+                className="commit-graph-header-columns"
+                style={{ gridTemplateColumns: columnTemplate }}
+              >
+                {table.getFlatHeaders().map((header) => (
+                  <div
+                    className="commit-graph-header-cell"
+                    key={header.id}
+                    role="columnheader"
+                  >
+                    <table.FlexRender header={header} />
+                    {header.column.getCanResize() && (
+                      <div
+                        aria-label={`Resize ${String(header.column.columnDef.header)} column`}
+                        className={cn(
+                          "commit-graph-resize-handle",
+                          header.column.getIsResizing() && "is-resizing",
+                        )}
+                        onDoubleClick={() => header.column.resetSize()}
+                        onMouseDown={(event) => {
+                          event.preventDefault()
+                          header.getResizeHandler()(event)
+                        }}
+                        onTouchStart={(event) => {
+                          event.preventDefault()
+                          header.getResizeHandler()(event)
+                        }}
+                        role="separator"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        )}
         <div
           className="commit-graph-space"
           style={
@@ -1315,6 +1338,7 @@ function CommitGraphPanelContent({
                 <CommitGraphLanes
                   chunk={chunk}
                   commits={commits}
+                  headerHeight={headerHeight}
                   key={chunk}
                   measurements={rowVirtualizer.measurementsCache}
                   pixelRatio={pixelRatio}
@@ -1334,12 +1358,13 @@ function CommitGraphPanelContent({
             if (!commit) {
               return null
             }
+            const ariaRowIndex = row.index + (compact ? 1 : 2)
             if (graphRow && (graphRow.hidden > 0 || isRunHeader(graphRow))) {
               const collapsed = graphRow.hidden > 0
               const count = collapsed ? graphRow.hidden : graphRow.revealed
               return (
                 <div
-                  aria-rowindex={row.index + 2}
+                  aria-rowindex={ariaRowIndex}
                   className={cn(
                     ROW_CLASS,
                     "cursor-pointer bg-transparent text-left text-muted-foreground hover:text-foreground",
@@ -1347,8 +1372,8 @@ function CommitGraphPanelContent({
                   key={`run-${commit.hash}`}
                   role="row"
                   style={{
-                    gridTemplateColumns: `${graphWidth}px ${columnTemplate}`,
-                    transform: `translateY(${row.start - GRAPH_HEADER_HEIGHT}px)`,
+                    gridTemplateColumns: rowColumns,
+                    transform: `translateY(${row.start - headerHeight}px)`,
                   }}
                 >
                   <div className={GRAPH_CELL_CLASS} />
@@ -1389,12 +1414,59 @@ function CommitGraphPanelContent({
               commit.hash,
               selectedRef,
             )
+            const refs = (
+              <div className="flex max-w-[var(--commit-ref-budget,100%)] min-w-0 flex-none gap-[3px] overflow-hidden">
+                {chips
+                  .slice(0, shown)
+                  .map((chip) => rowChip(menus, chip, commit.hash))}
+                {overflowChips.length > 0 && (
+                  <DropdownMenu>
+                    <Tooltip>
+                      <DropdownMenuTrigger asChild>
+                        <TooltipTrigger asChild>
+                          <button
+                            aria-label={`Show ${overflowChips.length} more ref${overflowChips.length === 1 ? "" : "s"}`}
+                            className={chipClassName("more", {
+                              selected: overflowSelected,
+                            })}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            type="button"
+                          >
+                            {`+${overflowChips.length}`}
+                          </button>
+                        </TooltipTrigger>
+                      </DropdownMenuTrigger>
+                      <TooltipContent>
+                        {overflowTooltip(overflowChips)}
+                      </TooltipContent>
+                    </Tooltip>
+                    <DropdownMenuContent
+                      align="end"
+                      style={
+                        {
+                          "--commit-ref-color": refColor,
+                        } as CSSProperties
+                      }
+                    >
+                      {overflowChips.map((chip) =>
+                        chipMenuEntry(
+                          menus,
+                          chip,
+                          commit.hash,
+                          dropdownMenuComponents,
+                        ),
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            )
             return (
               <ContextMenu key={commit.hash}>
                 <ContextMenuTrigger asChild>
                   <article
                     aria-keyshortcuts="Enter Space Shift+Enter Shift+Space"
-                    aria-rowindex={row.index + 2}
+                    aria-rowindex={ariaRowIndex}
                     aria-selected={selected}
                     className={cn(
                       ROW_CLASS,
@@ -1416,8 +1488,8 @@ function CommitGraphPanelContent({
                     style={
                       {
                         "--commit-ref-color": refColor,
-                        gridTemplateColumns: `${graphWidth}px ${columnTemplate}`,
-                        transform: `translateY(${row.start - GRAPH_HEADER_HEIGHT}px)`,
+                        gridTemplateColumns: rowColumns,
+                        transform: `translateY(${row.start - headerHeight}px)`,
                       } as CSSProperties
                     }
                     tabIndex={0}
@@ -1448,76 +1520,58 @@ function CommitGraphPanelContent({
                         />
                       )}
                     </div>
-                    <div
-                      className="flex items-center gap-[8px]"
-                      role="gridcell"
-                    >
-                      <div className="flex max-w-[var(--commit-ref-budget,100%)] min-w-0 flex-none gap-[3px] overflow-hidden">
-                        {chips
-                          .slice(0, shown)
-                          .map((chip) => rowChip(menus, chip, commit.hash))}
-                        {overflowChips.length > 0 && (
-                          <DropdownMenu>
-                            <Tooltip>
-                              <DropdownMenuTrigger asChild>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    aria-label={`Show ${overflowChips.length} more ref${overflowChips.length === 1 ? "" : "s"}`}
-                                    className={chipClassName("more", {
-                                      selected: overflowSelected,
-                                    })}
-                                    onPointerDown={(event) =>
-                                      event.stopPropagation()
-                                    }
-                                    type="button"
-                                  >
-                                    {`+${overflowChips.length}`}
-                                  </button>
-                                </TooltipTrigger>
-                              </DropdownMenuTrigger>
-                              <TooltipContent>
-                                {overflowTooltip(overflowChips)}
-                              </TooltipContent>
-                            </Tooltip>
-                            <DropdownMenuContent
-                              align="end"
-                              style={
-                                {
-                                  "--commit-ref-color": refColor,
-                                } as CSSProperties
-                              }
-                            >
-                              {overflowChips.map((chip) =>
-                                chipMenuEntry(
-                                  menus,
-                                  chip,
-                                  commit.hash,
-                                  dropdownMenuComponents,
-                                ),
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </div>
-                      <span
-                        className={`min-w-0 flex-1 truncate ${currentCheckout ? "font-bold" : "font-normal"}`}
+                    {compact ?
+                      <div
+                        className="flex flex-col justify-center gap-1"
+                        role="gridcell"
                       >
-                        {commit.subject || "(no subject)"}
-                      </span>
-                    </div>
-                    <span className="text-muted-foreground" role="gridcell">
-                      {commit.author}
-                    </span>
-                    <time
-                      className="text-muted-foreground"
-                      dateTime={commit.date}
-                      role="gridcell"
-                    >
-                      {relativeDate(commit.date)}
-                    </time>
-                    <code className="text-muted-foreground" role="gridcell">
-                      {commit.hash.slice(0, 8)}
-                    </code>
+                        <div className="flex min-w-0 items-baseline gap-2">
+                          <span
+                            className={`min-w-0 flex-1 truncate ${currentCheckout ? "font-bold" : "font-normal"}`}
+                          >
+                            {commit.subject || "(no subject)"}
+                          </span>
+                          <time
+                            className="shrink-0 text-xs text-muted-foreground"
+                            dateTime={commit.date}
+                          >
+                            {relativeDate(commit.date, "narrow")}
+                          </time>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-[8px]">
+                          {refs}
+                          <code className="shrink-0 text-xs text-muted-foreground">
+                            {commit.hash.slice(0, 7)}
+                          </code>
+                        </div>
+                      </div>
+                    : <>
+                        <div
+                          className="flex items-center gap-[8px]"
+                          role="gridcell"
+                        >
+                          {refs}
+                          <span
+                            className={`min-w-0 flex-1 truncate ${currentCheckout ? "font-bold" : "font-normal"}`}
+                          >
+                            {commit.subject || "(no subject)"}
+                          </span>
+                        </div>
+                        <span className="text-muted-foreground" role="gridcell">
+                          {commit.author}
+                        </span>
+                        <time
+                          className="text-muted-foreground"
+                          dateTime={commit.date}
+                          role="gridcell"
+                        >
+                          {relativeDate(commit.date)}
+                        </time>
+                        <code className="text-muted-foreground" role="gridcell">
+                          {commit.hash.slice(0, 8)}
+                        </code>
+                      </>
+                    }
                   </article>
                 </ContextMenuTrigger>
                 <ContextMenuContent
@@ -1563,7 +1617,7 @@ function CommitGraphPanelContent({
           isRangeDragging={rangeDrag !== null}
           maxBodyHeight={Math.floor(scroll.height * 0.7)}
           menus={menus}
-          narrow={scroll.width < NARROW_SHEET_PANEL_WIDTH}
+          narrow={compact}
           onExpandedChange={setDetailsExpanded}
           onPeekHeightChange={setSheetPeekHeight}
           openSelectionDiff={openSelectionDiff}

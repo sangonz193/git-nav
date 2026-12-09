@@ -40,6 +40,8 @@ export type CommitGraphDrawing = {
   unpushedLanes?: number[]
   width?: number
   rowHeight?: number
+  // Row starts are offset by the header above the rows, which squash merge edges place themselves past.
+  headerHeight?: number
 }
 
 function unpushedContext(
@@ -81,6 +83,7 @@ export function drawCommitGraph({
   unpushedLanes,
   width = GRAPH_WIDTH,
   rowHeight = ROW_HEIGHT,
+  headerHeight = GRAPH_HEADER_HEIGHT,
 }: CommitGraphDrawing) {
   const pixelHeight = Math.max(1, Math.ceil(height * ratio))
   const pixelWidth = Math.ceil(width * ratio)
@@ -120,10 +123,8 @@ export function drawCommitGraph({
     targetLane,
     targetRow,
   } of squashMergeEdges) {
-    const branchY =
-      GRAPH_HEADER_HEIGHT + branchRow * rowHeight - top + rowHeight / 2
-    const targetY =
-      GRAPH_HEADER_HEIGHT + targetRow * rowHeight - top + rowHeight / 2
+    const branchY = headerHeight + branchRow * rowHeight - top + rowHeight / 2
+    const targetY = headerHeight + targetRow * rowHeight - top + rowHeight / 2
     if (Math.max(branchY, targetY) < 0 || Math.min(branchY, targetY) > height) {
       continue
     }

@@ -829,6 +829,15 @@ describe("relativeDate", () => {
   test("returns the original value when it is not a date", () => {
     expect(relativeDate("not a date")).toBe("not a date")
   })
+
+  test("formats dates in the narrow style", () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000).toISOString()
+    const expected = new Intl.RelativeTimeFormat(undefined, {
+      numeric: "auto",
+      style: "narrow",
+    }).format(-2, "hour")
+    expect(relativeDate(twoHoursAgo, "narrow")).toBe(expected)
+  })
 })
 
 describe("fitGraphWidth", () => {
