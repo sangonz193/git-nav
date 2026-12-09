@@ -638,6 +638,10 @@ body {
 }
 
 @media (pointer: coarse) {
+  .commit-graph-details-action {
+    min-height: 40px;
+  }
+
   .commit-graph-details-action,
   .commit-graph-details-files .diff-file {
     padding-block: 9px;
