@@ -725,6 +725,7 @@ describe("appendGraphRows", () => {
     ).toEqual([
       { hidden: 0, index: 0, lanes: 0 },
       {
+        folded: 1,
         hidden: 1,
         index: 1,
         joins: [{ from: 0, opens: true, to: 1 }],
@@ -732,6 +733,86 @@ describe("appendGraphRows", () => {
       },
       { hidden: 0, index: 2, lanes: 0 },
     ])
+  })
+
+  test("a folded merge into a lane running past the run joins it without breaking it", () => {
+    const commits = [
+      {
+        ...commit("above", ["refs/heads/main"], [true, true]),
+        parentLanes: [0, 1],
+      },
+      { ...commit("merge", [], [true, true]), parentLanes: [0, 1] },
+      {
+        ...commit("below", ["refs/heads/old"], [true, true]),
+        parentLanes: [0, 1],
+      },
+    ]
+    const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
+    expect(run).toEqual({
+      folded: 1,
+      hidden: 1,
+      index: 1,
+      joins: [{ from: 0, merge: 1, opens: true, to: 1 }],
+      lanes: 3,
+    })
+  })
+
+  test("a folded merge into a lane that ends inside the run joins nothing", () => {
+    const commits = [
+      commit("above", ["refs/heads/main"], [true, true]),
+      { ...commit("merge", [], [true, true]), parentLanes: [0, 1] },
+      {
+        ...commit("root"),
+        lane: 1,
+        incomingLanes: [1],
+        parentLanes: [],
+      },
+      commit("below", ["refs/heads/old"]),
+    ]
+    const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
+    expect(run).toEqual({ folded: 3, hidden: 2, index: 1, lanes: 1 })
+  })
+
+  test("a folded merge follows the merged line into the lane it joins inside the run", () => {
+    const commits = [
+      commit("above", ["refs/heads/main"], [true, true, true]),
+      { ...commit("merge", [], [true, true, true]), parentLanes: [0, 2] },
+      {
+        ...commit("fork", [], [true, true]),
+        lane: 1,
+        incomingLanes: [1, 2],
+        parentLanes: [1],
+      },
+      commit("below", ["refs/heads/old"], [true, true]),
+    ]
+    const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
+    expect(run).toEqual({
+      folded: 3,
+      hidden: 2,
+      index: 1,
+      joins: [
+        { from: 2, opens: false, to: 1 },
+        { from: 0, merge: 1, opens: true, to: 1 },
+      ],
+      lanes: 3,
+    })
+  })
+
+  test("a folded merge into a line that rejoins the merge's own line inside the run adds no curve", () => {
+    const commits = [
+      commit("above", ["refs/heads/main"], [true, true]),
+      { ...commit("merge", [], [true, true]), parentLanes: [0, 1] },
+      { ...commit("fork"), incomingLanes: [0, 1], parentLanes: [0] },
+      commit("below", ["refs/heads/old"]),
+    ]
+    const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
+    expect(run).toEqual({
+      folded: 1,
+      hidden: 2,
+      index: 1,
+      joins: [{ from: 1, opens: false, to: 0 }],
+      lanes: 1,
+    })
   })
 
   test("a branch forked from a folded commit joins the lane it forked from", () => {
@@ -745,6 +826,7 @@ describe("appendGraphRows", () => {
     ).toEqual([
       { hidden: 0, index: 0, lanes: 0 },
       {
+        folded: 1,
         hidden: 1,
         index: 1,
         joins: [{ from: 1, opens: false, to: 0 }],
@@ -768,7 +850,7 @@ describe("appendGraphRows", () => {
       commit("b", ["refs/heads/old"]),
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
-    expect(run).toEqual({ hidden: 3, index: 1, lanes: 1 })
+    expect(run).toEqual({ folded: 3, hidden: 3, index: 1, lanes: 1 })
   })
 
   test("a folded tip reusing a merged branch lane has no opening join", () => {
@@ -797,7 +879,7 @@ describe("appendGraphRows", () => {
       { ...commit("below", ["old"], [true, true]), parents: ["older"] },
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
-    expect(run).toEqual({ hidden: 4, index: 1, lanes: 1 })
+    expect(run).toEqual({ folded: 3, hidden: 4, index: 1, lanes: 1 })
   })
 
   test("a closing follows the reused line to its destination below the run", () => {
@@ -841,6 +923,7 @@ describe("appendGraphRows", () => {
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
     expect(run).toEqual({
+      folded: 7,
       hidden: 5,
       index: 1,
       joins: [
@@ -859,7 +942,7 @@ describe("appendGraphRows", () => {
       { ...commit("below", ["old"]), parents: ["older"] },
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
-    expect(run).toEqual({ hidden: 2, index: 1, lanes: 0 })
+    expect(run).toEqual({ folded: 1, hidden: 2, index: 1, lanes: 0 })
   })
 
   test("chained forks join the outer lane below the run", () => {
@@ -876,6 +959,7 @@ describe("appendGraphRows", () => {
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
     expect(run).toEqual({
+      folded: 3,
       hidden: 2,
       index: 1,
       joins: [
@@ -905,6 +989,7 @@ describe("appendGraphRows", () => {
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
     expect(run).toEqual({
+      folded: 3,
       hidden: 3,
       index: 1,
       joins: [{ from: 0, opens: true, to: 2 }],
@@ -924,6 +1009,7 @@ describe("appendGraphRows", () => {
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
     expect(run).toEqual({
+      folded: 1,
       hidden: 1,
       index: 1,
       joins: [
@@ -941,7 +1027,7 @@ describe("appendGraphRows", () => {
       commit("below", ["refs/heads/old"], []),
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
-    expect(run).toEqual({ hidden: 1, index: 1, lanes: 0 })
+    expect(run).toEqual({ folded: 1, hidden: 1, index: 1, lanes: 0 })
   })
 
   test("a branch opened by the folded default branch tip joins the line that reached the tip", () => {
@@ -969,6 +1055,7 @@ describe("appendGraphRows", () => {
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
     expect(run).toEqual({
+      folded: 1,
       hidden: 1,
       index: 1,
       joins: [
@@ -1004,6 +1091,7 @@ describe("appendGraphRows", () => {
     ]
     const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
     expect(run).toEqual({
+      folded: 1,
       hidden: 2,
       index: 1,
       joins: [
@@ -1065,6 +1153,7 @@ describe("appendGraphRows", () => {
       nothingRevealed,
     ).rows
     expect(run).toEqual({
+      folded: 2,
       hidden: 3,
       index: 2,
       joins: [
@@ -1106,6 +1195,7 @@ describe("appendGraphRows", () => {
       nothingRevealed,
     ).rows
     expect(run).toEqual({
+      folded: 1,
       hidden: 2,
       index: 2,
       joins: [{ from: 0, opens: false, to: 1 }],
@@ -1153,9 +1243,25 @@ describe("appendGraphRows", () => {
     const { rows } = appendGraphRows(null, commits, marked, nothingRevealed)
     expect(rows).toEqual([
       { hidden: 0, index: 0, lanes: 0 },
-      { hidden: 2, index: 1, lanes: 1 },
+      { folded: 1, hidden: 2, index: 1, lanes: 1 },
       { hidden: 0, index: 3, lanes: 0 },
     ])
+  })
+
+  test("a line passing a run with no commit folded on it is not marked folded", () => {
+    const branch = (hash: string, refs: string[] = []) => ({
+      ...commit(hash, refs, [true, true]),
+      lane: 1,
+      incomingLanes: [1],
+      parentLanes: [1],
+    })
+    const commits = [
+      branch("a", ["refs/heads/topic"]),
+      branch("b"),
+      branch("c", ["refs/heads/old"]),
+    ]
+    const [, run] = appendGraphRows(null, commits, marked, nothingRevealed).rows
+    expect(run).toEqual({ folded: 2, hidden: 1, index: 1, lanes: 3 })
   })
 
   test("a lane that stops inside a run does not cross it", () => {
@@ -1230,7 +1336,7 @@ describe("appendGraphRows", () => {
       { hidden: 0, index: 1, lanes: 0 },
       { hidden: 0, index: 2, lanes: 0 },
       { hidden: 0, index: 3, lanes: 0 },
-      { hidden: 2, index: 4, lanes: 1 },
+      { folded: 1, hidden: 2, index: 4, lanes: 1 },
     ])
     expect(rowIndexOfCommit(rows, 1)).toBe(2)
   })
