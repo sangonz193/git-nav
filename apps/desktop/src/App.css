@@ -106,17 +106,23 @@
   translate: 4px 0;
 }
 
-/* Dockview keeps touches on a tab for dragging it and scrolls the strip only by wheel or its scrollbar, so
-   phones, which turn tab dragging off, let a finger scroll the strip natively. */
 @media (width < 768px) and (pointer: coarse) {
-  .git-nav-dockview-theme .dv-scrollable > .dv-tabs-container {
-    overflow-x: auto;
-    scrollbar-width: none;
+  .git-nav-dockview-theme .dv-tabs-and-actions-container {
+    display: none;
   }
+}
 
-  .git-nav-dockview-theme .dv-tab {
-    touch-action: pan-x;
-  }
+.phone-tab-strip .dv-tab {
+  padding-left: 8px;
+  touch-action: manipulation;
+}
+
+.phone-tab-strip [role="tablist"] {
+  scrollbar-width: none;
+}
+
+.phone-tab-strip [role="tablist"]::-webkit-scrollbar {
+  display: none;
 }
 
 .git-nav-dockview-theme .dv-tab {

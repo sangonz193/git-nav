@@ -9,7 +9,7 @@ import {
   sidebarSwipeVelocity,
 } from "./use-sidebar-swipe"
 
-test("a touch-action none control owns a swipe to open the sidebar", async () => {
+test("horizontal gestures yield to touch-action none and scrollable content", async () => {
   const window = new Window()
   const globals = {
     Element: window.Element,
@@ -39,6 +39,16 @@ test("a touch-action none control owns a swipe to open the sidebar", async () =>
 
     control.style.touchAction = "pan-x"
     expect(ownsHorizontalSwipe(path, false)).toBe(false)
+
+    control.style.overflowX = "auto"
+    Object.defineProperties(control, {
+      clientWidth: { value: 100 },
+      scrollWidth: { value: 250 },
+    })
+    expect(ownsHorizontalSwipe(path, false)).toBe(false)
+    expect(ownsHorizontalSwipe(path, true)).toBe(true)
+    control.scrollLeft = 50
+    expect(ownsHorizontalSwipe(path, false)).toBe(true)
   } finally {
     for (const [name, descriptor] of previous) {
       if (descriptor) {
