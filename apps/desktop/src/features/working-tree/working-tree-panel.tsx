@@ -1,5 +1,9 @@
 import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
+import {
+  type LastUsedPreferencesChange,
+  useLastUsedPreferences,
+} from "@/lib/last-used-preferences"
 import { INDEX_REF, WORKTREE_REF } from "@/lib/repository-constants"
 import type { IDockviewPanelProps } from "dockview-react"
 import {
@@ -349,10 +353,31 @@ function CommitForm({
   )
 }
 
-export function WorkingTreePanel({
+export function WorkingTreePanel(
+  props: IDockviewPanelProps<WorkingTreePanelParams>,
+) {
+  const [lastUsedPreferences, rememberPreferences] = useLastUsedPreferences()
+  if (!lastUsedPreferences) {
+    return <section className="diff-panel" />
+  }
+  return (
+    <WorkingTreePanelContent
+      {...props}
+      lastUsedPreferences={lastUsedPreferences.workingTree}
+      rememberPreferences={rememberPreferences}
+    />
+  )
+}
+
+function WorkingTreePanelContent({
   api,
   params,
-}: IDockviewPanelProps<WorkingTreePanelParams>) {
+  lastUsedPreferences,
+  rememberPreferences,
+}: IDockviewPanelProps<WorkingTreePanelParams> & {
+  lastUsedPreferences: WorkingTreePanelUserPreferences
+  rememberPreferences: (change: LastUsedPreferencesChange) => void
+}) {
   const theme = useTheme()
   const [version, setVersion] = useState(0)
   const [draft] = useState(() => workingTreeDraft(params.message ?? ""))
@@ -406,7 +431,11 @@ export function WorkingTreePanel({
     version,
     applySnapshot,
   )
-  const [mode, setMode] = useState(params.userPreferences?.mode ?? "split")
+  const [userPreferences, setUserPreferences] =
+    useState<WorkingTreePanelUserPreferences>(
+      () => params.userPreferences ?? lastUsedPreferences,
+    )
+  const [mode, setMode] = useState(userPreferences.mode ?? "split")
   const [wrap, setWrap] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [allExpanded, setAllExpanded] = useState<ReadonlySet<string>>(new Set())
@@ -418,12 +447,8 @@ export function WorkingTreePanel({
     new Map(),
   )
   const [isSidebarOpen, setIsSidebarOpen] = useState(
-    params.userPreferences?.fileTreeOpen ?? true,
+    userPreferences.fileTreeOpen ?? true,
   )
-  const [userPreferences, setUserPreferences] =
-    useState<WorkingTreePanelUserPreferences>(
-      () => params.userPreferences ?? {},
-    )
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(
     params.selectedFilePath ?? null,
   )
@@ -605,6 +630,7 @@ export function WorkingTreePanel({
     const next = { ...userPreferencesRef.current, mode }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    rememberPreferences({ workingTree: { mode } })
     holdPlace()
     setMode(mode)
   }
@@ -613,6 +639,7 @@ export function WorkingTreePanel({
     const next = { ...userPreferencesRef.current, wrap }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    rememberPreferences({ workingTree: { wrap } })
     holdPlace()
     setWrap(wrap)
   }
@@ -626,6 +653,7 @@ export function WorkingTreePanel({
     if (next.preferences !== userPreferencesRef.current) {
       userPreferencesRef.current = next.preferences
       setUserPreferences(next.preferences)
+      rememberPreferences({ workingTree: { fileTreeOpen: next.fileTreeOpen } })
     }
     setIsSidebarOpen(next.fileTreeOpen)
   }
