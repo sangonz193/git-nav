@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { DockviewApi } from "dockview-react"
 import { Window } from "happy-dom"
 import { act } from "react"
+import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 
 import { REPOSITORY_LAYOUT_VERSION } from "../../lib/repository-layout"
+import { PhoneTabStrip } from "./phone-tab-strip"
 import { RepositoryView } from "./repository-view"
 
 const home = "/code/app"
@@ -43,6 +46,7 @@ const storedLayout = {
 
 describe("RepositoryView in the document", () => {
   let projectLayout = () => Response.json({ path: home, layout: storedLayout })
+  let savedLayout: unknown
   const window = new Window({ url: "http://localhost" })
   const replaced = {
     window,
@@ -55,14 +59,21 @@ describe("RepositoryView in the document", () => {
     Document: window.Document,
     Element: window.Element,
     HTMLElement: window.HTMLElement,
+    MouseEvent: window.MouseEvent,
     MutationObserver: window.MutationObserver,
+    TouchEvent: window.TouchEvent,
     Node: window.Node,
     ResizeObserver: window.ResizeObserver,
     SVGElement: window.SVGElement,
     // Commands the restore does not wait on never answer, so the panels stay loading.
-    fetch: (url: string) =>
+    fetch: (url: string, init?: RequestInit) =>
       url === "/api/project_layout" ? Promise.resolve(projectLayout())
       : url === "/api/resolve_revision" ? Promise.resolve(Response.json(null))
+      : url === "/api/save_project_layout" ?
+        Promise.resolve().then(() => {
+          savedLayout = JSON.parse(String(init?.body)).layout
+          return Response.json(null)
+        })
       : url === "/api/project_by_id" ?
         Promise.resolve(
           Response.json({ id: "app", name: "app", path: home, worktrees: [] }),
@@ -94,7 +105,10 @@ describe("RepositoryView in the document", () => {
   })
 
   async function openWorktree(
-    checkTabs?: (container: HTMLElement) => Promise<void>,
+    checkTabs?: (
+      container: HTMLElement,
+      flush: () => Promise<void>,
+    ) => Promise<void>,
   ) {
     const container = document.createElement("div")
     document.body.append(container)
@@ -111,6 +125,7 @@ describe("RepositoryView in the document", () => {
     })
     observer.observe(container, { childList: true, subtree: true })
     let shown = false
+    let flush = async () => {}
 
     await act(async () => {
       root.render(
@@ -122,7 +137,10 @@ describe("RepositoryView in the document", () => {
             }}
             openedRepository={{ project: "app", worktree }}
             project="app"
-            registerLayoutFlush={() => () => undefined}
+            registerLayoutFlush={(save) => {
+              flush = save
+              return () => undefined
+            }}
           />
         </QueryClientProvider>,
       )
@@ -134,7 +152,7 @@ describe("RepositoryView in the document", () => {
     const shownTabLabels = tabLabels()
 
     try {
-      await checkTabs?.(container)
+      await checkTabs?.(container, flush)
     } finally {
       await act(async () => root.unmount())
       container.remove()
@@ -169,40 +187,210 @@ describe("RepositoryView in the document", () => {
     })
   })
 
-  test("a phone tab stays inactive through a canceled touch and activates on tap", async () => {
+  async function onPhone(
+    checkTabs: NonNullable<Parameters<typeof openWorktree>[0]>,
+  ) {
     projectLayout = () => Response.json({ path: home, layout: storedLayout })
     window.happyDOM.setViewport({ width: 390 })
     window.happyDOM.settings.navigator.maxTouchPoints = 1
     try {
-      await openWorktree(async (container) => {
-        const tab = container.querySelector(".dv-inactive-tab")!
-        const label = tab.querySelector(".dv-default-tab-content")!
-        const dispatch = (target: Element, type: string) =>
-          act(() => {
-            target.dispatchEvent(
-              new window.PointerEvent(type, {
-                bubbles: true,
-                cancelable: true,
-                pointerId: 1,
-                pointerType: "touch",
-              }) as unknown as Event,
-            )
-          })
-
-        await dispatch(label, "pointerdown")
-        expect(tab.getAttribute("aria-selected")).toBe("false")
-        await dispatch(label, "pointercancel")
-        expect(tab.getAttribute("aria-selected")).toBe("false")
-
-        await dispatch(tab, "pointerdown")
-        await dispatch(tab, "pointerup")
-        expect(tab.getAttribute("aria-selected")).toBe("false")
-        await dispatch(tab, "click")
-        expect(tab.getAttribute("aria-selected")).toBe("true")
-      })
+      await openWorktree(checkTabs)
     } finally {
       window.happyDOM.settings.navigator.maxTouchPoints = 0
       window.happyDOM.setViewport({ width: 1024 })
+    }
+  }
+
+  function touch(target: HTMLElement, type: string, x: number) {
+    const point = new window.Touch({
+      identifier: 1,
+      target: target as unknown as InstanceType<typeof window.EventTarget>,
+      clientX: x,
+      clientY: 14,
+    })
+    return act(async () => {
+      target.dispatchEvent(
+        new window.TouchEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          touches: type === "touchend" || type === "touchcancel" ? [] : [point],
+          changedTouches: [point],
+        }) as unknown as Event,
+      )
+    })
+  }
+
+  test("a phone tab stays inactive during a swipe and activates on tap", async () => {
+    await onPhone(async (container) => {
+      const tab = container.querySelector<HTMLElement>(
+        '.phone-tab-strip [role="tab"][aria-selected="false"]',
+      )!
+      const label = tab.querySelector<HTMLElement>(".dv-default-tab-content")!
+
+      await touch(label, "touchstart", 25)
+      await touch(label, "touchmove", 45)
+      await touch(label, "touchcancel", 45)
+      expect(tab.getAttribute("aria-selected")).toBe("false")
+
+      await touch(label, "touchstart", 25)
+      await touch(label, "touchend", 25)
+      expect(tab.getAttribute("aria-selected")).toBe("false")
+      await act(() => label.click())
+      expect(tab.getAttribute("aria-selected")).toBe("true")
+
+      await act(() =>
+        tab
+          .querySelector<HTMLButtonElement>('button[aria-label="Close tab"]')!
+          .click(),
+      )
+      expect(
+        container.querySelectorAll('.phone-tab-strip [role="tab"]'),
+      ).toHaveLength(1)
+    })
+  })
+
+  test("dropping a held phone tab reorders the saved layout and keeps the active tab", async () => {
+    savedLayout = undefined
+    await onPhone(async (container, flush) => {
+      const tabs = () =>
+        Array.from(
+          container.querySelectorAll<HTMLElement>(
+            '.phone-tab-strip [role="tab"]',
+          ),
+        )
+      const [first, second] = tabs()
+      for (const [index, tab] of tabs().entries()) {
+        tab.getBoundingClientRect = () =>
+          new window.DOMRect(index * 100, 0, 100, 28) as unknown as DOMRect
+      }
+      const label = first.querySelector<HTMLElement>(".dv-default-tab-content")!
+      await touch(label, "touchstart", 50)
+      await act(() => Bun.sleep(270))
+      const preview = container.querySelector(
+        '.phone-tab-strip .dv-tab[aria-hidden="true"]',
+      )
+      expect(preview?.textContent).toBe("Graph")
+      expect(preview?.querySelector("button")).toBeNull()
+      expect(container.querySelector("[data-tab-dragging]")).not.toBeNull()
+      await touch(label, "touchmove", 175)
+      await touch(label, "touchend", 175)
+
+      expect(tabs()[0] === second && tabs()[1] === first).toBe(true)
+      expect(second.getAttribute("aria-selected")).toBe("true")
+      expect(container.querySelector("[data-tab-dragging]")).toBeNull()
+      await act(flush)
+      expect(savedLayout).toMatchObject({
+        layout: {
+          grid: {
+            root: {
+              data: [{ data: { views: [expect.any(String), "graph"] } }],
+            },
+          },
+        },
+      })
+    })
+  })
+
+  test("Radix opens the menu during a stationary touch hold", async () => {
+    await onPhone(async (container) => {
+      const label = container.querySelector<HTMLElement>(
+        ".phone-tab-strip .dv-default-tab-content",
+      )!
+      const menuTrigger = label.closest('[data-slot="context-menu-trigger"]')!
+      await act(() => {
+        label.dispatchEvent(
+          new window.PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerType: "touch",
+          }) as unknown as Event,
+        )
+      })
+      await touch(label, "touchstart", 30)
+      await act(() => Bun.sleep(270))
+      expect(menuTrigger.getAttribute("data-state")).toBe("closed")
+      expect(container.querySelector("[data-tab-dragging]")).not.toBeNull()
+      await act(() => Bun.sleep(450))
+      expect(menuTrigger.getAttribute("data-state")).toBe("open")
+      await touch(label, "touchend", 30)
+    })
+  })
+
+  test("the phone tablist moves keyboard focus and selection, and closes a tab", async () => {
+    await onPhone(async (container) => {
+      const [first, second] = container.querySelectorAll<HTMLElement>(
+        '.phone-tab-strip [role="tab"]',
+      )
+      const press = (tab: HTMLElement, key: string) =>
+        act(() => {
+          tab.dispatchEvent(
+            new window.KeyboardEvent("keydown", {
+              bubbles: true,
+              cancelable: true,
+              key,
+            }) as unknown as Event,
+          )
+        })
+      const expectFocused = (tab: HTMLElement) => {
+        expect(document.activeElement === tab).toBe(true)
+        expect(tab.getAttribute("aria-selected")).toBe("true")
+        const tabbable = container.querySelectorAll(
+          '.phone-tab-strip [role="tab"][tabindex="0"]',
+        )
+        expect(tabbable.length === 1 && tabbable[0] === tab).toBe(true)
+      }
+
+      expect(first.tabIndex).toBe(-1)
+      expect(second.tabIndex).toBe(0)
+      second.focus()
+      await press(second, "ArrowLeft")
+      expectFocused(first)
+      await press(first, "ArrowRight")
+      expectFocused(second)
+      await press(second, "Home")
+      expectFocused(first)
+      await press(first, "End")
+      expectFocused(second)
+      await press(second, "Delete")
+      expectFocused(first)
+      expect(second.isConnected).toBe(false)
+    })
+  })
+  test("touching a portaled tab menu item does not start a drag", async () => {
+    const container = document.createElement("div")
+    const item = document.createElement("div")
+    document.body.append(container, item)
+    const root = createRoot(container)
+    const panel = { id: "graph" }
+    const subscribe = () => ({ dispose: () => undefined })
+    const api = {
+      activeGroup: { panels: [panel] },
+      activePanel: panel,
+      onDidActivePanelChange: subscribe,
+      onDidLayoutChange: subscribe,
+    } as unknown as DockviewApi
+    try {
+      await act(() =>
+        root.render(
+          <PhoneTabStrip
+            api={api}
+            prefix={null}
+            renderActions={() => null}
+            renderPreview={() => null}
+            renderTab={() =>
+              createPortal(<div role="menuitem">Close</div>, item)
+            }
+          />,
+        ),
+      )
+      const close = item.querySelector<HTMLElement>('[role="menuitem"]')!
+      await touch(close, "touchstart", 30)
+      await act(() => Bun.sleep(270))
+      expect(container.querySelector("[data-tab-dragging]")).toBeNull()
+      await touch(close, "touchend", 30)
+    } finally {
+      await act(() => root.unmount())
+      item.remove()
+      container.remove()
     }
   })
 })

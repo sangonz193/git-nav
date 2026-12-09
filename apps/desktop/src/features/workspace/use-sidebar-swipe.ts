@@ -233,6 +233,7 @@ export function useSidebarSwipe(
         if (intent === "wait") return
         if (
           intent === "ignore" ||
+          document.querySelector("[data-tab-dragging]") ||
           isOpen() !== swipe.startedOpen ||
           anotherDialogOrMenuOpen(panelRef.current)
         ) {

@@ -3,6 +3,7 @@ import {
   DockviewReact,
   type DockviewApi,
   type IDockviewHeaderActionsProps,
+  type IDockviewPanel,
   type IDockviewPanelHeaderProps,
   type IWatermarkPanelProps,
 } from "dockview-react"
@@ -19,7 +20,6 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentType,
-  type PointerEvent,
   type ReactNode,
 } from "react"
 import { flushSync } from "react-dom"
@@ -83,6 +83,7 @@ import {
   worktreeDisplayName,
   worktreeTooltip,
 } from "../working-tree/working-tree-state"
+import { PhoneTabStrip } from "./phone-tab-strip"
 import type { Project } from "./project"
 import { fallbackGraphParams, worktreeGraphPanelId } from "./worktree-graph-tab"
 import type { OpenedRepository } from "../workspace/workspace"
@@ -257,7 +258,8 @@ function GraphTabHint({ params }: IDockviewPanelHeaderProps) {
   return <WorktreeHint path={path} hideForHome />
 }
 
-const WorkingTreeTabLabel = panelTab(FilePen)
+const tabIcons = { diff: FileDiff, graph: GitGraph, "working-tree": FilePen }
+const WorkingTreeTabLabel = panelTab(tabIcons["working-tree"])
 
 function WorkingTreeTab(props: IDockviewPanelHeaderProps) {
   const { path } = props.params as RepositoryPanelParams
@@ -279,9 +281,50 @@ function WorkingTreeTab(props: IDockviewPanelHeaderProps) {
 }
 
 const repositoryTabs = {
-  diff: panelTab(FileDiff, DiffTabHint),
-  graph: panelTab(GitGraph, GraphTabHint),
+  diff: panelTab(tabIcons.diff, DiffTabHint),
+  graph: panelTab(tabIcons.graph, GraphTabHint),
   "working-tree": WorkingTreeTab,
+}
+
+function tabComponent({ api }: IDockviewPanel) {
+  return (api.tabComponent ?? api.component) as keyof typeof repositoryTabs
+}
+
+function renderPhoneTabPreview(panel: IDockviewPanel) {
+  const Icon = tabIcons[tabComponent(panel)]
+  return (
+    <>
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{panel.title}</span>
+    </>
+  )
+}
+
+function RepositoryPhoneTab({
+  panel,
+  containerApi,
+}: {
+  panel: IDockviewPanel
+  containerApi: DockviewApi
+}) {
+  const { api } = panel
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const subscription = api.onDidParametersChange(onChange)
+      return () => subscription.dispose()
+    },
+    [api],
+  )
+  const params = useSyncExternalStore(subscribe, () => panel.params)
+  const Tab = repositoryTabs[tabComponent(panel)]
+  return (
+    <Tab
+      api={api}
+      containerApi={containerApi}
+      params={params ?? {}}
+      tabLocation="header"
+    />
+  )
 }
 
 const RepositoryContext = createContext<RepositoryPanelParams | null>(null)
@@ -371,7 +414,7 @@ function reopenTabShortcut() {
 function NewTabAction({
   activePanel,
   containerApi,
-}: IDockviewHeaderActionsProps) {
+}: Pick<IDockviewHeaderActionsProps, "activePanel" | "containerApi">) {
   const repository = useContext(RepositoryContext)
   const reopenTab = useContext(ReopenTabContext)
   if (!repository) {
@@ -507,16 +550,16 @@ const repositoryDockviewTheme = {
   tabGroupIndicator: "none" as const,
 }
 
-const touchTabStripQuery = "(width < 768px) and (pointer: coarse)"
+const phoneTabStripQuery = "(width < 768px) and (pointer: coarse)"
 
-function subscribeToTouchTabStrip(onChange: () => void) {
-  const query = window.matchMedia(touchTabStripQuery)
+function subscribeToPhoneTabStrip(onChange: () => void) {
+  const query = window.matchMedia(phoneTabStripQuery)
   query.addEventListener("change", onChange)
   return () => query.removeEventListener("change", onChange)
 }
 
-function usesTouchTabStrip() {
-  return window.matchMedia(touchTabStripQuery).matches
+function usesPhoneTabStrip() {
+  return window.matchMedia(phoneTabStripQuery).matches
 }
 
 function repositoryParamsAt(path: string) {
@@ -546,11 +589,12 @@ export const RepositoryView = memo(function RepositoryView({
   const [layoutDrafts] = useState(repositoryLayoutDrafts)
   const [compact] = useState(compactLayout)
   const isMobile = useIsMobile()
-  const touchTabStrip = useSyncExternalStore(
-    subscribeToTouchTabStrip,
-    usesTouchTabStrip,
+  const phone = useSyncExternalStore(
+    subscribeToPhoneTabStrip,
+    usesPhoneTabStrip,
     () => false,
   )
+  const [dockview, setDockview] = useState<DockviewApi | null>(null)
   const activeDockview = useRef<DockviewApi | null>(null)
   const container = useRef<HTMLDivElement | null>(null)
   const disposeDockviewListeners = useRef<() => void>(() => undefined)
@@ -561,26 +605,6 @@ export const RepositoryView = memo(function RepositoryView({
     () => (repositoryPath === null ? null : repositoryParamsAt(repositoryPath)),
     [repositoryPath],
   )
-
-  function tabPanel(target: EventTarget) {
-    if (!(target instanceof Element)) return
-    const tab = target.closest<HTMLElement>(".dv-tab[data-tab-panel-id]")
-    if (tab) return activeDockview.current?.getPanel(tab.dataset.tabPanelId!)
-  }
-
-  function deferTabActivation(event: PointerEvent) {
-    if (event.pointerType !== "touch" || event.defaultPrevented) return
-    const target = event.target
-    // Let React tab content handle long presses before blocking Dockview's pointerdown.
-    if (
-      event.eventPhase === Event.CAPTURING_PHASE &&
-      target instanceof Element &&
-      target.closest(".dv-tab > .dv-react-part > *")
-    )
-      return
-    const panel = tabPanel(target)
-    if (panel && panel.api.location.type !== "edge") event.preventDefault()
-  }
 
   useLayoutEffect(
     () => () => {
@@ -652,41 +676,42 @@ export const RepositoryView = memo(function RepositoryView({
 
   return (
     <main
-      className="h-full min-w-0 flex-1 bg-sidebar px-0.75 pb-0.75 max-md:p-0"
-      onClick={
-        touchTabStrip ?
-          (event) => {
-            if (event.defaultPrevented) return
-            const panel = tabPanel(event.target)
-            if (
-              panel &&
-              !panel.api.isActive &&
-              panel.api.location.type !== "edge"
-            )
-              panel.api.setActive()
-          }
-        : undefined
-      }
-      onPointerDown={touchTabStrip ? deferTabActivation : undefined}
-      onPointerDownCapture={touchTabStrip ? deferTabActivation : undefined}
+      className={`h-full min-w-0 flex-1 bg-sidebar px-0.75 pb-0.75 max-md:p-0 ${phone ? "flex flex-col" : ""}`}
     >
-      <div className="h-full" ref={container}>
-        <RepositoryContext.Provider value={params}>
-          <ReopenTabContext.Provider
-            value={canReopenTab ? reopenTab : undefined}
-          >
-            <LayoutRestorePendingContext.Provider value={restorePending}>
-              <RepositoryLayoutDraftsContext.Provider value={layoutDrafts}>
+      <RepositoryContext.Provider value={params}>
+        <ReopenTabContext.Provider value={canReopenTab ? reopenTab : undefined}>
+          <LayoutRestorePendingContext.Provider value={restorePending}>
+            <RepositoryLayoutDraftsContext.Provider value={layoutDrafts}>
+              {phone && dockview && (
+                <PhoneTabStrip
+                  api={dockview}
+                  prefix={<ShowSidebarControls />}
+                  renderActions={(activePanel) => (
+                    <NewTabAction
+                      activePanel={activePanel}
+                      containerApi={dockview}
+                    />
+                  )}
+                  renderPreview={renderPhoneTabPreview}
+                  renderTab={(panel) => (
+                    <RepositoryPhoneTab containerApi={dockview} panel={panel} />
+                  )}
+                />
+              )}
+              <div
+                className={phone ? "min-h-0 flex-1" : "h-full"}
+                ref={container}
+              >
                 <DockviewReact
                   components={repositoryPanels}
                   disableAutoResizing
-                  disableDnd={touchTabStrip}
                   disableFloatingGroups={isMobile}
                   disableTabsOverflowList
                   dndStrategy="pointer"
                   onReady={(event) => {
                     disposeDockviewListeners.current()
                     activeDockview.current = event.api
+                    setDockview(event.api)
                     setRestorePending(true)
                     if (container.current) {
                       event.api.layout(
@@ -894,11 +919,11 @@ export const RepositoryView = memo(function RepositoryView({
                   theme={repositoryDockviewTheme}
                   watermarkComponent={EmptyRepository}
                 />
-              </RepositoryLayoutDraftsContext.Provider>
-            </LayoutRestorePendingContext.Provider>
-          </ReopenTabContext.Provider>
-        </RepositoryContext.Provider>
-      </div>
+              </div>
+            </RepositoryLayoutDraftsContext.Provider>
+          </LayoutRestorePendingContext.Provider>
+        </ReopenTabContext.Provider>
+      </RepositoryContext.Provider>
     </main>
   )
 })
