@@ -1,5 +1,9 @@
 import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
+import {
+  type LastUsedPreferencesChange,
+  useLastUsedPreferences,
+} from "@/lib/last-used-preferences"
 import { EMPTY_TREE_REF, WORKTREE_REF } from "@/lib/repository-constants"
 import type { IDockviewPanelProps } from "dockview-react"
 import {
@@ -229,10 +233,29 @@ function useReferenceSources(path: string, enabled: boolean, version: number) {
   )
 }
 
-export function DiffPanel({
+export function DiffPanel(props: IDockviewPanelProps<DiffPanelParams>) {
+  const [lastUsedPreferences, rememberPreferences] = useLastUsedPreferences()
+  if (!lastUsedPreferences) {
+    return <section className="diff-panel" />
+  }
+  return (
+    <DiffPanelContent
+      {...props}
+      lastUsedPreferences={lastUsedPreferences.diff}
+      rememberPreferences={rememberPreferences}
+    />
+  )
+}
+
+function DiffPanelContent({
   api,
   params,
-}: IDockviewPanelProps<DiffPanelParams>) {
+  lastUsedPreferences,
+  rememberPreferences,
+}: IDockviewPanelProps<DiffPanelParams> & {
+  lastUsedPreferences: DiffPanelUserPreferences
+  rememberPreferences: (change: LastUsedPreferencesChange) => void
+}) {
   const theme = useTheme()
   const [refs, setRefs] = useState<SelectedRefs>(
     selectedRefs(
@@ -248,7 +271,11 @@ export function DiffPanel({
     useState<LoadedComparison | null>(null)
   const comparison = loadedComparison?.comparison ?? null
   const [error, setError] = useState<string | null>(null)
-  const [mode, setMode] = useState(params.userPreferences?.mode ?? "split")
+  const [userPreferences, setUserPreferences] =
+    useState<DiffPanelUserPreferences>(
+      () => params.userPreferences ?? lastUsedPreferences,
+    )
+  const [mode, setMode] = useState(userPreferences.mode ?? "split")
   const [wrap, setWrap] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [allExpanded, setAllExpanded] = useState<ReadonlySet<string>>(new Set())
@@ -261,10 +288,10 @@ export function DiffPanel({
   )
   const [viewed, setViewed] = useState<ReadonlyMap<string, string>>(new Map())
   const [hideViewed, setHideViewed] = useState(
-    params.userPreferences?.hideViewed ?? false,
+    userPreferences.hideViewed ?? false,
   )
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(
-    params.userPreferences?.ignoreWhitespace ?? false,
+    userPreferences.ignoreWhitespace ?? false,
   )
   const [version, setVersion] = useState(0)
   const [picker, setPicker] = useState<PickerSide | null>(null)
@@ -276,10 +303,8 @@ export function DiffPanel({
     revision: ResolvedRevision
   } | null>(null)
   const [isSidebarOpen, setIsSidebarOpen] = useState(
-    params.userPreferences?.fileTreeOpen ?? true,
+    userPreferences.fileTreeOpen ?? true,
   )
-  const [userPreferences, setUserPreferences] =
-    useState<DiffPanelUserPreferences>(() => params.userPreferences ?? {})
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(
     params.selectedFilePath ?? null,
   )
@@ -395,6 +420,7 @@ export function DiffPanel({
     if (next.preferences !== userPreferencesRef.current) {
       userPreferencesRef.current = next.preferences
       setUserPreferences(next.preferences)
+      rememberPreferences({ diff: { fileTreeOpen: next.fileTreeOpen } })
     }
     setIsSidebarOpen(next.fileTreeOpen)
   }
@@ -403,6 +429,7 @@ export function DiffPanel({
     const next = { ...userPreferencesRef.current, mode }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    rememberPreferences({ diff: { mode } })
     holdPlace()
     setMode(mode)
   }
@@ -411,6 +438,7 @@ export function DiffPanel({
     const next = { ...userPreferencesRef.current, wrap }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    rememberPreferences({ diff: { wrap } })
     holdPlace()
     setWrap(wrap)
   }
@@ -419,6 +447,7 @@ export function DiffPanel({
     const next = { ...userPreferencesRef.current, hideViewed: hidden }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    rememberPreferences({ diff: { hideViewed: hidden } })
     setHideViewed(hidden)
   }
 
@@ -426,6 +455,7 @@ export function DiffPanel({
     const next = { ...userPreferencesRef.current, ignoreWhitespace }
     userPreferencesRef.current = next
     setUserPreferences(next)
+    rememberPreferences({ diff: { ignoreWhitespace } })
     setIgnoreWhitespace(ignoreWhitespace)
   }
 

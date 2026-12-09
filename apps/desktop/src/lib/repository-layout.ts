@@ -64,7 +64,7 @@ type RequiredKeys<Fields> = {
 type Mandatory<Fields> = Record<RequiredKeys<Fields>, true>
 
 const isString: Check<string> = (value) => typeof value === "string"
-const isBoolean: Check<boolean> = (value) => typeof value === "boolean"
+export const isBoolean: Check<boolean> = (value) => typeof value === "boolean"
 
 const DIFF_PREFERENCE_MANDATORY =
   {} satisfies Mandatory<DiffPanelUserPreferences>
@@ -97,7 +97,7 @@ const DIFF_MODES = { split: true, unified: true } satisfies Record<
 const isDiffMode = (value: unknown): value is keyof typeof DIFF_MODES =>
   typeof value === "string" && Object.hasOwn(DIFF_MODES, value)
 
-const DIFF_PREFERENCE_CHECKS = {
+export const DIFF_PREFERENCE_CHECKS = {
   fileTreeOpen: isBoolean,
   hideViewed: isBoolean,
   ignoreWhitespace: isBoolean,
@@ -105,7 +105,7 @@ const DIFF_PREFERENCE_CHECKS = {
   wrap: isBoolean,
 } satisfies Checks<DiffPanelUserPreferences>
 
-const WORKING_TREE_PREFERENCE_CHECKS = {
+export const WORKING_TREE_PREFERENCE_CHECKS = {
   fileTreeOpen: isBoolean,
   mode: isDiffMode,
   wrap: isBoolean,

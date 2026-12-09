@@ -119,6 +119,7 @@ const idle = {
   error: null,
 }
 const actions: string[] = []
+const settingWrites: { key: string; value: unknown }[] = []
 const predictionRequests: { command: string; args: unknown }[] = []
 const pendingPredictions = new Map<string, () => void>()
 const tracked = {
@@ -316,6 +317,9 @@ const mockCommands = {
         return []
       case "settings":
         return {}
+      case "set_setting":
+        settingWrites.push(args as (typeof settingWrites)[number])
+        return
       case "repository_fingerprint":
         return "unchanged"
       case "watch_repository":
@@ -1220,7 +1224,7 @@ async function testRefresh() {
     params: {
       name: "app",
       path: graphPath,
-      userPreferences: { collapseUnmarked: filtered },
+      userPreferences: { collapseUnmarked: filtered && mode !== "filtered" },
     },
   } as unknown as IDockviewPanelProps<GraphPanelParams>
   function send(
@@ -1410,6 +1414,7 @@ async function testRefresh() {
           ),
         )
         assert.equal(menu(), null)
+        assert.deepEqual(settingWrites, [])
       } else if (touchOutsideRange) {
         await act(async () => jest.advanceTimersByTime(700))
         assert.ok(menu()?.textContent.includes("Rebase onto this commit"))
@@ -1518,6 +1523,13 @@ async function testRefresh() {
     await act(async () => view.click())
     await act(async () => button(linked ? "Linked" : "Gone").click())
     await act(async () => view.click())
+    if (mode === "filtered") {
+      const collapse = container.querySelector(
+        '[aria-label="Collapse commits nothing points at"]',
+      )!
+      assert.equal(collapse.getAttribute("aria-pressed"), "true")
+      assert.deepEqual(settingWrites, [])
+    }
   }
   await act(async () => send(0, 0, batch(0, 500)))
   assert.ok(row(0), "initial batches render before completion")

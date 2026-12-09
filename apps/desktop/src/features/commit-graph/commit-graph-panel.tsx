@@ -11,6 +11,11 @@ import { showErrorToast } from "@/lib/error-toast"
 import { isMacOS } from "@/lib/platform"
 import { invoke } from "@/lib/ipc"
 import {
+  useLastUsedPreferences,
+  type LastUsedPreferences,
+  type LastUsedPreferencesChange,
+} from "@/lib/last-used-preferences"
+import {
   openPullRequest,
   openWorktree,
   type WorktreeTarget,
@@ -205,6 +210,7 @@ const commitColumns = commitColumnHelper.columns([
 
 export function CommitGraphPanel(props: IDockviewPanelProps<GraphPanelParams>) {
   const [config, updateConfig] = useViewConfig()
+  const [lastUsedPreferences, rememberPreferences] = useLastUsedPreferences()
   const operationToastId = `commit-graph-operation-${props.api.id}`
   // Switching worktrees remounts the content, so the undo its toast holds lives here to refresh the graph shown by then.
   const lastOperation = useRef(0)
@@ -255,7 +261,7 @@ export function CommitGraphPanel(props: IDockviewPanelProps<GraphPanelParams>) {
   const registerGraphRefresh = useCallback((refresh: () => void) => {
     refreshShownGraph.current = refresh
   }, [])
-  if (!config) {
+  if (!config || !lastUsedPreferences) {
     return (
       <main className="relative flex h-full flex-col overflow-hidden bg-background" />
     )
@@ -266,7 +272,9 @@ export function CommitGraphPanel(props: IDockviewPanelProps<GraphPanelParams>) {
         key={props.params.path}
         {...props}
         config={config}
+        lastUsedPreferences={lastUsedPreferences.graph}
         registerGraphRefresh={registerGraphRefresh}
+        rememberPreferences={rememberPreferences}
         showOperationToast={showOperationToast}
         updateConfig={updateConfig}
       />
@@ -279,12 +287,16 @@ function CommitGraphPanelContent({
   containerApi,
   params,
   config,
+  lastUsedPreferences,
   registerGraphRefresh,
+  rememberPreferences,
   showOperationToast,
   updateConfig,
 }: IDockviewPanelProps<GraphPanelParams> & {
   config: ViewConfig
+  lastUsedPreferences: LastUsedPreferences["graph"]
   registerGraphRefresh: (refresh: () => void) => void
+  rememberPreferences: (change: LastUsedPreferencesChange) => void
   showOperationToast: (
     summary: string,
     repoPath: string,
@@ -310,12 +322,16 @@ function CommitGraphPanelContent({
     () => params.userPreferences?.columnWidths ?? {},
   )
   const [collapseUnmarked, setCollapseUnmarked] = useState(
-    params.userPreferences?.collapseUnmarked ?? true,
+    params.userPreferences?.collapseUnmarked ??
+      lastUsedPreferences.collapseUnmarked ??
+      true,
   )
   // A filter is a task rather than a preference, so it starts clear on every open.
   const [filters, setFilters] = useState<BranchFilters>(DEFAULT_BRANCH_FILTERS)
   const [detailsExpanded, setDetailsExpanded] = useState(
-    params.userPreferences?.detailsExpanded ?? false,
+    params.userPreferences?.detailsExpanded ??
+      lastUsedPreferences.detailsExpanded ??
+      false,
   )
   // A collapsed run is opened by the commit it starts at, which survives the refresh that rebuilds the runs.
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
@@ -883,6 +899,14 @@ function CommitGraphPanelContent({
     setCollapseUnmarked(collapse)
   }
 
+  const expandDetails = useCallback(
+    (expanded: boolean) => {
+      setDetailsExpanded(expanded)
+      rememberPreferences({ graph: { detailsExpanded: expanded } })
+    },
+    [rememberPreferences],
+  )
+
   // A side of the fold pair that already reads as pressed has nothing left to do, and folding again would
   // rebuild the rows and move the scroll under them.
   function collapseUnmarkedCommits(collapse: boolean) {
@@ -890,6 +914,7 @@ function CommitGraphPanelContent({
       return
     }
     foldGraph(collapse)
+    rememberPreferences({ graph: { collapseUnmarked: collapse } })
   }
 
   // A filter that hides labels without folding the rows between them reads as labels going missing, so
@@ -1768,7 +1793,7 @@ function CommitGraphPanelContent({
           maxBodyHeight={Math.floor(scroll.height * 0.7)}
           menus={menus}
           narrow={compact}
-          onExpandedChange={setDetailsExpanded}
+          onExpandedChange={expandDetails}
           onPeekHeightChange={setSheetPeekHeight}
           openSelectionDiff={openSelectionDiff}
           repoPath={params.path}
