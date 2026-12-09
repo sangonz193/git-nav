@@ -67,6 +67,45 @@
   gap: 4px;
 }
 
+/* Panel splits and layout edges also draw a line on very small groups; only tab drops are restyled. */
+.git-nav-dockview-theme
+  .dv-drop-target-anchor-line:not(
+    .dv-drop-target-content,
+    .dv-drop-target-edge
+  ) {
+  background-color: transparent;
+  border: none;
+}
+
+.git-nav-dockview-theme
+  .dv-drop-target-anchor-line:not(
+    .dv-drop-target-content,
+    .dv-drop-target-edge
+  )::after {
+  border-inline-start: 2px solid var(--muted-foreground);
+  border-radius: 9999px;
+  content: "";
+  inset: 4px 1px;
+  position: absolute;
+}
+
+/* Dockview draws the line inside the tab's edge; shift it into the 4px gap between tabs. */
+.git-nav-dockview-theme
+  .dv-drop-target-anchor-line:not(
+    .dv-drop-target-content,
+    .dv-drop-target-edge
+  ).dv-drop-target-left {
+  translate: -4px 0;
+}
+
+.git-nav-dockview-theme
+  .dv-drop-target-anchor-line:not(
+    .dv-drop-target-content,
+    .dv-drop-target-edge
+  ).dv-drop-target-right {
+  translate: 4px 0;
+}
+
 /* Dockview keeps touches on a tab for dragging it and scrolls the strip only by wheel or its scrollbar, so
    phones, which turn tab dragging off, let a finger scroll the strip natively. */
 @media (width < 768px) and (pointer: coarse) {

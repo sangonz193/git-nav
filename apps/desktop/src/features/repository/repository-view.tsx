@@ -503,6 +503,7 @@ const repositoryDockviewTheme = {
   dndOverlayBorder: "2px solid var(--primary)",
   dndOverlayMounting: "absolute" as const,
   dndPanelOverlay: "group" as const,
+  dndTabIndicator: "line" as const,
   tabGroupIndicator: "none" as const,
 }
 
