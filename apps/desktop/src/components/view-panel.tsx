@@ -48,12 +48,16 @@ export function PanelHeading({
 
 export function SwitchRow({
   checked,
+  className,
+  disabled = false,
   icon: Icon,
   id,
   label,
   onCheckedChange,
 }: {
   checked: boolean
+  className?: string
+  disabled?: boolean
   icon?: LucideIcon
   id: string
   label: string
@@ -61,12 +65,20 @@ export function SwitchRow({
 }) {
   return (
     <label
-      className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 hover:bg-muted"
+      className={cn(
+        "flex h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 hover:bg-muted",
+        className,
+      )}
       htmlFor={id}
     >
       {Icon && <Icon className="size-3.5 text-muted-foreground" />}
       <span className="flex-1">{label}</span>
-      <Switch checked={checked} id={id} onCheckedChange={onCheckedChange} />
+      <Switch
+        checked={checked}
+        disabled={disabled}
+        id={id}
+        onCheckedChange={onCheckedChange}
+      />
     </label>
   )
 }

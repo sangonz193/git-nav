@@ -1201,6 +1201,7 @@ function CommitGraphPanelContent({
     >
       <GraphToolbar
         cleanup={cleanup}
+        compact={compact}
         collapseUnmarked={collapseUnmarked}
         config={config}
         fastForward={fastForward}
