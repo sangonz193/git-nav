@@ -10,8 +10,16 @@ export const isDesktop =
 type Args = Record<string, unknown>
 type InvokeOptions = { keepalive?: boolean }
 
-const UNREACHABLE =
+export const UNREACHABLE =
   "Could not reach the Git Nav server. Check that `git-nav serve` is running."
+const unauthorizedListeners = new Set<() => void>()
+
+export function onUnauthorized(listener: () => void) {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
 
 async function invokeHttp<T>(
   command: string,
@@ -32,6 +40,9 @@ async function invokeHttp<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      unauthorizedListeners.forEach((listener) => listener())
+    }
     // A dev-server proxy answers with a bodyless 502 when nothing is listening behind it.
     const message = await response.text().catch(() => "")
     throw new Error(

@@ -52,7 +52,13 @@ describe("stored port repair", () => {
     expect(
       repairedSharingPort(
         { "serve.port": 80 },
-        { entryUrls: [], host: "0.0.0.0", port: 4310, sharing: true },
+        {
+          entryUrls: [],
+          host: "0.0.0.0",
+          port: 4310,
+          pairing: true,
+          sharing: true,
+        },
       ),
     ).toBe(4310)
     expect(repairedSharingPort({ "serve.port": 4310 }, null)).toBeNull()
@@ -62,13 +68,25 @@ describe("stored port repair", () => {
     expect(
       repairedSharingPort(
         { "serve.port": 80 },
-        { entryUrls: [], host: "0.0.0.0", port: 80, sharing: true },
+        {
+          entryUrls: [],
+          host: "0.0.0.0",
+          port: 80,
+          pairing: true,
+          sharing: true,
+        },
       ),
     ).toBe(4300)
     expect(
       repairedSharingPort(
         { "serve.port": 80 },
-        { entryUrls: [], host: null, port: 4310, sharing: false },
+        {
+          entryUrls: [],
+          host: null,
+          port: 4310,
+          pairing: false,
+          sharing: false,
+        },
       ),
     ).toBe(4300)
   })
@@ -102,6 +120,7 @@ describe("displayed sharing settings", () => {
   const sharingOn = (host: string | null, port: number | null) => ({
     entryUrls: [],
     host,
+    pairing: true,
     port,
     sharing: true,
   })
@@ -111,6 +130,7 @@ describe("displayed sharing settings", () => {
       displayedSharingSettings(stored, {
         entryUrls: [],
         host: null,
+        pairing: false,
         port: null,
         sharing: false,
       }),

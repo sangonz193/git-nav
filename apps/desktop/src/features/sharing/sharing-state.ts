@@ -6,6 +6,7 @@ import { invoke, isDesktop } from "@/lib/ipc"
 export type SharingState = {
   entryUrls: string[]
   host: string | null
+  pairing: boolean
   port: number | null
   sharing: boolean
 }

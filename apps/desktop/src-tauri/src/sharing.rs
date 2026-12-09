@@ -17,6 +17,7 @@ use crate::process::CREATE_NO_WINDOW;
 use crate::window::show_windows;
 
 const SHARING_CHANGED_EVENT: &str = "sharing-changed";
+const PAIRING_CODE_CHANGED_EVENT: &str = "pairing-code-changed";
 
 const SERVE_HOST_SETTING: &str = "serve.host";
 const SERVE_PORT_SETTING: &str = "serve.port";
@@ -243,7 +244,7 @@ pub(crate) fn serve_foreground(arguments: ServeArguments) {
 }
 
 fn inactive_sharing_state() -> server::SharingState {
-    server::SharingState { sharing: false, host: None, port: None, entry_urls: Vec::new() }
+    server::SharingState { sharing: false, host: None, port: None, entry_urls: Vec::new(), pairing: false }
 }
 
 pub(crate) fn active_sharing_state(app: &AppHandle) -> server::SharingState {
@@ -463,6 +464,7 @@ fn start_sharing_on_main_thread(
             token: arguments.token,
             public_url: arguments.public_url,
         },
+        pairing_code_announcer(app),
     )?;
     let state = server.state();
     if let Err(error) = install_sharing_tray(app) {
@@ -502,6 +504,15 @@ fn stop_sharing_on_main_thread(app: &AppHandle) -> Result<server::SharingState, 
         app.exit(0);
     }
     Ok(state)
+}
+
+fn pairing_code_announcer(app: &AppHandle) -> impl Fn(Option<&str>) + Send + Sync + 'static {
+    let app = app.clone();
+    move |code| {
+        if let Err(error) = app.emit(PAIRING_CODE_CHANGED_EVENT, code) {
+            log::warn!("Could not announce the pending pairing code: {error}");
+        }
+    }
 }
 
 fn take_sharing_server_for_restart<T>(
@@ -570,7 +581,7 @@ fn restart_sharing_on_main_thread(
                 log::warn!("Git Nav sharing server did not release its port within five seconds.");
             }
         },
-        server::start,
+        |options| server::start(options, pairing_code_announcer(app)),
         persist,
     ) {
         Ok(server) => (Some(server), None),
@@ -683,6 +694,16 @@ pub(crate) fn sharing_state(app: AppHandle) -> server::SharingState {
 pub(crate) fn rotate_sharing_token(app: AppHandle) -> Result<server::SharingState, String> {
     let token = generated_token();
     restart_sharing_with_token(&app, token)
+}
+
+#[tauri::command]
+pub(crate) fn create_pairing_code(app: AppHandle) -> Result<server::PairingCodeView, String> {
+    let sharing_server = app.state::<SharingServer>();
+    let server = sharing_server.server.lock().map_err(|error| error.to_string())?;
+    server
+        .as_ref()
+        .ok_or_else(|| "Sharing is off.".to_string())?
+        .create_pairing_code()
 }
 
 #[derive(Deserialize, Serialize)]

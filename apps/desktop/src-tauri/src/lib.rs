@@ -13,6 +13,7 @@ mod graph;
 mod images;
 mod previews;
 mod operations;
+mod pairing;
 mod process;
 mod project_icons;
 mod projects;
@@ -153,6 +154,7 @@ commands![
     sharing::stop_sharing,
     sharing::sharing_state,
     sharing::rotate_sharing_token,
+    sharing::create_pairing_code,
     sharing::update_sharing_setting,
     autostart::set_autostart,
     autostart::autostart_enabled,

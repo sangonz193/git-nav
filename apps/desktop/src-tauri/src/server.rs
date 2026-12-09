@@ -3,7 +3,7 @@
 use axum::{
     body::Body,
     extract::{Path, Query, Request, State},
-    http::{header, HeaderValue, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, MethodRouter},
@@ -17,6 +17,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Arc,
+    time::SystemTime,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
@@ -27,6 +28,7 @@ use tower_http::compression::{
 
 use crate::{
     IpcCommand,
+    pairing::{self, Pairing},
     projects::{
         directory_listing, open_repository_at, project_at, project_with_id,
         remove_sidebar_project_at, sidebar_project_list,
@@ -46,15 +48,6 @@ fn asset(path: &str) -> Option<&'static [u8]> {
 
 const TOKEN_COOKIE: &str = "git_nav_token";
 
-// Browsers fetch the manifest and its icons without the auth cookie when installing the app.
-const INSTALL_ASSETS: &[&str] = &[
-    "/manifest.webmanifest",
-    "/icon-192.png",
-    "/icon-512.png",
-    "/icon-maskable-512.png",
-    "/apple-touch-icon.png",
-];
-
 #[derive(Clone)]
 pub(crate) struct Options {
     pub host: IpAddr,
@@ -65,6 +58,7 @@ pub(crate) struct Options {
 
 struct ServerState {
     token: Option<String>,
+    pairing: Option<Pairing>,
 }
 
 /// `Err(String)` from a command becomes a 500 whose body is the message, matching `invoke`'s reject.
@@ -208,6 +202,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
         | IpcCommand::stop_sharing
         | IpcCommand::sharing_state
         | IpcCommand::rotate_sharing_token
+        | IpcCommand::create_pairing_code
         | IpcCommand::update_sharing_setting
         | IpcCommand::set_autostart
         | IpcCommand::autostart_enabled => {
@@ -223,11 +218,21 @@ pub(crate) struct SharingState {
     pub host: Option<String>,
     pub port: Option<u16>,
     pub entry_urls: Vec<String>,
+    #[serde(default)]
+    pub pairing: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PairingCodeView {
+    code: String,
+    expires_in_seconds: u64,
 }
 
 pub(crate) struct RunningServer {
     options: Options,
     state: SharingState,
+    shared: Arc<ServerState>,
     shutdown: Option<oneshot::Sender<()>>,
     released: Option<std::sync::mpsc::Receiver<()>>,
 }
@@ -241,10 +246,23 @@ impl RunningServer {
         self.state.clone()
     }
 
+    pub(crate) fn create_pairing_code(&self) -> Result<PairingCodeView, String> {
+        let Some(pairing) = &self.shared.pairing else {
+            return Err("Sharing runs without a token, so devices can open it without pairing.".to_string());
+        };
+        Ok(PairingCodeView {
+            code: pairing.create(SystemTime::now())?,
+            expires_in_seconds: pairing::LIFETIME.as_secs(),
+        })
+    }
+
     /// Waits for the listener socket to close, reporting whether it did. A false return leaves the
     /// port bound; the kernel can still refuse a rebind for a few milliseconds after a true one.
     #[must_use]
     pub(crate) fn stop(mut self) -> bool {
+        if let Some(pairing) = &self.shared.pairing {
+            pairing.discard();
+        }
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -291,28 +309,32 @@ impl axum::serve::Listener for WatchedListener {
 struct BoundServer {
     options: Options,
     state: SharingState,
+    shared: Arc<ServerState>,
     listener: std::net::TcpListener,
     router: Router,
 }
 
 // Binding synchronously lets the single-instance callback start a server from inside the async
 // runtime, where block_on panics.
-fn bind(options: Options) -> Result<BoundServer, String> {
+fn bind(options: Options, pairing: Option<Pairing>) -> Result<BoundServer, String> {
     // The assets are embedded from a frontend build that a bare `cargo test` never runs, and the
     // tests that bind a server are about the listener rather than what it serves.
     if !cfg!(test) && asset("index.html").is_none() {
         return Err("The web assets are missing. Build the frontend before serving.".to_string());
     }
 
-    let state = Arc::new(ServerState {
+    let shared = Arc::new(ServerState {
         token: options.token.clone(),
+        pairing: pairing.filter(|_| options.token.is_some()),
     });
 
     // Only the browser needs a folder picker; the desktop app uses the native dialog.
     let mut api = Router::new()
         .route("/list_directory", post(list_directory))
         // The desktop app reaches the same images through its own URI scheme.
-        .route("/diff_image/{token}", get(diff_image));
+        .route("/diff_image/{token}", get(diff_image))
+        .route("/session", get(session))
+        .route("/pair", post(pair));
     for command in IpcCommand::ALL {
         if let Exposure::Api(route) = exposure(command) {
             api = api.route(&format!("/{}", command.name()), route);
@@ -322,7 +344,7 @@ fn bind(options: Options) -> Result<BoundServer, String> {
     let router = Router::new()
         .nest("/api", api)
         .fallback(get(static_asset))
-        .layer(middleware::from_fn_with_state(state.clone(), authenticate))
+        .layer(middleware::from_fn_with_state(shared.clone(), authenticate))
         // The default predicate skips SSE, but the commit graph stream is the payload that most
         // needs compressing: it gzips roughly ten to one.
         .layer(CompressionLayer::new().compress_when(
@@ -330,7 +352,7 @@ fn bind(options: Options) -> Result<BoundServer, String> {
                 .and(NotForContentType::GRPC)
                 .and(NotForContentType::IMAGES),
         ))
-        .with_state(state);
+        .with_state(shared.clone());
 
     let address = SocketAddr::new(options.host, options.port);
     let listener = std::net::TcpListener::bind(address).map_err(|error| {
@@ -349,17 +371,23 @@ fn bind(options: Options) -> Result<BoundServer, String> {
         host: Some(address.ip().to_string()),
         port: Some(address.port()),
         entry_urls: entry_urls(&address, options.token.as_deref(), options.public_url.as_deref()),
+        pairing: shared.pairing.is_some(),
     };
     Ok(BoundServer {
         options,
         state,
+        shared,
         listener,
         router,
     })
 }
 
-pub(crate) fn start(options: Options) -> Result<RunningServer, String> {
-    let BoundServer { options, state, listener, router } = bind(options)?;
+pub(crate) fn start(
+    options: Options,
+    on_pairing_change: impl Fn(Option<&str>) + Send + Sync + 'static,
+) -> Result<RunningServer, String> {
+    let BoundServer { options, state, shared, listener, router } =
+        bind(options, Some(Pairing::new(on_pairing_change)))?;
     let (shutdown, stopped) = oneshot::channel();
     let (released_sender, released) = std::sync::mpsc::channel();
     let stopped = async { let _ = stopped.await; }.shared();
@@ -385,11 +413,11 @@ pub(crate) fn start(options: Options) -> Result<RunningServer, String> {
             log::error!("Git Nav sharing server stopped unexpectedly: {error}");
         }
     });
-    Ok(RunningServer { options, state, shutdown: Some(shutdown), released: Some(released) })
+    Ok(RunningServer { options, state, shared, shutdown: Some(shutdown), released: Some(released) })
 }
 
 pub async fn serve(options: Options) -> Result<(), String> {
-    let BoundServer { state, listener, router, .. } = bind(options)?;
+    let BoundServer { state, listener, router, .. } = bind(options, None)?;
     for url in &state.entry_urls {
         println!("Git Nav is serving at {url}");
     }
@@ -525,6 +553,17 @@ fn query_token(request: &Request) -> Option<String> {
         .map(|(_, value)| value.into_owned())
 }
 
+fn is_authenticated(state: &ServerState, request: &Request) -> bool {
+    match state.token.as_deref() {
+        Some(expected) => cookie_token(request).as_deref() == Some(expected),
+        None => true,
+    }
+}
+
+fn requires_token(path: &str) -> bool {
+    path.starts_with("/api/") && !matches!(path, "/api/session" | "/api/pair")
+}
+
 /// Accepts `?token=` once and pins it to a cookie so `EventSource`, which cannot set headers, works.
 async fn authenticate(
     State(state): State<Arc<ServerState>>,
@@ -535,16 +574,12 @@ async fn authenticate(
         return next.run(request).await;
     };
 
-    if INSTALL_ASSETS.contains(&request.uri().path()) {
-        return next.run(request).await;
-    }
-
-    if cookie_token(&request).as_deref() == Some(expected.as_str()) {
+    if is_authenticated(&state, &request) {
         return next.run(request).await;
     }
 
     if query_token(&request).as_deref() == Some(expected.as_str()) {
-        let secure = request_is_https(&request);
+        let secure = request_is_https(request.headers());
         let mut response = next.run(request).await;
         if let Ok(cookie) = HeaderValue::from_str(&auth_cookie(&expected, secure)) {
             response.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -552,13 +587,47 @@ async fn authenticate(
         return response;
     }
 
+    if !requires_token(request.uri().path()) {
+        return next.run(request).await;
+    }
+
     (StatusCode::UNAUTHORIZED, "Add ?token=… to the URL to open Git Nav.").into_response()
 }
 
-fn request_is_https(request: &Request) -> bool {
+async fn session(State(state): State<Arc<ServerState>>, request: Request) -> Json<Value> {
+    Json(json!({
+        "authenticated": is_authenticated(&state, &request),
+        "pairing": state.pairing.is_some(),
+    }))
+}
+
+#[derive(Deserialize)]
+struct PairRequest {
+    code: String,
+}
+
+// Cross-site pages cannot send a JSON body without a preflight this server never approves.
+async fn pair(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Json(request): Json<PairRequest>,
+) -> Response {
+    let (Some(token), Some(pairing)) = (state.token.as_deref(), &state.pairing) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !pairing.redeem(&request.code, SystemTime::now()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    if let Ok(cookie) = HeaderValue::from_str(&auth_cookie(token, request_is_https(&headers))) {
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    response
+}
+
+fn request_is_https(headers: &HeaderMap) -> bool {
     // TLS-terminating proxies set this header, so it is trusted to mark the auth cookie Secure.
-    request
-        .headers()
+    headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.split(',').any(|value| value.trim().eq_ignore_ascii_case("https")))
@@ -799,6 +868,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sharing_state_from_an_instance_without_pairing_reads_as_not_pairing() {
+        let state: SharingState = serde_json::from_str(
+            r#"{"sharing":true,"host":"0.0.0.0","port":4321,"entryUrls":["http://10.0.0.4:4321/"]}"#,
+        )
+        .unwrap();
+
+        assert!(state.sharing);
+        assert!(!state.pairing);
+    }
+
+    #[test]
     fn local_addresses_are_deduplicated_and_put_the_primary_first() {
         let primary = Ipv4Addr::new(10, 0, 0, 4);
         let mut addresses = vec![
@@ -875,6 +955,7 @@ mod tests {
                 token: None,
                 public_url: None,
             },
+            Some(Pairing::new(|_| {})),
         )
         .unwrap();
 
@@ -893,7 +974,7 @@ mod tests {
 
     #[test]
     fn stopping_waits_for_the_listener_to_close() {
-        let server = start(local_options(0)).unwrap();
+        let server = start(local_options(0), |_| {}).unwrap();
 
         // Jam every runtime worker so the server task cannot close its listener promptly; a stop()
         // that gave up on the release instead of waiting for it would report false here.
@@ -908,9 +989,18 @@ mod tests {
     }
 
     fn http_get(port: u16, path: &str) -> (String, Vec<u8>) {
+        http(port, &format!("GET {path}"), "", "")
+    }
+
+    fn http(port: u16, request_line: &str, headers: &str, body: &str) -> (String, Vec<u8>) {
         use std::io::{Read, Write};
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let request = format!(
+            "{request_line} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        // A body arriving after the server already rejected the headers makes it reset the connection.
+        stream.write_all(request.as_bytes()).unwrap();
         let mut raw = Vec::new();
         stream.read_to_end(&mut raw).unwrap();
         let split = raw.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
@@ -929,7 +1019,7 @@ mod tests {
             path: "shot.png".to_string(),
             mime: "image/png",
         });
-        let server = start(local_options(0)).unwrap();
+        let server = start(local_options(0), |_| {}).unwrap();
         let port = server.state().port.unwrap();
 
         let (head, body) = http_get(port, &format!("/api/diff_image/{token}"));
@@ -943,25 +1033,160 @@ mod tests {
         assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
     }
 
-    #[test]
-    fn install_assets_skip_authentication() {
-        let server = start(Options {
+    fn token_options() -> Options {
+        Options {
             token: Some("secret".to_string()),
             ..local_options(0)
+        }
+    }
+
+    const JSON: &str = "Content-Type: application/json\r\n";
+
+    fn pair_with(port: u16, headers: &str, code: &str) -> String {
+        http(port, "POST /api/pair", headers, &format!(r#"{{"code":"{code}"}}"#)).0
+    }
+
+    fn session_at(port: u16, headers: &str) -> Value {
+        let (head, body) = http(port, "GET /api/session", headers, "");
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    #[test]
+    fn only_the_api_needs_the_token() {
+        let server = start(token_options(), |_| {}).unwrap();
+        let port = server.state().port.unwrap();
+
+        let (index, _) = http_get(port, "/");
+        let (deep_link, _) = http_get(port, "/?repository=%2Fcode%2Fapp");
+        let (manifest, _) = http_get(port, "/manifest.webmanifest");
+        let (bundle, _) = http_get(port, "/assets/index-a1b2c3.js");
+        let (api, _) = http(port, "POST /api/sidebar_projects", "Cookie: git_nav_token=old\r\n", "");
+        let (image, _) = http_get(port, "/api/diff_image/unknown");
+        assert!(server.stop());
+
+        for head in [index, deep_link, manifest, bundle] {
+            assert!(!head.starts_with("HTTP/1.1 401"), "{head}");
+        }
+        assert!(api.starts_with("HTTP/1.1 401"), "{api}");
+        assert!(image.starts_with("HTTP/1.1 401"), "{image}");
+    }
+
+    #[test]
+    fn the_sharing_link_pins_the_token_to_a_cookie() {
+        let server = start(token_options(), |_| {}).unwrap();
+        let port = server.state().port.unwrap();
+
+        let (page, _) = http_get(port, "/?token=secret");
+        let (wrong, _) = http_get(port, "/?token=other");
+        assert!(server.stop());
+
+        assert!(page.contains("git_nav_token=secret;"), "{page}");
+        assert!(!wrong.to_ascii_lowercase().contains("set-cookie"), "{wrong}");
+    }
+
+    #[test]
+    fn the_session_reports_sign_in_and_pairing() {
+        let server = start(token_options(), |_| {}).unwrap();
+        let port = server.state().port.unwrap();
+        let signed_out = session_at(port, "Cookie: git_nav_token=old\r\n");
+        let signed_in = session_at(port, "Cookie: git_nav_token=secret\r\n");
+        assert!(server.state().pairing);
+        assert!(server.stop());
+
+        let open = start(local_options(0), |_| {}).unwrap();
+        let open_session = session_at(open.state().port.unwrap(), "");
+        assert!(!open.state().pairing);
+        assert!(open.stop());
+
+        assert_eq!(signed_out, json!({ "authenticated": false, "pairing": true }));
+        assert_eq!(signed_in, json!({ "authenticated": true, "pairing": true }));
+        assert_eq!(open_session, json!({ "authenticated": true, "pairing": false }));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn foreground_servers_do_not_offer_pairing() {
+        let BoundServer { state, listener, router, .. } = bind(token_options(), None).unwrap();
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let port = state.port.unwrap();
+
+        let (session, paired) = tokio::task::spawn_blocking(move || {
+            (session_at(port, ""), pair_with(port, JSON, "ABC234"))
+        })
+        .await
+        .unwrap();
+
+        assert!(!state.pairing);
+        assert_eq!(session, json!({ "authenticated": false, "pairing": false }));
+        assert!(paired.starts_with("HTTP/1.1 401"), "{paired}");
+    }
+
+    #[test]
+    fn a_pairing_code_signs_one_device_in() {
+        let server = start(token_options(), |_| {}).unwrap();
+        let port = server.state().port.unwrap();
+        let code = server.create_pairing_code().unwrap().code;
+
+        let wrong = pair_with(port, JSON, "000000");
+        let paired = pair_with(port, &format!("{JSON}X-Forwarded-Proto: https\r\n"), &code);
+        let reused = pair_with(port, JSON, &code);
+        assert!(server.stop());
+
+        assert!(wrong.starts_with("HTTP/1.1 401"), "{wrong}");
+        assert!(!wrong.to_ascii_lowercase().contains("set-cookie"), "{wrong}");
+        assert!(paired.starts_with("HTTP/1.1 204"), "{paired}");
+        assert!(paired.contains("git_nav_token=secret;"), "{paired}");
+        assert!(paired.contains("; Secure"), "{paired}");
+        assert!(reused.starts_with("HTTP/1.1 401"), "{reused}");
+    }
+
+    #[test]
+    fn the_pending_code_is_announced_until_it_is_used_or_the_server_stops() {
+        let changes = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = changes.clone();
+        let server = start(token_options(), move |code| {
+            recorded.lock().unwrap().push(code.map(str::to_string));
         })
         .unwrap();
         let port = server.state().port.unwrap();
 
-        let (manifest, _) = http_get(port, "/manifest.webmanifest");
-        let (icon, _) = http_get(port, "/icon-512.png");
-        let (index, _) = http_get(port, "/");
-        let (lookalike, _) = http_get(port, "/manifest.webmanifest/x");
+        let used = server.create_pairing_code().unwrap().code;
+        pair_with(port, JSON, &used);
+        let discarded = server.create_pairing_code().unwrap().code;
         assert!(server.stop());
 
-        assert!(!manifest.starts_with("HTTP/1.1 401"), "{manifest}");
-        assert!(!icon.starts_with("HTTP/1.1 401"), "{icon}");
-        assert!(index.starts_with("HTTP/1.1 401"), "{index}");
-        assert!(lookalike.starts_with("HTTP/1.1 401"), "{lookalike}");
+        assert_eq!(*changes.lock().unwrap(), vec![Some(used), None, Some(discarded), None]);
+    }
+
+    #[test]
+    fn pairing_without_a_json_body_leaves_the_code_untouched() {
+        let server = start(token_options(), |_| {}).unwrap();
+        let port = server.state().port.unwrap();
+        let code = server.create_pairing_code().unwrap().code;
+
+        let form = "Content-Type: application/x-www-form-urlencoded\r\n";
+        let plain = "Content-Type: text/plain\r\n";
+        let rejected: Vec<String> = (0..5)
+            .flat_map(|_| [form, plain, ""])
+            .map(|headers| pair_with(port, headers, "000000"))
+            .collect();
+        let paired = pair_with(port, JSON, &code);
+        assert!(server.stop());
+
+        for head in rejected {
+            assert!(head.starts_with("HTTP/1.1 415"), "{head}");
+        }
+        assert!(paired.starts_with("HTTP/1.1 204"), "{paired}");
+    }
+
+    #[test]
+    fn pairing_needs_a_token() {
+        let server = start(local_options(0), |_| {}).unwrap();
+        let result = server.create_pairing_code();
+        assert!(server.stop());
+
+        assert!(result.is_err());
     }
 
     #[test]
@@ -979,8 +1204,8 @@ mod tests {
             .body(Body::empty())
             .unwrap();
 
-        assert!(request_is_https(&request));
-        assert!(auth_cookie("secret", request_is_https(&request)).ends_with("; Secure"));
+        assert!(request_is_https(request.headers()));
+        assert!(auth_cookie("secret", request_is_https(request.headers())).ends_with("; Secure"));
         assert!(!auth_cookie("secret", false).ends_with("; Secure"));
         assert!(auth_cookie("secret", false).contains("; HttpOnly"));
     }
