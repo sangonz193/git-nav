@@ -19,6 +19,7 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type PointerEvent,
   type ReactNode,
 } from "react"
 import { flushSync } from "react-dom"
@@ -505,6 +506,18 @@ const repositoryDockviewTheme = {
   tabGroupIndicator: "none" as const,
 }
 
+const touchTabStripQuery = "(width < 768px) and (pointer: coarse)"
+
+function subscribeToTouchTabStrip(onChange: () => void) {
+  const query = window.matchMedia(touchTabStripQuery)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+function usesTouchTabStrip() {
+  return window.matchMedia(touchTabStripQuery).matches
+}
+
 function repositoryParamsAt(path: string) {
   return {
     name: path.split("/").filter(Boolean).at(-1) ?? path,
@@ -532,6 +545,11 @@ export const RepositoryView = memo(function RepositoryView({
   const [layoutDrafts] = useState(repositoryLayoutDrafts)
   const [compact] = useState(compactLayout)
   const isMobile = useIsMobile()
+  const touchTabStrip = useSyncExternalStore(
+    subscribeToTouchTabStrip,
+    usesTouchTabStrip,
+    () => false,
+  )
   const activeDockview = useRef<DockviewApi | null>(null)
   const container = useRef<HTMLDivElement | null>(null)
   const disposeDockviewListeners = useRef<() => void>(() => undefined)
@@ -542,6 +560,26 @@ export const RepositoryView = memo(function RepositoryView({
     () => (repositoryPath === null ? null : repositoryParamsAt(repositoryPath)),
     [repositoryPath],
   )
+
+  function tabPanel(target: EventTarget) {
+    if (!(target instanceof Element)) return
+    const tab = target.closest<HTMLElement>(".dv-tab[data-tab-panel-id]")
+    if (tab) return activeDockview.current?.getPanel(tab.dataset.tabPanelId!)
+  }
+
+  function deferTabActivation(event: PointerEvent) {
+    if (event.pointerType !== "touch" || event.defaultPrevented) return
+    const target = event.target
+    // Let React tab content handle long presses before blocking Dockview's pointerdown.
+    if (
+      event.eventPhase === Event.CAPTURING_PHASE &&
+      target instanceof Element &&
+      target.closest(".dv-tab > .dv-react-part > *")
+    )
+      return
+    const panel = tabPanel(target)
+    if (panel && panel.api.location.type !== "edge") event.preventDefault()
+  }
 
   useLayoutEffect(
     () => () => {
@@ -612,7 +650,25 @@ export const RepositoryView = memo(function RepositoryView({
   }, [onOpenedRepositoryShown, openedWorktree, params, restorePending])
 
   return (
-    <main className="h-full min-w-0 flex-1 bg-sidebar px-0.75 pb-0.75 max-md:p-0">
+    <main
+      className="h-full min-w-0 flex-1 bg-sidebar px-0.75 pb-0.75 max-md:p-0"
+      onClick={
+        touchTabStrip ?
+          (event) => {
+            if (event.defaultPrevented) return
+            const panel = tabPanel(event.target)
+            if (
+              panel &&
+              !panel.api.isActive &&
+              panel.api.location.type !== "edge"
+            )
+              panel.api.setActive()
+          }
+        : undefined
+      }
+      onPointerDown={touchTabStrip ? deferTabActivation : undefined}
+      onPointerDownCapture={touchTabStrip ? deferTabActivation : undefined}
+    >
       <div className="h-full" ref={container}>
         <RepositoryContext.Provider value={params}>
           <ReopenTabContext.Provider
@@ -623,7 +679,7 @@ export const RepositoryView = memo(function RepositoryView({
                 <DockviewReact
                   components={repositoryPanels}
                   disableAutoResizing
-                  disableDnd={false}
+                  disableDnd={touchTabStrip}
                   disableFloatingGroups={isMobile}
                   disableTabsOverflowList
                   dndStrategy="pointer"
