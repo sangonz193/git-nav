@@ -107,7 +107,7 @@ import {
   type ChangedFile,
   type Comparison,
 } from "./diff-panel-state"
-import { FileTree } from "./diff-cards"
+import { FileTree } from "./diff-file-tree"
 import { DiffFileRow, DiffWorkerPool } from "./diff-file-row"
 import {
   changedLines,
@@ -916,18 +916,7 @@ function DiffPanelContent({
       )
     }
   }, [activeKey, api, files])
-  const fileList = useMemo(
-    () => (
-      <FileTree
-        activeKey={activeKey}
-        files={tree}
-        isDimmed={(file) => isViewedFile(file, refs.head, viewed)}
-        keyOf={fileKey}
-        onSelect={selectFile}
-      />
-    ),
-    [activeKey, refs.head, selectFile, tree, viewed],
-  )
+  const fileSections = useMemo(() => [{ key: "changed", files: tree }], [tree])
 
   function openPicker(side: PickerSide) {
     setPicker(side)
@@ -1004,10 +993,16 @@ function DiffPanelContent({
         )}
         <FileStat additions={total.additions} deletions={total.deletions} />
       </header>
-      <div className="diff-file-tree">
-        {fileList}
+      <FileTree
+        activeKey={activeKey}
+        api={api}
+        isDimmed={(file) => isViewedFile(file, refs.head, viewed)}
+        keyOf={fileKey}
+        onSelect={selectFile}
+        sections={fileSections}
+      >
         {emptyNotice}
-      </div>
+      </FileTree>
     </nav>
   )
   const diffScroll = (

@@ -3,8 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  Folder,
-  FolderOpen,
   FoldVertical,
   UnfoldVertical,
 } from "lucide-react"
@@ -40,96 +38,7 @@ import {
   type BinaryContent,
   type DiffData,
   type DiffEntry,
-  type FileTreeNode,
 } from "./diff-files"
-
-type FileTreeProps = {
-  activeKey: string | null
-  isDimmed?: (file: ChangedFile) => boolean
-  keyOf: (file: ChangedFile) => string
-  leading?: (file: ChangedFile) => ReactNode
-  onSelect: (file: ChangedFile) => void
-}
-
-export function FileTree({
-  files,
-  ...props
-}: FileTreeProps & { files: FileTreeNode[] }) {
-  return files.map((node) => (
-    <FileTreeNode key={node.path} level={0} node={node} {...props} />
-  ))
-}
-
-function FileTreeNode({
-  level,
-  node,
-  ...props
-}: FileTreeProps & { level: number; node: FileTreeNode }) {
-  const [open, setOpen] = useState(true)
-  const { activeKey, isDimmed, keyOf, leading, onSelect } = props
-  const paddingLeft = 6 + level * 14
-
-  if (node.file) {
-    const file = node.file
-    const key = keyOf(file)
-    return (
-      <div
-        className={cn(
-          "diff-file",
-          key === activeKey && "is-selected",
-          isDimmed?.(file) && "is-viewed",
-        )}
-        key={key}
-        style={{ paddingLeft }}
-      >
-        {leading?.(file)}
-        <button
-          className="diff-file-button"
-          onClick={() => onSelect(file)}
-          type="button"
-        >
-          <FileStatusLetter letter={statusLetter(file)} />
-          <span className="truncate">{node.name}</span>
-          {!file.isBinary && (
-            <FileStat additions={file.additions} deletions={file.deletions} />
-          )}
-        </button>
-      </div>
-    )
-  }
-
-  return (
-    <div className="diff-folder">
-      <button
-        aria-expanded={open}
-        className="diff-folder-button"
-        onClick={() => setOpen((current) => !current)}
-        style={{ paddingLeft }}
-        type="button"
-      >
-        {open ?
-          <ChevronDown className="size-3" />
-        : <ChevronRight className="size-3" />}
-        {open ?
-          <FolderOpen className="size-3.5" />
-        : <Folder className="size-3.5" />}
-        <span className="truncate">{node.name}</span>
-      </button>
-      {open && (
-        <div className="diff-folder-children">
-          {node.children.map((child) => (
-            <FileTreeNode
-              key={child.path}
-              level={level + 1}
-              node={child}
-              {...props}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
 
 function BinaryDiff({
   newImage,

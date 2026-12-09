@@ -59,7 +59,8 @@ import { useTheme } from "@/components/theme-provider"
 import { PENDING_OPERATION_LABELS } from "../commit-graph/commit-graph"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import type { OperationResult } from "../commit-graph/commit-operations"
-import { FileTree } from "../diff/diff-cards"
+import { FileTree } from "../diff/diff-file-tree"
+import type { FileTreeSection } from "../diff/diff-file-tree-state"
 import { DiffFileRow, DiffWorkerPool } from "../diff/diff-file-row"
 import { FileStat } from "../diff/file-stat"
 import {
@@ -710,7 +711,7 @@ function WorkingTreePanelContent({
     }
   }
 
-  function move(files: ChangedFile[], to: Area) {
+  const move = useStableCallback((files: ChangedFile[], to: Area) => {
     if (files.length === 0 || busy) {
       return
     }
@@ -724,7 +725,7 @@ function WorkingTreePanelContent({
       )
       .then(refresh)
       .finally(() => setBusy(false))
-  }
+  })
 
   const toggleStaged = useStableCallback((file: ChangedFile) =>
     move([file], areaOf(file) === "staged" ? "unstaged" : "staged"),
@@ -817,46 +818,74 @@ function WorkingTreePanelContent({
     />
   )
 
-  const fileList = (
-    <>
-      <AreaHeader
-        area="staged"
-        count={stagedCount}
-        disabled={busy}
-        onToggle={() =>
-          move(
-            allFiles.filter((file) => file.area === "staged"),
-            "unstaged",
-          )
-        }
-      />
-      <FileTree
-        activeKey={activeKey}
-        files={stagedTree}
-        keyOf={keyOf}
-        leading={stageCheckbox}
-        onSelect={selectFile}
-      />
-      <AreaHeader
-        area="unstaged"
-        count={unstagedCount}
-        disabled={busy}
-        onToggle={() =>
-          move(
-            allFiles.filter((file) => file.area === "unstaged"),
-            "staged",
-          )
-        }
-      />
-      <FileTree
-        activeKey={activeKey}
-        files={unstagedTree}
-        keyOf={keyOf}
-        leading={stageCheckbox}
-        onSelect={selectFile}
-      />
-    </>
-  )
+  const fileSections = useMemo(() => {
+    const sections: FileTreeSection[] = []
+    if (tree && tree.conflicted.length > 0) {
+      sections.push(
+        {
+          key: "conflicts",
+          content: (
+            <p className="working-tree-area">
+              Conflicts ({tree.conflicted.length.toLocaleString()})
+            </p>
+          ),
+        },
+        ...tree.conflicted.map((path) => ({
+          key: `conflict:${path}`,
+          content: <p className="working-tree-conflict">{path}</p>,
+        })),
+        {
+          key: "conflicts-hint",
+          content: (
+            <p className="working-tree-hint">
+              Resolve these in an editor, then run <code>git add</code> on them
+              in a terminal to mark them resolved.
+            </p>
+          ),
+        },
+      )
+    }
+    for (const { area, count, files, to } of [
+      { area: "staged", count: stagedCount, files: stagedTree, to: "unstaged" },
+      {
+        area: "unstaged",
+        count: unstagedCount,
+        files: unstagedTree,
+        to: "staged",
+      },
+    ] as const) {
+      sections.push(
+        {
+          key: area,
+          content: (
+            <AreaHeader
+              area={area}
+              count={count}
+              disabled={busy}
+              onToggle={() =>
+                move(
+                  allFiles.filter((file) => file.area === area),
+                  to,
+                )
+              }
+            />
+          ),
+          tabbable: !busy && count > 0,
+        },
+        { key: area, files },
+      )
+    }
+    return sections
+  }, [
+    allFiles,
+    busy,
+    move,
+    stagedCount,
+    stagedTree,
+    tree,
+    unstagedCount,
+    unstagedTree,
+  ])
 
   const emptyNotice = tree && files.length === 0 && (
     <p className="diff-empty">
@@ -874,26 +903,16 @@ function WorkingTreePanelContent({
         </span>
         <FileStat additions={total.additions} deletions={total.deletions} />
       </header>
-      <div className="diff-file-tree">
-        {tree && tree.conflicted.length > 0 && (
-          <div className="working-tree-conflicts">
-            <p className="working-tree-area">
-              Conflicts ({tree.conflicted.length.toLocaleString()})
-            </p>
-            {tree.conflicted.map((path) => (
-              <p className="working-tree-conflict" key={path}>
-                {path}
-              </p>
-            ))}
-            <p className="working-tree-hint">
-              Resolve these in an editor, then run <code>git add</code> on them
-              in a terminal to mark them resolved.
-            </p>
-          </div>
-        )}
-        {fileList}
+      <FileTree
+        activeKey={activeKey}
+        api={api}
+        keyOf={keyOf}
+        leading={stageCheckbox}
+        onSelect={selectFile}
+        sections={fileSections}
+      >
         {emptyNotice}
-      </div>
+      </FileTree>
       <CommitForm
         amend={amend}
         busy={busy}

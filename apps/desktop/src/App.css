@@ -820,7 +820,8 @@ body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 8px;
+  overflow-anchor: none;
+  padding: 0 8px 8px;
 }
 
 .diff-file {
