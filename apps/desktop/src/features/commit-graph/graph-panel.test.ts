@@ -23,6 +23,7 @@ const modes = [
   "linked",
   "stash",
   "menus",
+  "phone-menus",
   "picker-prediction-queue",
   "moving-selection",
   "worktree",

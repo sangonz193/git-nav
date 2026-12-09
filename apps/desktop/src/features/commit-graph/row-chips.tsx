@@ -43,6 +43,8 @@ import {
   type DialogRequest,
   type RepositoryState,
 } from "./commit-operations"
+import { consumeLongPress, startLongPress } from "./long-press"
+import { chipMenuSections, listMenuComponents } from "./menu-sections"
 import { ChipMenuBody } from "./row-context-menu"
 
 export type ChipMenuContext = {
@@ -64,6 +66,8 @@ export type ChipMenuContext = {
   selectedRef: { ref: DisplayRef; sha: string } | null
   selection: Selection | null
   setRequest: (request: DialogRequest) => void
+  // Set on a phone, where a ref's menu opens as a bottom sheet rather than beside the pointer.
+  showMenuSheet: ((root: ReactNode) => void) | null
   stackParent: (branch: string, sha: string) => string | null
   worktrees: RowWorktree[]
 }
@@ -222,6 +226,43 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
         : undefined
     }
     return menus.selectRef(chip.ref, sha)
+  }
+  const showMenuSheet = menus.showMenuSheet
+  if (showMenuSheet) {
+    const showMenu = () =>
+      showMenuSheet(
+        chipMenuSections(menus, chip, sha, listMenuComponents, true),
+      )
+    return (
+      <Tooltip key={chipKey(chip)}>
+        <TooltipTrigger asChild>
+          <ChipButton
+            aria-label={chipAriaLabel(chip)}
+            aria-pressed={ref === null ? undefined : selected}
+            className={chipClassName(chip, { selected })}
+            onClick={(event) => {
+              if (!consumeLongPress(event.currentTarget)) {
+                activate()
+              }
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              showMenu()
+            }}
+            onPointerDown={(event) => {
+              event.stopPropagation()
+              startLongPress(event, showMenu)
+            }}
+            status={chipStatus(chip)}
+            type="button"
+          >
+            {chipBody(chip)}
+          </ChipButton>
+        </TooltipTrigger>
+        <TooltipContent>{chipTooltip(chip)}</TooltipContent>
+      </Tooltip>
+    )
   }
   return (
     <ContextMenu key={chipKey(chip)}>

@@ -19,9 +19,10 @@ const rename = mode.startsWith("rename-")
 const testingStash = mode === "stash"
 const testingCompactToolbar = mode === "compact-toolbar"
 const movingSelection = mode === "moving-selection"
+const phoneMenus = mode === "phone-menus"
 const testingPredictionQueue = mode === "picker-prediction-queue"
 const testingMenus =
-  mode === "menus" || movingSelection || testingPredictionQueue
+  mode === "menus" || movingSelection || testingPredictionQueue || phoneMenus
 const filtered = mode === "filtered" || linked || rename
 const testingTouch = mode.startsWith("touch-")
 const touchWithBranch = mode === "touch-hold-narrow-branch"
@@ -50,6 +51,7 @@ Object.assign(globalThis, {
   DOMRect: window.DOMRect,
   HTMLElement: window.HTMLElement,
   HTMLInputElement: window.HTMLInputElement,
+  HTMLTextAreaElement: window.HTMLTextAreaElement,
   HTMLFormElement: window.HTMLFormElement,
   NodeFilter: window.NodeFilter,
   MutationObserver: window.MutationObserver,
@@ -754,6 +756,157 @@ function pointer(type: string, pointerType: string, clientY = 0) {
   })
 }
 
+const phoneViewport = Object.assign(new window.EventTarget(), {
+  height: 844,
+  offsetTop: 0,
+})
+
+async function testPhoneMenuSheet(row: TestElement) {
+  const sheet = () =>
+    window.document.querySelector<TestElement>('[data-slot="sheet-content"]')
+  const title = () =>
+    sheet()!.querySelector('[data-slot="sheet-title"]')!.textContent
+  const shown = (label: string) =>
+    [...sheet()!.querySelectorAll<TestElement>("button")].find(
+      (button) => !button.closest("[hidden]") && button.textContent === label,
+    )!
+  const style = (property: string) => sheet()!.style.getPropertyValue(property)
+
+  const color = row.style.getPropertyValue("--commit-ref-color")
+  assert.ok(color)
+  const close = () =>
+    act(async () =>
+      sheet()!.querySelector<TestElement>('[data-slot="sheet-close"]')!.click(),
+    )
+  const hold = async (element: TestElement) => {
+    await act(async () =>
+      element.dispatchEvent(pointer("pointerdown", "touch")),
+    )
+    await act(async () => jest.advanceTimersByTime(550))
+    assert.ok(sheet())
+    await act(async () => element.dispatchEvent(pointer("pointerup", "touch")))
+  }
+
+  jest.useFakeTimers()
+  const timer = spyOn(window, "setTimeout").mockImplementation(
+    (callback, delay, ...args) => setTimeout(() => callback(...args), delay),
+  )
+  const clearTimer = spyOn(window, "clearTimeout").mockImplementation(
+    (handle) => clearTimeout(handle),
+  )
+  try {
+    const grid = row.closest(".commit-graph-scroll")!
+    await act(async () => {
+      grid.scrollTop = 1
+      grid.dispatchEvent(new window.Event("scroll"))
+    })
+    await act(async () => row.dispatchEvent(pointer("pointerdown", "touch")))
+    await act(async () => jest.advanceTimersByTime(720))
+    assert.equal(Boolean(window.document.querySelector('[role="menu"]')), false)
+    assert.equal(Boolean(sheet()), false)
+    await act(async () => row.dispatchEvent(pointer("pointerup", "touch")))
+
+    await hold(row)
+    assert.equal(row.getAttribute("aria-selected"), "false")
+    assert.equal(style("--commit-ref-color"), color)
+    await act(async () => shown("Copy").click())
+    await act(async () => shown("SHA").click())
+    await waitUntil(() => sheet() === null)
+
+    const chip = row.querySelector<TestElement>(".commit-ref-branch")!
+    await hold(chip)
+    await act(async () => chip.dispatchEvent(pointer("click", "touch")))
+    assert.equal(chip.getAttribute("aria-pressed"), "false")
+    await close()
+  } finally {
+    clearTimer.mockRestore()
+    timer.mockRestore()
+    jest.useRealTimers()
+  }
+
+  await act(async () =>
+    row.querySelector<TestElement>('[aria-label="Show 1 more ref"]')!.click(),
+  )
+  assert.ok(sheet(), "the overflow opens as a sheet")
+  assert.equal(style("--commit-ref-color"), color)
+  assert.equal(window.document.querySelector('[role="menu"]'), null)
+  const folded = () =>
+    sheet()!.querySelector<TestElement>('button[aria-label="folded"]')!
+  assert.equal(folded().getAttribute("aria-haspopup"), "dialog")
+
+  await act(async () => folded().click())
+  assert.ok(folded().closest("[hidden]"), "the branch menu replaces the list")
+  assert.ok(title().includes("folded"))
+  await act(async () => shown("Merge into").click())
+  assert.equal(title(), "Merge into")
+  await act(
+    async () =>
+      new Promise<void>((done) => requestAnimationFrame(() => done())),
+  )
+  const field = sheet()!.querySelector<TestElement>(
+    'input[aria-label="Search"]',
+  )!
+  assert.notEqual(
+    window.document.activeElement,
+    field,
+    "a touch screen opens the picker without raising the keyboard",
+  )
+
+  await act(async () => {
+    phoneViewport.dispatchEvent(new window.Event("resize"))
+    field.focus()
+  })
+  assert.equal(style("min-height"), "calc(min(360px, 844px) + 0px)")
+  await act(async () => {
+    phoneViewport.height = 400
+    phoneViewport.dispatchEvent(new window.Event("resize"))
+  })
+  assert.equal(style("max-height"), "calc(min(85dvh, 400px) + 444px)")
+  assert.equal(
+    style("min-height"),
+    "calc(min(360px, 400px) + 444px)",
+    "the sheet keeps its height above the keyboard",
+  )
+  assert.equal(style("padding-bottom"), "444px")
+  await act(async () => field.blur())
+  assert.equal(
+    style("padding-bottom"),
+    "",
+    "leaving the field drops the keyboard pad",
+  )
+  await act(async () => {
+    phoneViewport.height = 844
+    phoneViewport.dispatchEvent(new window.Event("resize"))
+  })
+
+  await act(async () =>
+    sheet()!.querySelector<TestElement>('[aria-label="Back"]')!.click(),
+  )
+  assert.ok(title().includes("folded"))
+  assert.equal(style("min-height"), "", "another page sizes itself")
+  await act(async () =>
+    sheet()!.querySelector<TestElement>('[aria-label="Back"]')!.click(),
+  )
+  assert.equal(folded().closest("[hidden]"), null)
+  await act(async () => folded().click())
+  await act(async () => shown("Select").click())
+  await waitUntil(() => sheet() === null)
+
+  const expand = window.document.querySelector<TestElement>(
+    '[aria-label="Show details and actions"]',
+  )
+  if (expand) await act(async () => expand.click())
+  const revert = [...window.document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Revert on",
+  )!
+  await act(async () => revert.click())
+  await act(async () => sheet()!.querySelector<TestElement>("input")!.focus())
+  assert.equal(style("min-height"), "calc(min(360px, 844px) + 0px)")
+  await close()
+  await act(async () => revert.click())
+  assert.equal(style("min-height"), "")
+}
+
 async function testOverflowMenu(row: TestElement) {
   const key = (value: string) =>
     new window.KeyboardEvent("keydown", { bubbles: true, key: value })
@@ -1065,7 +1218,12 @@ async function testRefresh() {
     ) ?
       719
     : 720
-  if (mode === "resize" || testingCompactToolbar || testingTouch) {
+  if (
+    mode === "resize" ||
+    testingCompactToolbar ||
+    testingTouch ||
+    phoneMenus
+  ) {
     Object.defineProperty(window.HTMLElement.prototype, "clientWidth", {
       get: () => width,
     })
@@ -1102,7 +1260,14 @@ async function testRefresh() {
   window.matchMedia = (media) => {
     const query = matchMedia(media)
     if (media.startsWith("(resolution:")) resolutionQueries.set(media, query)
+    if (phoneMenus && media === "(pointer: coarse)") {
+      Object.defineProperty(query, "matches", { value: true })
+    }
     return query
+  }
+  if (phoneMenus) {
+    window.happyDOM.setViewport({ width: 720, height: 844 })
+    Object.defineProperty(window, "visualViewport", { value: phoneViewport })
   }
 
   await act(async () => {
@@ -1292,6 +1457,7 @@ async function testRefresh() {
       )
       return
     }
+    if (phoneMenus) return testPhoneMenuSheet(row(5)!)
     await testOverflowMenu(row(5)!)
     await testChipTypeahead(row(5)!)
     const branchChip =

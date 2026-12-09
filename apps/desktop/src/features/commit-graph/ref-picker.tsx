@@ -55,6 +55,8 @@ export function RefPicker({
   }, [onShow, shownKeys])
 
   useEffect(() => {
+    // On a touch screen the focus would raise the keyboard over the list before anyone asked to search.
+    if (window.matchMedia("(pointer: coarse)").matches) return
     // The menu focuses a submenu as it opens, after its children mount, so the field takes the focus a frame later.
     const frame = requestAnimationFrame(() => input.current?.focus())
     return () => cancelAnimationFrame(frame)
@@ -111,10 +113,13 @@ export function RefPicker({
       <InputGroup>
         <InputGroupInput
           aria-label="Search"
+          autoCapitalize="none"
+          autoCorrect="off"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onInputKeyDown}
           placeholder="Search"
           ref={input}
+          spellCheck={false}
           value={query}
         />
         <InputGroupAddon>

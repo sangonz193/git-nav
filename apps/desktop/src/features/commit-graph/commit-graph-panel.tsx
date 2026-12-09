@@ -16,6 +16,7 @@ import {
   type WorktreeTarget,
 } from "@/lib/navigation"
 import { Button } from "@workspace/shadcn/components/button"
+import { useIsMobile } from "@workspace/shadcn/hooks/use-mobile"
 import { cn } from "@workspace/shadcn/lib/utils"
 import {
   ContextMenu,
@@ -118,7 +119,14 @@ import { diffTabs } from "./diff-tabs"
 import { GraphFilterStrip, GraphToolbar } from "./graph-toolbar"
 import { RowContextMenuBody } from "./row-context-menu"
 import { NARROW_SHEET_PANEL_WIDTH, SelectionSheet } from "./selection-sheet"
-import { chipMenuEntry, dropdownMenuComponents } from "./menu-sections"
+import { LONG_PRESS_MS } from "./long-press"
+import {
+  chipMenuEntry,
+  dropdownMenuComponents,
+  listMenuComponents,
+} from "./menu-sections"
+import { MenuSheetProvider } from "./menu-sheet"
+import { useMenuSheet } from "./menu-sheet-context"
 import { overflowTooltip, rowChip, type ChipMenuContext } from "./row-chips"
 import { useBranchCleanup } from "./use-branch-cleanup"
 import { useBranchFastForward } from "./use-branch-fast-forward"
@@ -135,7 +143,6 @@ const COMPACT_ROW_HEIGHT = 52
 const COMPACT_GRAPH_SHARE = 0.2
 const COMPACT_SHA_WIDTH = 64
 const UNDO_TOAST_DURATION = 10_000
-const LONG_PRESS_MS = 500
 const ROW_CLASS =
   "absolute inset-x-0 top-0 grid h-[var(--commit-row-height,32px)] items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none [-webkit-touch-callout:none] *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
 // The left and right padding ROW_CLASS gives each cell.
@@ -253,14 +260,16 @@ export function CommitGraphPanel(props: IDockviewPanelProps<GraphPanelParams>) {
     )
   }
   return (
-    <CommitGraphPanelContent
-      key={props.params.path}
-      {...props}
-      config={config}
-      registerGraphRefresh={registerGraphRefresh}
-      showOperationToast={showOperationToast}
-      updateConfig={updateConfig}
-    />
+    <MenuSheetProvider>
+      <CommitGraphPanelContent
+        key={props.params.path}
+        {...props}
+        config={config}
+        registerGraphRefresh={registerGraphRefresh}
+        showOperationToast={showOperationToast}
+        updateConfig={updateConfig}
+      />
+    </MenuSheetProvider>
   )
 }
 
@@ -283,6 +292,8 @@ function CommitGraphPanelContent({
   updateConfig: (change: ViewConfigChange) => void
 }) {
   const [error, setError] = useState<string | null>(null)
+  const mobile = useIsMobile()
+  const menuSheet = useMenuSheet()
   const cleanOptions = config.cleanOptions
   const [request, setRequest] = useState<DialogRequest | null>(null)
   const [columnGraphWidth, setGraphWidth] = useState(GRAPH_WIDTH)
@@ -1117,10 +1128,26 @@ function CommitGraphPanelContent({
     window.addEventListener("pointercancel", onPointerCancel)
   }
 
+  function showRowMenuSheet(commit: Commit, index: number) {
+    menuSheet?.open(
+      <RowContextMenuBody
+        canSelectRange={canSelectRange}
+        chips={commitChips(commit, chipContext)}
+        commit={commit}
+        components={listMenuComponents}
+        index={index}
+        menus={menus}
+        selectRangeTo={selectRangeTo}
+        targetForRow={rowTarget}
+      />,
+      laneColor(commit.lane),
+    )
+  }
+
   function startTouchPress(
     event: ReactPointerEvent<HTMLElement>,
     commit: Commit,
-    row: number,
+    index: number,
     touchOpensDetails: boolean,
   ) {
     if (
@@ -1133,12 +1160,16 @@ function CommitGraphPanelContent({
       return
     }
     const { clientX: originX, clientY: originY, pointerId } = event
-    if (touchOpensDetails) {
+    if (mobile || touchOpensDetails) {
       // Keeps the context menu from starting its own long press.
       event.preventDefault()
     }
     const timer = window.setTimeout(() => {
       cleanUp()
+      if (mobile) {
+        showRowMenuSheet(commit, index)
+        return
+      }
       if (!touchOpensDetails) {
         return
       }
@@ -1147,7 +1178,7 @@ function CommitGraphPanelContent({
       }
       setDetailsExpanded(true)
       // The expanded sheet covers the lower rows, so the pressed one moves above it.
-      rowVirtualizer.scrollToIndex(row, { align: "start" })
+      rowVirtualizer.scrollToIndex(rowOfCommit(index), { align: "start" })
     }, LONG_PRESS_MS)
 
     const cleanUp = () => {
@@ -1218,6 +1249,7 @@ function CommitGraphPanelContent({
       selectedRef,
       selection,
       setRequest,
+      showMenuSheet: mobile ? (menuSheet?.open ?? null) : null,
       stackParent: findStackParent,
       worktrees,
     }),
@@ -1241,6 +1273,8 @@ function CommitGraphPanelContent({
       selectedRef,
       selection,
       setRequest,
+      menuSheet,
+      mobile,
       worktrees,
     ],
   )
@@ -1487,7 +1521,32 @@ function CommitGraphPanelContent({
                 {chips
                   .slice(0, shown)
                   .map((chip) => rowChip(menus, chip, commit.hash))}
-                {overflowChips.length > 0 && (
+                {overflowChips.length > 0 && mobile && (
+                  <button
+                    aria-label={`Show ${overflowChips.length} more ref${overflowChips.length === 1 ? "" : "s"}`}
+                    className={chipClassName("more", {
+                      selected: overflowSelected,
+                    })}
+                    onClick={() =>
+                      menuSheet?.open(
+                        overflowChips.map((chip) =>
+                          chipMenuEntry(
+                            menus,
+                            chip,
+                            commit.hash,
+                            listMenuComponents,
+                          ),
+                        ),
+                        refColor,
+                      )
+                    }
+                    onPointerDown={(event) => event.stopPropagation()}
+                    type="button"
+                  >
+                    {`+${overflowChips.length}`}
+                  </button>
+                )}
+                {overflowChips.length > 0 && !mobile && (
                   <DropdownMenu>
                     <Tooltip>
                       <DropdownMenuTrigger asChild>
@@ -1531,7 +1590,7 @@ function CommitGraphPanelContent({
             )
             return (
               <ContextMenu key={commit.hash}>
-                <ContextMenuTrigger asChild>
+                <ContextMenuTrigger asChild disabled={mobile}>
                   <article
                     aria-keyshortcuts="Enter Space Shift+Enter Shift+Space"
                     aria-rowindex={ariaRowIndex}
@@ -1554,7 +1613,10 @@ function CommitGraphPanelContent({
                     onContextMenu={(event) => {
                       const { pointerType } =
                         event.nativeEvent as Partial<PointerEvent>
-                      if (
+                      if (mobile) {
+                        event.preventDefault()
+                        showRowMenuSheet(commit, index)
+                      } else if (
                         touchOpensDetails &&
                         pointerType &&
                         pointerType !== "mouse"
@@ -1564,12 +1626,7 @@ function CommitGraphPanelContent({
                     }}
                     onPointerDown={(event) => {
                       startRangeDrag(event, index)
-                      startTouchPress(
-                        event,
-                        commit,
-                        row.index,
-                        touchOpensDetails,
-                      )
+                      startTouchPress(event, commit, index, touchOpensDetails)
                     }}
                     role="row"
                     style={
