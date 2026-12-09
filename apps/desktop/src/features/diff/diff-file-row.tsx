@@ -11,6 +11,7 @@ import {
   memo,
   type ReactNode,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,14 +19,10 @@ import {
 
 import { Checkbox } from "@workspace/shadcn/components/checkbox"
 import { cn } from "@workspace/shadcn/lib/utils"
-import {
-  FileCardBody,
-  FileCardHeader,
-  StaticFileCardHeader,
-  UnchangedFileNotice,
-} from "./diff-cards"
+import { FileCardBody, FileCardHeader, UnchangedFileNotice } from "./diff-cards"
 import {
   diffMetadata,
+  expandedHunks,
   hasNoChangedLines,
   hasUnfoldedGap,
   isEmptyFile,
@@ -56,6 +53,16 @@ export function DiffWorkerPool({ children }: { children: ReactNode }) {
   )
 }
 
+type LineExpansion = Parameters<PierreFileDiff<unknown>["expandLine"]>[0]
+
+export type DiffExpansionMemory = Map<
+  string,
+  {
+    gaps?: ReturnType<typeof expandedHunks>
+    lines?: WeakMap<FileDiffMetadata, LineExpansion[]>
+  }
+>
+
 type DiffFileRowActions = {
   onCollapseUnchanged: (file: ChangedFile) => void
   onExpand: (file: ChangedFile) => void
@@ -64,14 +71,15 @@ type DiffFileRowActions = {
   onToggleMark: (file: ChangedFile) => void
 }
 
-function isExpandControlClick(event: Event) {
+function expansionControl(event: Event) {
   return event
     .composedPath()
-    .some(
+    .find(
       (target) =>
         target instanceof Element &&
         (target.hasAttribute("data-expand-button") ||
-          target.hasAttribute("data-unmodified-lines")),
+          target.hasAttribute("data-unmodified-lines") ||
+          target.hasAttribute("data-expand-line")),
     )
 }
 
@@ -84,13 +92,18 @@ export const DiffFileRow = memo(function DiffFileRow({
   expanded,
   file,
   fileKey,
-  isNear,
+  expansions,
+  index,
+  last,
   markDisabled,
   markLabel,
   marked,
+  measure,
   observe,
+  sizeKey,
   split,
   theme,
+  top,
   viewGeneration,
   wrap,
 }: {
@@ -102,13 +115,18 @@ export const DiffFileRow = memo(function DiffFileRow({
   expanded: boolean
   file: ChangedFile
   fileKey: string
-  isNear: boolean
+  expansions: DiffExpansionMemory
+  index: number
+  last: boolean
   markDisabled: boolean
   markLabel: string
   marked: boolean
+  measure: (node: HTMLElement | null) => void
   observe: (card: HTMLDivElement) => () => void
+  sizeKey: string
   split: boolean
   theme: "light" | "dark"
+  top: number
   viewGeneration: number
   wrap: boolean
 }) {
@@ -142,8 +160,18 @@ export const DiffFileRow = memo(function DiffFileRow({
           if (view !== diffView.current) {
             diffView.current = view
             checkedDiff.current = view.fileDiff
-            isUnfoldedByHand.current = false
-            setIsGapUnfolded(false)
+            const saved = expansions.get(fileKey)
+            isUnfoldedByHand.current = saved?.gaps !== undefined
+            for (const [index, { fromStart, fromEnd }] of saved?.gaps ?? []) {
+              if (fromStart) view.expandHunk(index, "up", fromStart)
+              if (fromEnd) view.expandHunk(index, "down", fromEnd)
+            }
+            if (view.fileDiff) {
+              for (const target of saved?.lines?.get(view.fileDiff) ?? []) {
+                view.expandLine(target)
+              }
+            }
+            setIsGapUnfolded(hasUnfoldedGap(view))
           } else if (view.fileDiff !== checkedDiff.current) {
             checkedDiff.current = view.fileDiff
             if (isUnfoldedByHand.current) {
@@ -154,63 +182,102 @@ export const DiffFileRow = memo(function DiffFileRow({
         overflow: wrap ? "wrap" : "scroll",
         themeType: theme,
       }) satisfies FileDiffOptions<unknown, unknown>,
-    [allExpanded, split, theme, wrap],
+    [allExpanded, expansions, fileKey, split, theme, wrap],
   )
-  const observeExpandClicks = useCallback((card: HTMLElement) => {
-    const onClick = (event: Event) => {
-      if (diffView.current && isExpandControlClick(event)) {
-        isUnfoldedByHand.current = true
-        setIsGapUnfolded(hasUnfoldedGap(diffView.current))
+  const article = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    measure(article.current)
+  }, [measure, sizeKey])
+  const observeExpandClicks = useCallback(
+    (card: HTMLElement) => {
+      const onClick = (event: Event) => {
+        const view = diffView.current
+        const control = expansionControl(event)
+        if (!view || !(control instanceof Element)) return
+
+        const saved = expansions.get(fileKey)
+        if (control.hasAttribute("data-expand-line")) {
+          const diff = view.fileDiff
+          if (!diff) return
+          const lines =
+            saved?.lines ?? new WeakMap<FileDiffMetadata, LineExpansion[]>()
+          const targets = lines.get(diff) ?? []
+          const addition = control.getAttribute("data-addition-line-number")
+          const deletion = control.getAttribute("data-deletion-line-number")
+          targets.push({
+            additionLineNumber:
+              addition === null ? undefined : Number(addition),
+            deletionLineNumber:
+              deletion === null ? undefined : Number(deletion),
+          })
+          lines.set(diff, targets)
+          expansions.set(fileKey, { ...saved, lines })
+        } else {
+          expansions.set(fileKey, {
+            ...saved,
+            gaps: new Map(expandedHunks(view)),
+          })
+          isUnfoldedByHand.current = true
+          setIsGapUnfolded(hasUnfoldedGap(view))
+        }
       }
-    }
-    card.addEventListener("click", onClick)
-    return () => card.removeEventListener("click", onClick)
-  }, [])
+      card.addEventListener("click", onClick)
+      article.current = card
+      return () => {
+        article.current = null
+        measure(null)
+        card.removeEventListener("click", onClick)
+      }
+    },
+    [expansions, fileKey, measure],
+  )
   const isUnchangedShown = allExpanded || isGapUnfolded
   const isEmpty = entry?.state === "loaded" && isEmptyFile(entry.data)
   const canExpandAll = fileDiff !== undefined && !fileDiff.isPartial && !isEmpty
   return (
-    <div className="diff-file-slot" data-file-key={fileKey} ref={observe}>
+    <div
+      className="diff-file-slot"
+      data-file-key={fileKey}
+      data-last-file={last || undefined}
+      ref={observe}
+      style={{ top: top }}
+    >
       <article
         className={cn("diff-file-card", dimmed && "is-viewed")}
+        data-index={index}
         ref={observeExpandClicks}
       >
-        {isNear ?
-          <FileCardHeader
-            action={
-              <label className="diff-file-card-mark">
-                {markLabel}
-                <Checkbox
-                  checked={marked}
-                  disabled={markDisabled}
-                  onCheckedChange={() => actions.onToggleMark(file)}
-                />
-              </label>
-            }
-            allExpanded={isUnchangedShown}
-            canExpandAll={canExpandAll}
-            collapsed={collapsed}
-            file={file}
-            onToggleAllExpanded={() => {
-              if (isUnchangedShown) {
-                setIsGapUnfolded(false)
-                actions.onCollapseUnchanged(file)
+        <FileCardHeader
+          action={
+            <label className="diff-file-card-mark">
+              {markLabel}
+              <Checkbox
+                checked={marked}
+                disabled={markDisabled}
+                onCheckedChange={() => actions.onToggleMark(file)}
+              />
+            </label>
+          }
+          allExpanded={isUnchangedShown}
+          canExpandAll={canExpandAll}
+          collapsed={collapsed}
+          file={file}
+          onToggleAllExpanded={() => {
+            if (isUnchangedShown) {
+              const lines = expansions.get(fileKey)?.lines
+              if (lines) {
+                expansions.set(fileKey, { lines })
               } else {
-                actions.onExpandAll(file)
+                expansions.delete(fileKey)
               }
-            }}
-            onToggleCollapsed={() => actions.onToggleCollapsed(file)}
-          />
-        : <StaticFileCardHeader
-            allExpanded={isUnchangedShown}
-            canExpandAll={canExpandAll}
-            collapsed={collapsed}
-            file={file}
-            markDisabled={markDisabled}
-            markLabel={markLabel}
-            marked={marked}
-          />
-        }
+              setIsGapUnfolded(false)
+              actions.onCollapseUnchanged(file)
+            } else {
+              actions.onExpandAll(file)
+            }
+          }}
+          onToggleCollapsed={() => actions.onToggleCollapsed(file)}
+        />
         {!collapsed && (
           <FileCardBody
             entry={entry}

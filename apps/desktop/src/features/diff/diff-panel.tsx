@@ -479,18 +479,28 @@ function DiffPanelContent({
     activeKey,
     anchorAt,
     holdPlace,
-    nearKeys,
+    expansions,
+    height,
+    items,
+    measure,
     observeCard,
     scrollToFile,
     setScroller,
     virtualizer,
   } = useDiffScroller({
+    allExpanded,
+    expanded,
     files,
+    hasNotice: Boolean(error),
+    isFolded,
+    layoutKey: isDrawerLayout,
     keyOf: fileKey,
     panel: api,
     request,
     resetKey: comparisonScope,
     shouldLoad,
+    split: mode === "split",
+    wrap,
   })
 
   // The working tree's marks are only ever held here, so a reload has nothing to read them back from.
@@ -1008,13 +1018,24 @@ function DiffPanelContent({
   const diffScroll = (
     <VirtualizerContext.Provider value={virtualizer}>
       <div className="diff-view-container" ref={setScroller}>
-        <div className="diff-file-stack">
-          {error && <p className="diff-empty text-destructive">{error}</p>}
+        <div
+          className="diff-file-stack"
+          style={files.length ? { height } : undefined}
+        >
+          {error && (
+            <div
+              className={files.length ? "absolute inset-x-0 top-0" : undefined}
+              data-index={0}
+              ref={files.length ? measure : undefined}
+            >
+              <p className="diff-empty text-destructive">{error}</p>
+            </div>
+          )}
           {!comparison && !error && (
             <p className="diff-empty">Loading comparison…</p>
           )}
           {!error && emptyNotice}
-          {files.map((file) => {
+          {items.map(({ file, index, last, sizeKey, top }) => {
             const key = fileKey(file)
             const isViewed = isViewedFile(file, refs.head, viewed)
             return (
@@ -1027,14 +1048,19 @@ function DiffPanelContent({
                 expanded={expanded.has(key)}
                 file={file}
                 fileKey={key}
-                isNear={nearKeys.has(key)}
+                expansions={expansions}
+                index={index}
                 key={key}
+                last={last}
                 markDisabled={isOutdated(file) && shouldLoad(file)}
                 markLabel="Viewed"
                 marked={isViewed}
+                measure={measure}
                 observe={observeCard}
+                sizeKey={sizeKey}
                 split={isSplit}
                 theme={theme}
+                top={top}
                 viewGeneration={viewGenerations.get(key) ?? 0}
                 wrap={wrap}
               />

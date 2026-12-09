@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { Window } from "happy-dom"
+import { act, createElement } from "react"
+import { createRoot } from "react-dom/client"
 
 import type { ChangedFile } from "./diff-panel-state"
 import {
   loadOrder,
   restoreDiffFileOnVisibility,
   TabVirtualizer,
+  useDiffScroller,
 } from "./diff-scroller"
 
 describe("loadOrder", () => {
@@ -116,6 +119,7 @@ describe("TabVirtualizer", () => {
     HTMLElement: window.HTMLElement,
     IntersectionObserver: window.IntersectionObserver,
     ResizeObserver: window.ResizeObserver,
+    IS_REACT_ACT_ENVIRONMENT: true,
   }
   const previous = Object.keys(replaced).map(
     (name) =>
@@ -150,7 +154,7 @@ describe("TabVirtualizer", () => {
     const scroller = doc.createElement("div")
     scroller.className = "diff-view-container"
     scroller.innerHTML =
-      '<div class="diff-file-stack"><div class="diff-file-slot"></div></div><div class="diff-scroll-tail"></div>'
+      '<div class="diff-file-stack"><div class="diff-file-slot" data-last-file></div></div><div class="diff-scroll-tail"></div>'
     scroller.style.setProperty("--diff-view-height", "400px")
     doc.body.append(scroller)
     expect(
@@ -177,47 +181,153 @@ describe("TabVirtualizer", () => {
     return element
   }
 
-  test("realigns the target as soon as a preceding diff resizes", async () => {
-    const root = placed(0, 600)
-    Object.defineProperty(root, "scrollHeight", { value: 2000 })
-    const preceding = placed(0, 300)
-    const target = placed(300, 300)
-    let targetTop = 300
-    Object.defineProperty(target, "offsetTop", { get: () => targetTop })
-    root.append(preceding, target)
-    window.document.body.append(root)
+  test("keeps the target aligned in the same frame when a preceding diff resizes", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "ResizeObserver")!
+    const reports = new Map<HTMLElement, (height: number) => void>()
+    class TestResizeObserver {
+      #callback
 
-    const virtualizer = new TabVirtualizer()
-    const originalObserver = globalThis.ResizeObserver
-    let resize!: () => void
-    try {
-      virtualizer.setup(root as unknown as HTMLElement)
-      globalThis.ResizeObserver = class extends originalObserver {
-        constructor(callback: ResizeObserverCallback) {
-          super(callback)
-          resize = () => callback([], this)
-        }
+      constructor(
+        callback: (
+          entries: Pick<ResizeObserverEntry, "target" | "borderBoxSize">[],
+        ) => void,
+      ) {
+        this.#callback = callback
       }
-      const completed: string[] = []
-      virtualizer.scrollToCard(target as unknown as HTMLElement, (result) =>
-        completed.push(result),
+
+      observe(node: HTMLElement) {
+        reports.set(node, (height) =>
+          this.#callback([
+            {
+              target: node,
+              borderBoxSize: [{ blockSize: height, inlineSize: 800 }],
+            },
+          ]),
+        )
+      }
+
+      unobserve(node: HTMLElement) {
+        reports.delete(node)
+      }
+
+      disconnect() {}
+    }
+    Object.defineProperty(window, "ResizeObserver", {
+      configurable: true,
+      value: TestResizeObserver,
+    })
+    const container = window.document.createElement("div")
+    window.document.body.append(container)
+    const root = createRoot(container as unknown as HTMLElement)
+    const files = ["preceding", "target"].map(
+      (newPath) =>
+        ({
+          status: "modified",
+          oldPath: newPath,
+          newPath,
+          oldOid: null,
+          newOid: null,
+          additions: 1,
+          deletions: 1,
+          isBinary: false,
+          splitRows: 1,
+          unifiedRows: 2,
+          hunkRows: 0,
+        }) satisfies ChangedFile,
+    )
+    const options = {
+      allExpanded: new Set<string>(),
+      expanded: new Set<string>(),
+      files,
+      hasNotice: false,
+      isFolded: () => false,
+      keyOf: (file: ChangedFile) => file.newPath!,
+      layoutKey: "wide",
+      panel: { onDidVisibilityChange: () => ({ dispose() {} }) },
+      request() {},
+      resetKey: "scope",
+      shouldLoad: () => true,
+      split: true,
+      wrap: false,
+    }
+    let view!: ReturnType<typeof useDiffScroller>
+    const observeScroller = (node: HTMLDivElement) => {
+      Object.defineProperties(node, {
+        offsetWidth: { value: 800 },
+        offsetHeight: { value: 600 },
+        clientHeight: { value: 600 },
+        scrollHeight: { value: 2000 },
+      })
+      return view.setScroller(node)
+    }
+    const observeCard = (node: HTMLDivElement) => {
+      Object.defineProperties(node, {
+        offsetTop: { get: () => Number.parseFloat(node.style.top) },
+        offsetHeight: { value: 300 },
+      })
+      return view.observeCard(node)
+    }
+    const measure = (node: HTMLElement | null) => {
+      if (node)
+        Object.defineProperty(node, "offsetHeight", {
+          get: () => Number(node.dataset.height ?? 288),
+        })
+      view.measure(node)
+    }
+    function Stack() {
+      view = useDiffScroller(options)
+      return createElement(
+        "div",
+        { ref: observeScroller },
+        createElement(
+          "div",
+          null,
+          view.items.map(({ file, index, top }) =>
+            createElement(
+              "div",
+              {
+                key: file.newPath,
+                "data-file-key": file.newPath,
+                style: { top },
+                ref: observeCard,
+              },
+              createElement("article", { "data-index": index, ref: measure }),
+            ),
+          ),
+        ),
       )
-      expect(completed).toEqual([])
-      await nextFrame()
-      expect(root.scrollTop).toBe(300)
-      await nextFrame()
-      expect(completed).toEqual(["settled"])
+    }
 
-      targetTop = 450
-      resize()
-
-      expect(root.scrollTop).toBe(450)
+    try {
+      await act(() => root.render(createElement(Stack)))
+      const scroller = container.firstElementChild as unknown as HTMLElement
+      const preceding = scroller.querySelector<HTMLElement>('[data-index="1"]')!
+      const target = scroller.querySelector<HTMLElement>(
+        '[data-file-key="target"]',
+      )!
+      const completed: string[] = []
+      await act(async () => {
+        view.scrollToFile(files[1], (result) => completed.push(result))
+        await nextFrame()
+        await nextFrame()
+      })
+      expect(scroller.scrollTop).toBe(300)
+      expect(target.offsetTop).toBe(300)
       expect(completed).toEqual(["settled"])
+      await act(() =>
+        scroller.dispatchEvent(new window.Event("scroll") as unknown as Event),
+      )
+
+      await act(() => {
+        preceding.dataset.height = "438"
+        reports.get(preceding)!(438)
+        expect(scroller.scrollTop).toBe(450)
+        expect(target.offsetTop).toBe(scroller.scrollTop)
+      })
     } finally {
-      globalThis.ResizeObserver = originalObserver
-      virtualizer.cancelScroll()
-      virtualizer.cleanUp()
-      root.remove()
+      await act(() => root.unmount())
+      container.remove()
+      Object.defineProperty(window, "ResizeObserver", original)
     }
   })
 

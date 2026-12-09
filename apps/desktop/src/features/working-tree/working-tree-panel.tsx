@@ -521,18 +521,28 @@ function WorkingTreePanelContent({
     activeKey,
     anchorAt,
     holdPlace,
-    nearKeys,
+    expansions,
+    height,
+    items,
+    measure,
     observeCard,
     scrollToFile,
     setScroller,
     virtualizer,
   } = useDiffScroller({
+    allExpanded,
+    expanded,
     files,
+    hasNotice: Boolean(error),
+    isFolded,
+    layoutKey: isDrawerLayout,
     keyOf,
     panel: api,
     request,
     resetKey: params.path,
     shouldLoad,
+    split: mode === "split",
+    wrap,
   })
 
   useEffect(() => {
@@ -927,13 +937,24 @@ function WorkingTreePanelContent({
   const diffScroll = (
     <VirtualizerContext.Provider value={virtualizer}>
       <div className="diff-view-container" ref={setScroller}>
-        <div className="diff-file-stack">
-          {error && <p className="diff-empty text-destructive">{error}</p>}
+        <div
+          className="diff-file-stack"
+          style={files.length ? { height } : undefined}
+        >
+          {error && (
+            <div
+              className={files.length ? "absolute inset-x-0 top-0" : undefined}
+              data-index={0}
+              ref={files.length ? measure : undefined}
+            >
+              <p className="diff-empty text-destructive">{error}</p>
+            </div>
+          )}
           {!tree && !error && (
             <p className="diff-empty">Reading working tree…</p>
           )}
           {!error && emptyNotice}
-          {files.map((file) => {
+          {items.map(({ file, index, last, sizeKey, top }) => {
             const key = keyOf(file)
             return (
               <DiffFileRow
@@ -945,14 +966,19 @@ function WorkingTreePanelContent({
                 expanded={expanded.has(key)}
                 file={file}
                 fileKey={key}
-                isNear={nearKeys.has(key)}
+                expansions={expansions}
+                index={index}
                 key={key}
+                last={last}
                 markDisabled={busy || (isOutdated(file) && shouldLoad(file))}
                 markLabel="Staged"
                 marked={areaOf(file) === "staged"}
+                measure={measure}
                 observe={observeCard}
+                sizeKey={sizeKey}
                 split={isSplit}
                 theme={theme}
+                top={top}
                 viewGeneration={viewGenerations.get(key) ?? 0}
                 wrap={wrap}
               />
