@@ -307,7 +307,7 @@ export function RepositorySidebar({
         </p>
       )}
       <Command
-        className="h-auto min-h-0 w-full flex-1 rounded-none! bg-transparent p-0 text-sidebar-foreground"
+        className="h-auto min-h-0 w-full flex-1 overflow-visible rounded-none! bg-transparent p-0 text-sidebar-foreground"
         label="Filter projects"
         onValueChange={setHighlighted}
         shouldFilter={false}
