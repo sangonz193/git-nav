@@ -113,7 +113,12 @@ async function startServer() {
 }
 
 function mapPaths(value: unknown, from: string, to: string): unknown {
-  if (typeof value === "string") return value.replaceAll(from, to)
+  if (typeof value === "string") {
+    return value.replaceAll(
+      new RegExp(`(^|[\\s:'"(])${RegExp.escape(from)}(?=$|[/\\s:'")])`, "g"),
+      (_, boundary: string) => boundary + to,
+    )
+  }
   if (Array.isArray(value)) return value.map((item) => mapPaths(item, from, to))
   if (value && typeof value === "object") {
     return Object.fromEntries(
@@ -425,6 +430,67 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
       ["repository_references"],
       ["commit_details", { hash: "HEAD" }],
       ["stream_commit_graph"],
+    ] satisfies Case[])
+      await compare(read)
+  }
+  const checkout = { create: null, track: false, detach: false, stash: false }
+  const park = "/demo/fieldnotes-spring"
+  await compare([
+    "create_branch",
+    {
+      name: "feature",
+      startPoint: "HEAD",
+      options: { checkout: false, track: false },
+    },
+  ])
+  await compare(["rename_branch", { branch: "main", name: "feature" }])
+  for (const action of [
+    [
+      "create_branch",
+      {
+        name: "demo/trails",
+        startPoint: "HEAD",
+        options: { checkout: true, track: false },
+      },
+    ],
+    ["rename_branch", { branch: "demo/trails", name: "demo/loop" }],
+    ["set_repository_default_branch", { reference: "refs/heads/demo/loop" }],
+    [
+      "checkout_ref",
+      {
+        repoPath: park,
+        reference: "v0.8.0",
+        options: { ...checkout, detach: true },
+      },
+    ],
+    [
+      "checkout_ref",
+      { repoPath: park, reference: "release/spring", options: checkout },
+    ],
+    ["checkout_ref", { reference: "main", options: checkout }],
+    ["delete_branch", { branch: "demo/loop", remoteTracking: false }],
+    [
+      "set_repository_default_branch",
+      { reference: "refs/remotes/origin/main" },
+    ],
+    [
+      "create_tag",
+      {
+        name: "demo/v1",
+        target: "HEAD",
+        message: "Field test\n\nChecked the river loop.",
+      },
+    ],
+    ["delete_tag", { name: "demo/v1" }],
+  ] satisfies Case[]) {
+    await compare(action)
+    for (const read of [
+      ["repository_references"],
+      ["repository_state"],
+      ["worktree_status"],
+      ["working_tree"],
+      ["working_tree", { repoPath: park }],
+      ["tag_details", { tag: "demo/v1" }],
     ] satisfies Case[])
       await compare(read)
   }
