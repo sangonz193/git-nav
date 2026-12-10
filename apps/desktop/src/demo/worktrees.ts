@@ -7,6 +7,7 @@ import type { WorktreeStatus } from "../lib/generated/WorktreeStatus"
 import { differences, trackedFiles, untrackedFiles } from "./changes"
 import { fingerprint } from "./fingerprint"
 import { historyHandlers, peel, primaryRef } from "./history"
+import { attachedBranch, headFiles } from "./mutations"
 import {
   refName,
   worktreeAt,
@@ -25,17 +26,17 @@ function indexRecords(index: Files) {
     .join("")
 }
 
+export function indexFingerprint(index: Files) {
+  return fingerprint(indexRecords(index))
+}
+
 export function worktreeHandlers(repo: Repository) {
   const branches = () =>
     [...repo.refs.keys()].filter((ref) => ref.startsWith("refs/heads/")).sort()
-  const branchName = (worktree: Worktree) =>
-    worktree.head.startsWith("refs/heads/") ? refName(worktree.head) : null
   const { ref_divergence } = historyHandlers(repo)
   function changes(worktree: Worktree) {
-    const headFiles =
-      repo.commits.get(peel(repo, worktree.head))?.files ?? new Map()
     return {
-      staged: differences(repo, headFiles, worktree.index),
+      staged: differences(repo, headFiles(repo, worktree), worktree.index),
       unstaged: differences(
         repo,
         worktree.index,
@@ -56,10 +57,10 @@ export function worktreeHandlers(repo: Repository) {
       const headSha = peel(repo, worktree.head)
       const { staged, unstaged, untracked } = changes(worktree)
       return {
-        branch: branchName(worktree),
+        branch: attachedBranch(worktree),
         headSha: repo.commits.has(headSha) ? headSha : null,
         headMessage: repo.commits.get(headSha)?.message.trim() || null,
-        indexFingerprint: fingerprint(indexRecords(worktree.index)),
+        indexFingerprint: indexFingerprint(worktree.index),
         pendingOperation: null,
         conflicted: [],
         staged,
@@ -87,14 +88,14 @@ export function worktreeHandlers(repo: Repository) {
         .join("")
       return fingerprint(
         refs,
-        branchName(worktree) ? `${worktree.head}\n` : "",
+        attachedBranch(worktree) ? `${worktree.head}\n` : "",
         upstreams,
         repo.defaultBranch ?? "",
       )
     },
     repository_state: ({ repoPath }) => {
       const worktree = worktreeAt(repo, repoPath)
-      const currentBranch = branchName(worktree)
+      const currentBranch = attachedBranch(worktree)
       const remotes = [...repo.remotes.keys()].sort()
       const head = peel(repo, worktree.head)
       const primary = primaryRef(repo)
@@ -139,7 +140,7 @@ export function worktreeHandlers(repo: Repository) {
         .filter(({ path }) => !worktreePaths || worktreePaths.includes(path))
         .map((worktree) => {
           const { staged, unstaged, untracked } = changes(worktree)
-          const branch = branchName(worktree)
+          const branch = attachedBranch(worktree)
           const paths = new Set(
             [...staged, ...unstaged].map(
               ({ oldPath, newPath }) => newPath ?? oldPath,

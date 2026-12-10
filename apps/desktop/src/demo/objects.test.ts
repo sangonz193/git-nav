@@ -36,7 +36,7 @@ test("hashes Git objects with byte lengths and Git tree order", () => {
 })
 
 test("reports the name of unavailable commands", async () => {
-  await expect(
-    invoke("stage_files", { repoPath: "/demo", paths: [] }),
-  ).rejects.toThrow("stage_files is not available in the demo yet")
+  await expect(invoke("new_window", {})).rejects.toThrow(
+    "new_window is not available in the demo yet",
+  )
 })

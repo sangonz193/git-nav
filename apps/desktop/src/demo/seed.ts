@@ -1,4 +1,4 @@
-import { commitObject, gitObject, tagObject } from "./objects"
+import { gitObject, tagObject } from "./objects"
 import { createRepository, isoDate } from "./repository"
 
 const badge =
@@ -48,11 +48,7 @@ export function seedRepository() {
       committer: author,
       files,
     }
-    const oid = repo.store(
-      commitObject({ ...data, tree: repo.storeTree(files) }),
-    )
-    repo.commits.set(oid, data)
-    return oid
+    return repo.storeCommit(data)
   }
   function checkout(path: string, branch: string) {
     const head = `refs/heads/${branch}`
@@ -197,6 +193,7 @@ export function seedRepository() {
     file("export const requireAttribution = false\n"),
   )
   checkout("/demo/fieldnotes-spring", "release/spring")
+  repo.clock = timestamp
   return repo
 }
 

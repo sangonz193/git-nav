@@ -1,4 +1,10 @@
-import { gitObject, treeObject, type Identity, type TreeEntry } from "./objects"
+import {
+  commitObject,
+  gitObject,
+  treeObject,
+  type Identity,
+  type TreeEntry,
+} from "./objects"
 import type { StashEntry } from "../lib/generated/StashEntry"
 
 export type FileEntry = Pick<TreeEntry, "mode" | "oid">
@@ -42,12 +48,27 @@ export function createRepository(path: string) {
     }
     return store(treeObject(entries))
   }
+  const commits = new Map<string, Commit>()
+  function storeCommit(commit: Commit) {
+    const oid = store(
+      commitObject({ ...commit, tree: storeTree(commit.files) }),
+    )
+    commits.set(oid, commit)
+    return oid
+  }
   return {
     path,
     objects,
     store,
     storeTree,
-    commits: new Map<string, Commit>(),
+    commits,
+    storeCommit,
+    clock: 0,
+    identity: {
+      name: "Fieldnotes",
+      email: "dev@fieldnotes.example",
+      timezone: "+0530",
+    },
     tags: new Map<
       string,
       { target: string; tagger: Identity; message: string }

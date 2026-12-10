@@ -2,6 +2,7 @@ import { createDispatcher } from "./handlers"
 import { diffHandlers } from "./diff"
 import { graphHandlers } from "./graph"
 import { historyHandlers } from "./history"
+import { indexHandlers } from "./index-writes"
 import type { Repository } from "./repository"
 import { repository } from "./seed"
 import { inertHandlers, sessionHandlers } from "./session"
@@ -15,6 +16,7 @@ export function createDemoBackend(repo: Repository) {
     ...historyHandlers(repo),
     ...diffHandlers(repo),
     ...worktreeHandlers(repo),
+    ...indexHandlers(repo),
     ...sessionHandlers(repo),
     ...inertHandlers,
   })

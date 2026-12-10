@@ -31,6 +31,8 @@ if (!(Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 45))) {
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "git-nav-contract-")))
 const home = join(root, "profile")
+const shim = join(root, "bin")
+const clockFile = join(root, "clock")
 const checkoutRoot = join(root, "demo")
 const gitEnv = {
   LC_ALL: "C",
@@ -63,6 +65,9 @@ async function startServer() {
     `HOME=${home}`,
     `XDG_DATA_HOME=${home}`,
     `XDG_CACHE_HOME=${home}`,
+    `PATH=${shim}:${process.env.PATH ?? ""}`,
+    `GIT_NAV_CONTRACT_CLOCK=${clockFile}`,
+    `GIT_NAV_CONTRACT_GIT=${Bun.which("git")}`,
     ...Object.entries(gitEnv).map(([key, value]) => `${key}=${value}`),
   ]
   const server = Bun.spawn(
@@ -134,9 +139,25 @@ type Case = {
 
 try {
   mkdirSync(home)
+  mkdirSync(shim)
+  // Both backends use the same action clock so new object IDs can be compared exactly.
+  writeFileSync(
+    join(shim, "git"),
+    `#!/bin/sh
+date=$(cat "$GIT_NAV_CONTRACT_CLOCK")
+export GIT_COMMITTER_DATE="$date"
+case " $* " in
+  *" --amend "*|*" cherry-pick "*|*" rebase "*) ;;
+  *) export GIT_AUTHOR_DATE="$date" ;;
+esac
+exec "$GIT_NAV_CONTRACT_GIT" "$@"
+`,
+    { mode: 0o700 },
+  )
   writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "")
   const repo = seedRepository()
   const repoPath = repo.path
+  writeFileSync(clockFile, `@${repo.clock + 1} ${repo.identity.timezone}`)
   const project = `${repoPath}/.git`
   const local = createDemoBackend(repo)
   const { realPath } = materialize(repo, checkoutRoot, gitEnv)
@@ -200,6 +221,7 @@ try {
   async function compare([command, args]: Case) {
     const input = { repoPath, ...args }
     try {
+      writeFileSync(clockFile, `@${repo.clock + 1} ${repo.identity.timezone}`)
       let fake: unknown = await local(command, input)
       let real = mapPaths(await http(command, input), checkoutRoot, "/demo")
       if (command === "diff_file") {
@@ -376,6 +398,36 @@ try {
     "Demo worktree fingerprint did not change.",
   )
   await compare(["working_tree"])
+  for (const action of [
+    ["stage_files", { paths: ["assets/badge.png", "notes.md"] }],
+    ["unstage_files", { paths: ["notes.md"] }],
+    ["stage_files", { paths: ["notes.md"] }],
+  ] satisfies Case[]) {
+    await compare(action)
+    await compare(["working_tree"])
+  }
+  for (const amend of [false, true]) {
+    const { branch, headSha, indexFingerprint } = await local("working_tree", {
+      repoPath,
+    })
+    await compare([
+      "commit_changes",
+      {
+        branch,
+        headSha,
+        indexFingerprint,
+        amend,
+        message: amend ? "Document river loop" : "Record river loop",
+      },
+    ])
+    for (const read of [
+      ["working_tree"],
+      ["repository_references"],
+      ["commit_details", { hash: "HEAD" }],
+      ["stream_commit_graph"],
+    ] satisfies Case[])
+      await compare(read)
+  }
   console.log(
     `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
   )
