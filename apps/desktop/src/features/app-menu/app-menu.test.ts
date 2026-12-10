@@ -4,6 +4,7 @@ import {
   closesTab,
   desktopAppShortcut,
   reopensTab,
+  repositoryShortcutDigit,
   repositoryShortcutIndex,
   togglesSidebar,
   usesNativeMenu,
@@ -122,6 +123,14 @@ describe("repository shortcuts", () => {
     expect(repositoryShortcutIndex(key("4"), true, 3)).toBeNull()
     expect(repositoryShortcutIndex(key("9"), true, 3)).toBe(2)
     expect(repositoryShortcutIndex(key("9"), true, 0)).toBeNull()
+  })
+
+  test("label each repository with the digit that picks it", () => {
+    expect(repositoryShortcutDigit(0, 3)).toBe(1)
+    expect(repositoryShortcutDigit(2, 3)).toBe(3)
+    expect(repositoryShortcutDigit(7, 12)).toBe(8)
+    expect(repositoryShortcutDigit(8, 12)).toBeNull()
+    expect(repositoryShortcutDigit(11, 12)).toBe(9)
   })
 
   test("use Command on macOS and Ctrl elsewhere", () => {

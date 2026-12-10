@@ -85,6 +85,11 @@ export function repositoryShortcutIndex(
   return index >= 0 && index < count ? index : null
 }
 
+export function repositoryShortcutDigit(index: number, count: number) {
+  if (index < 8) return index + 1
+  return index === count - 1 ? 9 : null
+}
+
 export function togglesSidebar(event: ShortcutEvent, nativeMenu: boolean) {
   const modifier =
     nativeMenu ?

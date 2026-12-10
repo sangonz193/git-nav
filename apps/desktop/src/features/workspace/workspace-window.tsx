@@ -37,6 +37,7 @@ export function WorkspaceWindow() {
   const active = state?.active ?? null
   const sheetContent = useRef<HTMLDivElement>(null)
   const sheetOverlay = useRef<HTMLDivElement>(null)
+  const projectFilter = useRef<HTMLInputElement>(null)
   const openingSidebarBySwipe = useRef(false)
   const sidebar = useSidebar()
   const setMobileSidebarOpen = sidebar.setMobileOpen
@@ -58,6 +59,7 @@ export function WorkspaceWindow() {
     () => (
       <RepositorySidebar
         active={active}
+        filterRef={projectFilter}
         onCollapse={sidebar.toggle}
         onOpenInNewWindow={(target) => void openInNewWindow(target)}
         onRemove={(project) => void remove(project)}
@@ -164,6 +166,16 @@ export function WorkspaceWindow() {
             <SheetContent
               aria-describedby={undefined}
               className="gap-0 bg-sidebar p-0 -outline-offset-2 data-[opened-by-swipe]:outline-none"
+              onEscapeKeyDown={(event) => {
+                const filter = projectFilter.current
+                if (
+                  filter &&
+                  event.target === filter &&
+                  (filter.value || event.isComposing || event.keyCode === 229)
+                ) {
+                  event.preventDefault()
+                }
+              }}
               onOpenAutoFocus={(event) => {
                 event.preventDefault()
                 sheetContent.current?.toggleAttribute(
