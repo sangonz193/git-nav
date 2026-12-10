@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { DockviewApi } from "dockview-react"
 import { Window } from "happy-dom"
-import { act } from "react"
+import { act, Fragment, StrictMode } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 
@@ -65,6 +65,7 @@ describe("RepositoryView in the document", () => {
     Node: window.Node,
     ResizeObserver: window.ResizeObserver,
     SVGElement: window.SVGElement,
+    ShadowRoot: window.ShadowRoot,
     // Commands the restore does not wait on never answer, so the panels stay loading.
     fetch: (url: string, init?: RequestInit) =>
       url === "/api/project_layout" ? Promise.resolve(projectLayout())
@@ -109,7 +110,9 @@ describe("RepositoryView in the document", () => {
       container: HTMLElement,
       flush: () => Promise<void>,
     ) => Promise<void>,
+    { strict = false } = {},
   ) {
+    const Mode = strict ? StrictMode : Fragment
     const container = document.createElement("div")
     document.body.append(container)
     const root = createRoot(container)
@@ -129,20 +132,22 @@ describe("RepositoryView in the document", () => {
 
     await act(async () => {
       root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <RepositoryView
-            onCloseRepository={() => undefined}
-            onOpenedRepositoryShown={() => {
-              shown = true
-            }}
-            openedRepository={{ project: "app", worktree }}
-            project="app"
-            registerLayoutFlush={(save) => {
-              flush = save
-              return () => undefined
-            }}
-          />
-        </QueryClientProvider>,
+        <Mode>
+          <QueryClientProvider client={new QueryClient()}>
+            <RepositoryView
+              onCloseRepository={() => undefined}
+              onOpenedRepositoryShown={() => {
+                shown = true
+              }}
+              openedRepository={{ project: "app", worktree }}
+              project="app"
+              registerLayoutFlush={(save) => {
+                flush = save
+                return () => undefined
+              }}
+            />
+          </QueryClientProvider>
+        </Mode>,
       )
     })
     for (let attempt = 0; attempt < 500 && !shown; attempt++) {
@@ -166,6 +171,55 @@ describe("RepositoryView in the document", () => {
     expect(await openWorktree()).toEqual({
       insertedTabLabels: ["Graph", "Graph"],
       shownTabLabels: ["Graph", "Graph"],
+    })
+  })
+
+  test("restores the saved tabs under StrictMode", async () => {
+    projectLayout = () => Response.json({ path: home, layout: storedLayout })
+
+    expect(
+      (await openWorktree(undefined, { strict: true })).shownTabLabels,
+    ).toEqual(["Graph", "Graph"])
+  })
+
+  test("keeps a floating tab in the layout saved on unmount", async () => {
+    const { graph } = storedLayout.layout.panels
+    projectLayout = () =>
+      Response.json({
+        path: home,
+        layout: {
+          ...storedLayout,
+          layout: {
+            ...storedLayout.layout,
+            floatingGroups: [
+              {
+                position: { left: 10, top: 20, width: 300, height: 200 },
+                data: { id: "2", views: ["floating"], activeView: "floating" },
+              },
+            ],
+            panels: { graph, floating: { ...graph, id: "floating" } },
+          },
+        },
+      })
+    savedLayout = undefined
+
+    await openWorktree(async (container) => {
+      const floating = container.querySelector<HTMLElement>(
+        ".dv-resize-container",
+      )!
+      floating.style.left = "140px"
+      floating.style.top = "90px"
+    })
+
+    expect(savedLayout).toMatchObject({
+      layout: {
+        floatingGroups: [
+          {
+            position: { left: 140, top: 90 },
+            data: { views: expect.arrayContaining(["floating"]) },
+          },
+        ],
+      },
     })
   })
 

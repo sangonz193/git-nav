@@ -450,10 +450,14 @@ function event<T>() {
 }
 
 describe("repositoryLayoutSaveScheduler", () => {
-  test("flushes a pending save on dispose", async () => {
+  test("drops a pending save on dispose without capturing the layout", async () => {
+    let captures = 0
     let saves = 0
     const scheduler = repositoryLayoutSaveScheduler(
-      () => ({}),
+      () => {
+        captures++
+        return {}
+      },
       async () => {
         saves++
       },
@@ -465,7 +469,7 @@ describe("repositoryLayoutSaveScheduler", () => {
     scheduler.dispose()
     await scheduler.flush()
 
-    expect(saves).toBe(1)
+    expect({ captures, saves }).toEqual({ captures: 0, saves: 0 })
   })
 
   test("captures the final layout before disposal while an earlier save exceeds the close bound", async () => {
@@ -491,6 +495,7 @@ describe("repositoryLayoutSaveScheduler", () => {
       scheduler.flush,
       async () => {
         layout.panels.draft.message = "edited during handoff"
+        void scheduler.flush()
         scheduler.dispose()
         current = false
         layout.panels.draft.message = "disposed"
@@ -515,6 +520,7 @@ describe("repositoryLayoutSaveScheduler", () => {
     )
     await scheduler.flush()
     message = "last edit"
+    void scheduler.flush()
     scheduler.dispose()
     await scheduler.flush()
     expect(saved).toEqual(["saved", "last edit"])
@@ -535,7 +541,7 @@ describe("repositoryLayoutSaveScheduler", () => {
         () => undefined,
       )
       if (outcome !== "pending") restore[outcome](() => undefined)
-      scheduler.dispose()
+      void scheduler.flush()
       current = false
       scheduler.dispose()
       scheduler.schedule()
@@ -580,7 +586,6 @@ describe("repositoryLayoutSaveScheduler", () => {
     )
 
     scheduler.schedule()
-    scheduler.dispose()
     await scheduler.flush()
 
     expect(errors).toHaveLength(1)
@@ -599,6 +604,7 @@ describe("repositoryLayoutSaveScheduler", () => {
     )
 
     scheduler.schedule()
+    void scheduler.flush()
     scheduler.dispose()
     current = false
     await scheduler.flush()
@@ -721,7 +727,6 @@ describe("repositoryLayoutSaveScheduler", () => {
     restore.restored(() => undefined)
     await scheduler.flush()
     panel.api.updateParameters()
-    scheduler.dispose()
     await scheduler.flush()
 
     expect(saves).toBe(2)

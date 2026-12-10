@@ -598,6 +598,7 @@ export const RepositoryView = memo(function RepositoryView({
   const activeDockview = useRef<DockviewApi | null>(null)
   const container = useRef<HTMLDivElement | null>(null)
   const disposeDockviewListeners = useRef<() => void>(() => undefined)
+  const flushDockviewLayout = useRef<() => void>(() => undefined)
   const closedTabs = useRef<ReturnType<typeof closedTabHistory> | null>(null)
   const [canReopenTab, setCanReopenTab] = useState(false)
   const [restorePending, setRestorePending] = useState(true)
@@ -606,14 +607,22 @@ export const RepositoryView = memo(function RepositoryView({
     [repositoryPath],
   )
 
-  useLayoutEffect(
-    () => () => {
-      disposeDockviewListeners.current()
-      activeDockview.current = null
-      closedTabs.current = null
-    },
-    [],
-  )
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      // Dockview disposes itself before the deferred teardown runs, so the final layout is captured now.
+      flushDockviewLayout.current()
+      // StrictMode reuses the Dockview instance without firing onReady again.
+      queueMicrotask(() => {
+        if (mounted.current) return
+        disposeDockviewListeners.current()
+        activeDockview.current = null
+        closedTabs.current = null
+      })
+    }
+  }, [])
 
   useEffect(() => {
     const element = container.current
@@ -806,6 +815,7 @@ export const RepositoryView = memo(function RepositoryView({
                     const unregisterLayoutFlush = registerLayoutFlush(
                       layoutSave.flush,
                     )
+                    flushDockviewLayout.current = layoutSave.flush
                     disposeDockviewListeners.current = () => {
                       unregisterLayoutFlush()
                       unsubscribeDraftChanges()
