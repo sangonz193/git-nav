@@ -1,4 +1,5 @@
 import { createDispatcher } from "./handlers"
+import { branchHistoryHandlers } from "./branch-history"
 import { diffHandlers } from "./diff"
 import { graphHandlers } from "./graph"
 import { historyHandlers } from "./history"
@@ -24,6 +25,7 @@ export function createDemoBackend(repo: Repository) {
     ...indexHandlers(repo),
     ...refHandlers(repo),
     ...mergePredictionHandlers(repo),
+    ...branchHistoryHandlers(repo),
     ...session,
     ...stashHandlers(repo),
     ...watchHandlers(repo, (key) => session.settings()[key]),

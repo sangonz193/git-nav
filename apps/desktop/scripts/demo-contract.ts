@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { createDemoBackend, imageUrl } from "../src/demo/backend"
 import { gitObject } from "../src/demo/objects"
 import { seedRepository } from "../src/demo/seed"
+import type { OperationResult } from "../src/lib/generated/OperationResult"
 import type { FileDiff } from "../src/lib/generated/FileDiff"
 import type { Command, CommandArgs } from "../src/lib/ipc"
 import { inheritedGitEnvironment, materialize } from "./demo-repository"
@@ -238,6 +239,7 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
       }
       assert.deepStrictEqual(fake, real)
       compared++
+      return fake
     } catch (cause) {
       throw new Error(`${command} ${JSON.stringify(input)}`, { cause })
     }
@@ -532,6 +534,106 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
   const [{ sha, name }] = await local("stash_list", { repoPath })
   await compare(["stash_action", { name, sha, action: "drop" }])
   await compare(["stash_list"])
+  const historyReads: Case[] = [
+    ["repository_references"],
+    ["worktree_status"],
+    ["working_tree"],
+    ["stream_commit_graph"],
+  ]
+  async function compareStep(action: Case, reads = historyReads) {
+    const result = await compare(action)
+    for (const read of reads) await compare(read)
+    return result
+  }
+  await compare([
+    "stash_changes",
+    { message: "Clean main for merge", includeUntracked: true },
+  ])
+  const mainMerge = (await compareStep([
+    "merge_ref",
+    {
+      source: "feature/photos",
+      into: "main",
+      options: { mode: "noFastForward", message: null },
+    },
+  ])) as OperationResult
+  assert.equal(mainMerge.outcome, "completed")
+  await compareStep(["undo_ref_updates", { updates: mainMerge.updates }])
+  const [savedMain] = await local("stash_list", { repoPath })
+  await compare([
+    "stash_action",
+    { sha: savedMain.sha, name: savedMain.name, action: "pop" },
+  ])
+  await compare(["working_tree"])
+
+  for (const source of ["v0.8.0", "refs/tags/v0.8.0"]) {
+    const taggedMerge = (await compareStep(
+      [
+        "merge_ref",
+        {
+          source,
+          into: "release/spring",
+          options: { mode: "noFastForward", message: null },
+        },
+      ],
+      [...historyReads, ["working_tree", { repoPath: park }]],
+    )) as OperationResult
+    assert.equal(taggedMerge.outcome, "completed")
+    await compareStep(["undo_ref_updates", { updates: taggedMerge.updates }])
+  }
+
+  for (const [mode, into] of [
+    ["noFastForward", "contract/merge"],
+    ["squash", "contract/squash"],
+    ["fastForwardOnly", "contract/fast-forward"],
+  ]) {
+    await compareStep([
+      "create_branch",
+      {
+        name: into,
+        startPoint: "origin/main",
+        options: { checkout: false, track: false },
+      },
+    ])
+    const result = (await compareStep([
+      "merge_ref",
+      {
+        source: mode === "fastForwardOnly" ? "main" : "feature/photos",
+        into,
+        options: {
+          mode,
+          message: mode === "squash" ? "Squash photo attribution" : null,
+        },
+      },
+    ])) as OperationResult
+    assert.equal(result.outcome, "completed")
+    await compareStep(["undo_ref_updates", { updates: result.updates }])
+  }
+  await compareStep([
+    "merge_ref",
+    {
+      source: "feature/us-units",
+      into: "contract/merge",
+      options: { mode: "default", message: null },
+    },
+  ])
+  for (const mode of ["soft", "mixed", "hard"]) {
+    await compareStep(
+      [
+        "reset_branch",
+        {
+          target: "refs/remotes/origin/main",
+          mode,
+          branch: "release/spring",
+          moveOnly: false,
+        },
+      ],
+      [
+        ...historyReads.filter(([command]) => command !== "working_tree"),
+        ["working_tree", { repoPath: park }],
+      ],
+    )
+  }
   console.log(
     `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
   )
