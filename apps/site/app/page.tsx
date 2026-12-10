@@ -1,6 +1,7 @@
 import type { ResolvingMetadata } from "next"
 import { CopyCommand } from "@/components/copy-command"
 import { DownloadCta } from "@/components/download-cta"
+import { DemoEmbed } from "@/components/demo-embed"
 import { Shot } from "@/components/shot"
 import { GuideLinks } from "@/components/guide-links"
 import { StructuredData } from "@/components/structured-data"
@@ -118,14 +119,30 @@ export default async function Home() {
         </div>
       </section>
 
-      <Shot
-        alt="Git Nav showing Git's own repository, with runs of unreferenced commits collapsed into single rows"
-        caption="Git's own history, in the nine rows something points at. Every run opens where it sits."
-        height={1280}
-        priority
-        src="/screenshots/graph-collapsed.png"
-        width={2880}
-      />
+      <section aria-labelledby="demo-heading">
+        <h2
+          className="text-3xl font-semibold tracking-tight sm:text-4xl"
+          id="demo-heading"
+        >
+          Try Git Nav in your browser
+        </h2>
+        <p className="mt-5 text-pretty text-muted-foreground">
+          Explore the graph and diffs in a sample repository.
+        </p>
+        <p className="mt-3 text-sm">
+          <a
+            className="underline underline-offset-4 hover:text-muted-foreground"
+            href="/demo"
+            rel="noopener"
+            target="_blank"
+          >
+            Open the demo in a full page
+          </a>
+        </p>
+        <div className="mt-8">
+          <DemoEmbed />
+        </div>
+      </section>
 
       <section className="pt-24">
         <h2 className="max-w-2xl text-3xl font-semibold tracking-tight text-balance sm:text-4xl">

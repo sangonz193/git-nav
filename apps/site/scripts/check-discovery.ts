@@ -152,10 +152,28 @@ assert(
 )
 const paths = urls.map((url) => url.pathname)
 assert.equal(new Set(paths).size, paths.length, "sitemap URLs are unique")
+assert(
+  paths.every((path) => !/^\/demo(?:\/|$)/.test(path)),
+  "demo is excluded from the sitemap",
+)
+const demoUrl = new URL("/demo", base)
+for (const [path, redirect] of [
+  ["/demo", "error"],
+  ["/demo/", "follow"],
+] as const) {
+  const demo = await fetch(new URL(path, base), { redirect })
+  assert.equal(demo.status, 200, `${path}: demo is served`)
+  assert.equal(demo.url, demoUrl.href, `${path}: canonical demo URL`)
+  assert.equal(demo.headers.get("x-robots-tag"), "noindex", `${path}: noindex`)
+}
 const pages = new Map(
   await Promise.all(
     paths.map(async (path) => [path, await readPage(path)] as const),
   ),
+)
+assert(
+  pages.get("/")?.links.has(demoUrl.pathname),
+  "homepage links to the demo",
 )
 assert.equal(
   new Set([...pages.values()].map((page) => page.title)).size,
@@ -172,6 +190,7 @@ for (const [path, page] of pages) {
   for (const href of page.links) {
     const target = new URL(href, new URL(path, base))
     if (target.origin !== base.origin && target.origin !== SITE_URL) continue
+    if (target.pathname === demoUrl.pathname) continue
     const linkedPage = pages.get(target.pathname)
     assert(
       linkedPage,
@@ -234,5 +253,5 @@ for (const path of ["/not-a-page", "/guides/not-a-guide"]) {
   )
 }
 console.log(
-  `Checked ${pages.size} pages: server HTML, metadata, social images, sitemap, internal links, anchors, query canonicals, crawler responses and 404s.`,
+  `Checked ${pages.size} pages: server HTML, metadata, social images, sitemap, internal links, anchors, query canonicals, crawler responses, 404s and demo noindex.`,
 )

@@ -45,7 +45,7 @@ git push origin v0.0.2
 `apps/site` is the Next.js app behind [git-nav.dev](https://git-nav.dev), deployed on Vercel from
 `main`. The Vercel project sets Root Directory to `apps/site`; the framework preset is Next.js and
 the workspace install runs from the repository root. `git-nav.dev` and `www.git-nav.dev` point at
-it.
+it. The site build also builds the desktop demo into `apps/site/public/demo`.
 
 See [search discovery](site-discovery.md) for search-engine verification, page submission,
 public metadata and ongoing measurement.
