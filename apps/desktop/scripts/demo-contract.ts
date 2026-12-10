@@ -772,15 +772,6 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
     { options, references: ["refs/heads/feature/gpx"] },
   ])
   await compare(["inferred_squash_merge_edges"])
-  const pullBranch = "contract/pull"
-  await compareStep([
-    "create_branch",
-    {
-      name: pullBranch,
-      startPoint: "origin/feature/gpx",
-      options: { checkout: false, track: true },
-    },
-  ])
   const refresh = {
     repoPath,
     reason: "manual",
@@ -821,6 +812,24 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
     ["repository_fingerprint"],
   ]
   for (const read of remoteReads) await compare(read)
+  const pullBranch = "contract/pull"
+  await compareStep([
+    "create_branch",
+    {
+      name: pullBranch,
+      startPoint: "origin/team/gpx-notes",
+      options: { checkout: false, track: true },
+    },
+  ])
+  await compareStep([
+    "reset_branch",
+    {
+      target: "origin/feature/gpx",
+      mode: "hard",
+      branch: pullBranch,
+      moveOnly: true,
+    },
+  ])
   await compareStep(["pull_branch", { branch: pullBranch }], remoteReads)
   const pushOptions = {
     remote: "origin",

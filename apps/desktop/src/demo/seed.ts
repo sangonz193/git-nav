@@ -192,7 +192,8 @@ export function seedRepository(
   )
   repo.refs.set("refs/remotes/origin/main", published)
   repo.refs.set("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-  repo.refs.set("refs/remotes/origin/feature/photos", originPhotos)
+  repo.refs.set("refs/remotes/origin/feature/photos", published)
+  repo.refs.set("refs/remotes/origin/team/photo-credits", originPhotos)
   repo.refs.set("refs/remotes/origin/feature/gpx", exports)
   for (const branch of ["main", "feature/photos", "feature/gpx"]) {
     repo.upstreams.set(branch, `refs/remotes/origin/${branch}`)
@@ -248,8 +249,10 @@ export function seedRepository(
     "origin",
     new Map([
       ["refs/heads/main", published],
-      ["refs/heads/feature/photos", originPhotos],
-      ["refs/heads/feature/gpx", remoteNext],
+      ["refs/heads/feature/photos", published],
+      ["refs/heads/team/photo-credits", originPhotos],
+      ["refs/heads/feature/gpx", exports],
+      ["refs/heads/team/gpx-notes", remoteNext],
     ]),
   )
   repo.clock = timestamp

@@ -7,7 +7,7 @@ test("anchors the latest commit and keeps the recent sequence in order", () => {
   const repo = seedRepository(anchor, 12 * 3600)
   const baseline = seedRepository(fixedSeedAnchor)
   const latest = repo.commits.get(
-    repo.remoteRefs.get("origin")!.get("refs/heads/feature/gpx")!,
+    repo.remoteRefs.get("origin")!.get("refs/heads/team/gpx-notes")!,
   )!
   const timestamps = [...repo.commits.values()].map(
     ({ committer }) => committer.timestamp,

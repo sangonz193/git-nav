@@ -1,18 +1,71 @@
+import assert from "node:assert/strict"
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
+import { gitObject } from "./objects"
 import { fixedSeedAnchor, seedRepository } from "./seed"
 
-test("fetch discovers the independent origin tip and pull updates a tracking branch", async () => {
+test("every seeded branch with an enabled push can be pushed or published", async () => {
   const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const repoPath = repo.path
-  const old = repo.refs.get("refs/remotes/origin/feature/gpx")
-  const next = repo.remoteRefs.get("origin")!.get("refs/heads/feature/gpx")
-  expect(next).not.toBe(old)
+  const sync = await invoke("branch_sync", { repoPath })
+  expect(
+    sync.map(({ branch, ahead, behind }) => [branch, ahead, behind]),
+  ).toEqual([
+    ["feature/gpx", 1, 0],
+    ["feature/photos", 1, 0],
+    ["feature/us-units", 0, 0],
+    ["main", 1, 0],
+    ["release/spring", 0, 0],
+    ["ui/compact", 0, 0],
+  ])
+  for (const { branch, upstream, isGone, ahead, behind } of sync) {
+    if (upstream && !isGone && ahead === 0 && behind === 0) continue
+    const reference = `refs/heads/${branch}`
+    const result = await invoke("push_ref", {
+      repoPath,
+      reference,
+      options: {
+        remote: "origin",
+        force: false,
+        setUpstream: !upstream || isGone,
+        delete: false,
+      },
+    })
+    expect(result.outcome).toBe("completed")
+    expect(repo.remoteRefs.get("origin")!.get(reference)).toBe(
+      repo.refs.get(reference)!,
+    )
+  }
+})
+
+test("fetch discovers the teammate branch and pull advances a branch tracking it", async () => {
+  const repo = seedRepository(fixedSeedAnchor)
+  const invoke = createDemoBackend(repo)
+  const repoPath = repo.path
+  const remoteBranch = "refs/remotes/origin/team/gpx-notes"
+  const next = repo.remoteRefs.get("origin")!.get("refs/heads/team/gpx-notes")!
+  const previous = repo.refs.get("refs/remotes/origin/feature/gpx")
+  assert(previous)
+  expect(repo.refs.has(remoteBranch)).toBe(false)
   await invoke("refresh_repository", { repoPath, reason: "manual" })
-  expect(repo.refs.get("refs/remotes/origin/feature/gpx")).toBe(next!)
-  await invoke("pull_branch", { repoPath, branch: "feature/gpx" })
-  expect(repo.refs.get("refs/heads/feature/gpx")).toBe(next!)
+  expect(repo.refs.get(remoteBranch)).toBe(next)
+  expect(repo.refs.get("refs/remotes/origin/feature/gpx")).toBe(previous)
+  await invoke("create_branch", {
+    repoPath,
+    name: "review/gpx-notes",
+    startPoint: remoteBranch,
+    options: { checkout: false, track: true },
+  })
+  await invoke("reset_branch", {
+    repoPath,
+    branch: "review/gpx-notes",
+    target: previous,
+    mode: "hard",
+    moveOnly: true,
+  })
+  await invoke("pull_branch", { repoPath, branch: "review/gpx-notes" })
+  expect(repo.refs.get("refs/heads/review/gpx-notes")).toBe(next)
 })
 
 const gpx = "refs/heads/feature/gpx"
@@ -25,11 +78,29 @@ const push = {
 }
 const checkout = { create: null, detach: false, track: false, stash: false }
 
+function advanceRemoteGpx(repo: ReturnType<typeof seedRepository>) {
+  const parent = repo.refs.get(gpx)!
+  const base = repo.commits.get(parent)!
+  const oid = repo.store(
+    gitObject("blob", "export const includeTrailName = true\n"),
+  )
+  const files = new Map(base.files)
+  files.set("src/gpx.ts", { mode: "100644", oid })
+  const tip = repo.storeCommit({
+    ...base,
+    parents: [parent],
+    files,
+    message: "Remote GPX follow-up\n",
+  })
+  repo.remoteRefs.get("origin")!.set(gpx, tip)
+  return tip
+}
+
 test("force push refuses a stale lease even when the remote can fast-forward", async () => {
   const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const remote = repo.remoteRefs.get("origin")!
-  const current = remote.get(gpx)!
+  const current = advanceRemoteGpx(repo)
   repo.setRefTip(
     gpx,
     repo.storeCommit({
@@ -57,7 +128,7 @@ test("force push requires that the branch contained the fetched remote tip", asy
   const invoke = createDemoBackend(repo)
   const remote = repo.remoteRefs.get("origin")!
   const local = repo.refs.get(gpx)!
-  const current = remote.get(gpx)!
+  const current = advanceRemoteGpx(repo)
   await invoke("refresh_repository", { repoPath, reason: "manual" })
   expect(repo.refs.get(tracking)).toBe(current)
   await expect(
@@ -110,7 +181,7 @@ test("pull updates a checked-out branch and refuses to merge an unmerged index",
     }),
   ).resolves.toMatchObject({ outcome: "completed" })
   const worktree = repo.worktrees.get(repoPath)!
-  const current = repo.remoteRefs.get("origin")!.get(gpx)!
+  const current = advanceRemoteGpx(repo)
   const old = repo.refs.get(gpx)!
   const pull = () => invoke("pull_branch", { repoPath, branch: "feature/gpx" })
   const blocked = {
