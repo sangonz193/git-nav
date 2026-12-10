@@ -368,6 +368,32 @@ export default async function Home() {
         <div className="mt-6 max-w-xl">
           <CopyCommand command="git-nav serve --host 0.0.0.0" />
         </div>
+        <div className="mt-10 grid max-w-3xl grid-cols-3 gap-4 sm:gap-6">
+          <Shot
+            alt="The commit graph on a phone, with each commit's subject above its references"
+            caption="The graph."
+            height={1688}
+            sizes="(min-width: 816px) 240px, calc((100vw - 80px) / 3)"
+            src="/screenshots/phone-graph.png"
+            width={780}
+          />
+          <Shot
+            alt="The selection sheet for a branch on a phone, listing the commits it is ahead and behind and its actions"
+            caption="A branch and its actions."
+            height={1688}
+            sizes="(min-width: 816px) 240px, calc((100vw - 80px) / 3)"
+            src="/screenshots/phone-branch.png"
+            width={780}
+          />
+          <Shot
+            alt="A diff between two tags on a phone"
+            caption="A diff between two tags."
+            height={1688}
+            sizes="(min-width: 816px) 240px, calc((100vw - 80px) / 3)"
+            src="/screenshots/phone-diff.png"
+            width={780}
+          />
+        </div>
       </section>
       <section className="pt-24" aria-labelledby="questions">
         <h2
