@@ -29,11 +29,14 @@ function strokesFor(
   unpushedLanes: number[] = [],
   drawing: Partial<CommitGraphDrawing> = {},
 ) {
+  const dots: number[][] = []
   const paths: Path[][] = []
   const dashed: Path[][] = []
+  const strokeWidths: number[] = []
   let path: Path[] = []
   let dash: number[] = []
   const context = {
+    lineWidth: 0,
     beginPath() {
       path = []
     },
@@ -49,7 +52,9 @@ function strokesFor(
     drawImage() {
       paths.push([{ command: "drawImage", values: [] }])
     },
-    arc() {},
+    arc(x: number, y: number, radius: number) {
+      dots.push([x, y, radius])
+    },
     clearRect() {},
     fill() {},
     restore() {},
@@ -60,6 +65,7 @@ function strokesFor(
     setTransform() {},
     stroke() {
       paths.push(path)
+      strokeWidths.push(this.lineWidth)
       if (dash.length > 0) {
         dashed.push(path)
       }
@@ -100,12 +106,61 @@ function strokesFor(
     })
   }
 
-  return { dashed, paths }
+  return { dashed, dots, paths, strokeWidths }
 }
 
 function pathsFor(...args: Parameters<typeof strokesFor>) {
   return strokesFor(...args).paths
 }
+
+test("fits the tenth compact lane with pixel-aligned strokes and readable dots", () => {
+  const { dashed, dots, paths, strokeWidths } = strokesFor(
+    [
+      commit({ hash: "target", parentLanes: [9] }),
+      commit({ hash: "branch", lane: 9 }),
+    ],
+    null,
+    [],
+    {
+      headerHeight: 0,
+      laneWidth: LANE_WIDTH / 2,
+      rowHeight: 52,
+      items: [
+        { index: 0, start: 0 },
+        { index: 1, start: 52 },
+      ],
+      height: 104,
+      width: 75,
+      squashMergeEdges: [
+        {
+          branchLane: 9,
+          branchRow: 1,
+          isLocal: false,
+          targetLane: 0,
+          targetRow: 0,
+        },
+      ],
+    },
+  )
+
+  const squash = [
+    { command: "moveTo", values: [71.5, 78] },
+    { command: "bezierCurveTo", values: [71.5, 52, 8.5, 52, 8.5, 26] },
+  ]
+  expect(paths).toEqual([
+    squash,
+    [
+      { command: "moveTo", values: [8.5, 26] },
+      { command: "bezierCurveTo", values: [8.5, 52, 71.5, 52, 71.5, 78] },
+    ],
+  ])
+  expect(dashed).toEqual([squash])
+  expect(strokeWidths).toEqual([0.75, 1])
+  expect(dots).toEqual([
+    [8.5, 26, 3.5],
+    [71.5, 78, 3.5],
+  ])
+})
 
 test("does not redraw a merge parent lane as an incoming connector", () => {
   const paths = pathsFor([

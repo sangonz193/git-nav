@@ -75,6 +75,7 @@ import {
   graphChunks,
   isCurrentCheckout,
   laneColor,
+  LANE_WIDTH,
   chipsContainSelectedRef,
   persistedGraphPanelParams,
   REF_BUDGET_SHARE,
@@ -146,6 +147,7 @@ const AUTOSCROLL_EDGE = 24
 const AUTOSCROLL_STEP = 18
 const COARSE_POINTER_ROW_HEIGHT = 36
 const COMPACT_ROW_HEIGHT = 52
+const COMPACT_LANE_WIDTH = LANE_WIDTH / 2
 const COMPACT_GRAPH_SHARE = 0.2
 const COMPACT_SHA_WIDTH = 64
 const UNDO_TOAST_DURATION = 10_000
@@ -344,6 +346,7 @@ function CommitGraphPanelContent({
   })
   const [sheetPeekHeight, setSheetPeekHeight] = useState(0)
   const compact = scroll.width > 0 && scroll.width < NARROW_SHEET_PANEL_WIDTH
+  const laneWidth = compact ? COMPACT_LANE_WIDTH : LANE_WIDTH
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : pointerRowHeight
   const headerHeight = compact ? 0 : GRAPH_HEADER_HEIGHT
   const savedScrollTop = useTabScrollTop(api, scrollElement)
@@ -432,7 +435,10 @@ function CommitGraphPanelContent({
     columns: commitColumns,
     state: { columnSizing },
   })
-  const fittedGraphWidth = useMemo(() => fitGraphWidth(commits), [commits])
+  const fittedGraphWidth = useMemo(
+    () => fitGraphWidth(commits, laneWidth),
+    [commits, laneWidth],
+  )
   const graphWidth =
     compact ?
       Math.min(fittedGraphWidth, Math.round(scroll.width * COMPACT_GRAPH_SHARE))
@@ -1472,6 +1478,7 @@ function CommitGraphPanelContent({
                   commits={commits}
                   headerHeight={headerHeight}
                   key={chunk}
+                  laneWidth={laneWidth}
                   measurements={rowVirtualizer.measurementsCache}
                   pixelRatio={pixelRatio}
                   rowHeight={rowHeight}

@@ -23,6 +23,7 @@ import {
   indexPullRequests,
   isCurrentCheckout,
   laneColor,
+  LANE_WIDTH,
   chipsContainSelectedRef,
   parentEdgeColor,
   persistedGraphPanelParams,
@@ -843,6 +844,14 @@ describe("relativeDate", () => {
 describe("fitGraphWidth", () => {
   test("falls back to the minimum width for a single lane history", () => {
     expect(fitGraphWidth(linear)).toBe(GRAPH_MIN_WIDTH)
+  })
+
+  test("fits compact lanes with a smaller gutter and minimum", () => {
+    const laneWidth = LANE_WIDTH / 2
+    expect(fitGraphWidth(linear, laneWidth)).toBe(23)
+    expect(fitGraphWidth([{ ...commit("a"), laneCount: 4 }], laneWidth)).toBe(
+      37,
+    )
   })
 
   test("covers the widest lane count seen across the commits", () => {
