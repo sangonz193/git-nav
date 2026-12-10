@@ -6,6 +6,54 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      ;(() => {
+        const theme =
+          window.matchMedia("(prefers-color-scheme: dark)").matches ?
+            "dark"
+          : "light"
+        document.documentElement.classList.add(theme)
+
+        // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.
+        const params = new URLSearchParams(window.location.search)
+        if (params.has("installed")) {
+          // Safari, the only browser with navigator.standalone, launches on its own screen, not on background_color.
+          if (!("standalone" in navigator)) {
+            document.documentElement.classList.add("installed")
+            if (
+              /Android/.test(navigator.userAgent) &&
+              window.matchMedia("(display-mode: standalone)").matches
+            ) {
+              const splashTheme = document.createElement("meta")
+              splashTheme.name = "theme-color"
+              splashTheme.content = "#131313"
+              document.head.append(splashTheme)
+
+              const observer = new MutationObserver((mutations) => {
+                const splashRemoved = mutations.some(({ removedNodes }) =>
+                  Array.from(removedNodes).some((node) => node.id === "splash"),
+                )
+                if (splashRemoved) {
+                  observer.disconnect()
+                  splashTheme.remove()
+                }
+              })
+              observer.observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+              })
+            }
+          }
+          params.delete("installed")
+          const search = params.size ? `?${params}` : ""
+          window.history.replaceState(
+            null,
+            "",
+            window.location.pathname + search + window.location.hash,
+          )
+        }
+      })()
+    </script>
     <!-- Matches the sidebar color of the tab bar below, so the status bar reads as part of it. -->
     <meta
       name="theme-color"
@@ -89,31 +137,6 @@
         }
       }
     </style>
-    <script>
-      ;(() => {
-        const theme =
-          window.matchMedia("(prefers-color-scheme: dark)").matches ?
-            "dark"
-          : "light"
-        document.documentElement.classList.add(theme)
-
-        // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.
-        const params = new URLSearchParams(window.location.search)
-        if (params.has("installed")) {
-          // Safari, the only browser with navigator.standalone, launches on its own screen, not on background_color.
-          if (!("standalone" in navigator)) {
-            document.documentElement.classList.add("installed")
-          }
-          params.delete("installed")
-          const search = params.size ? `?${params}` : ""
-          window.history.replaceState(
-            null,
-            "",
-            window.location.pathname + search + window.location.hash,
-          )
-        }
-      })()
-    </script>
   </head>
   <body>
     <div id="splash">
