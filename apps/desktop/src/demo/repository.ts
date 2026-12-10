@@ -16,10 +16,16 @@ export type Commit = {
   message: string
   files: Files
 }
+export type IndexConflict = {
+  base?: FileEntry
+  ours?: FileEntry
+  theirs?: FileEntry
+}
 export type Worktree = {
   path: string
   head: string
   index: Files
+  conflicts?: Map<string, IndexConflict>
   files: Files
 }
 

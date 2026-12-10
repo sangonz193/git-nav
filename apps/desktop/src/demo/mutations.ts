@@ -1,7 +1,7 @@
 import type { OperationResult } from "../lib/generated/OperationResult"
 import type { RefUpdate } from "../lib/generated/RefUpdate"
 import { peel } from "./history"
-import type { Repository, Worktree, FileEntry } from "./repository"
+import type { Repository, Worktree, FileEntry, Files } from "./repository"
 
 export function snapshotRefs(repo: Repository) {
   return new Map(
@@ -62,4 +62,13 @@ export function cleanMessage(message: string) {
 
 export function nextIdentity(repo: Repository) {
   return { ...repo.identity, timestamp: ++repo.clock }
+}
+
+export function sameEntry(left?: FileEntry, right?: FileEntry) {
+  return left?.oid === right?.oid && left?.mode === right?.mode
+}
+
+export function setFile(files: Files, path: string, entry?: FileEntry) {
+  if (entry) files.set(path, entry)
+  else files.delete(path)
 }

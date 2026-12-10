@@ -128,16 +128,20 @@ export function diffHandlers(repo: Repository) {
           )
         baseSha = fork
       }
+      const tracked =
+        worktree.conflicts?.size ?
+          new Set([...worktree.index.keys(), ...worktree.conflicts.keys()])
+        : worktree.index
       const right =
         isWorktree ?
-          trackedFiles(worktree.index, worktree.files)
+          trackedFiles(tracked, worktree.files)
         : commitFiles(headSha)
       const files = differences(repo, commitFiles(baseSha), right, {
         ignoreWhitespace,
         worktreeIndex: isWorktree ? worktree.index : undefined,
       })
       if (isWorktree)
-        files.push(...untrackedFiles(repo, worktree.index, worktree.files))
+        files.push(...untrackedFiles(repo, tracked, worktree.files))
       return { baseSha, headSha, files } satisfies Comparison
     },
     merge_base: ({ repoPath, left, right }) => {

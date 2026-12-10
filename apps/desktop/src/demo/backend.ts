@@ -8,11 +8,14 @@ import { refHandlers } from "./refs-writes"
 import type { Repository } from "./repository"
 import { repository } from "./seed"
 import { inertHandlers, sessionHandlers } from "./session"
+import { stashHandlers } from "./stash-writes"
+import { watchHandlers } from "./watch"
 import { worktreeHandlers } from "./worktrees"
 
 export { imageUrl } from "./diff"
 
 export function createDemoBackend(repo: Repository) {
+  const session = sessionHandlers(repo)
   return createDispatcher({
     ...graphHandlers(repo),
     ...historyHandlers(repo),
@@ -21,7 +24,9 @@ export function createDemoBackend(repo: Repository) {
     ...indexHandlers(repo),
     ...refHandlers(repo),
     ...mergePredictionHandlers(repo),
-    ...sessionHandlers(repo),
+    ...session,
+    ...stashHandlers(repo),
+    ...watchHandlers(repo, (key) => session.settings()[key]),
     ...inertHandlers,
   })
 }

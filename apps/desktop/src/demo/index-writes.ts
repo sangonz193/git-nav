@@ -20,7 +20,13 @@ export function indexHandlers(repo: Repository) {
   function updateIndex({ repoPath, paths }: Paths, stage: boolean) {
     const worktree = worktreeAt(repo, repoPath)
     const source = stage ? worktree.files : headFiles(repo, worktree)
-    const available = [...new Set([...worktree.index.keys(), ...source.keys()])]
+    const available = [
+      ...new Set([
+        ...worktree.index.keys(),
+        ...source.keys(),
+        ...(worktree.conflicts?.keys() ?? []),
+      ]),
+    ]
     const selected = new Set<string>()
     for (const input of paths) {
       const path = input.replace(/^\.\//, "").replace(/\/$/, "")
@@ -32,6 +38,7 @@ export function indexHandlers(repo: Repository) {
       for (const match of matches) selected.add(match)
     }
     for (const path of selected) {
+      worktree.conflicts?.delete(path)
       const value = source.get(path)
       if (value) worktree.index.set(path, value)
       else worktree.index.delete(path)
@@ -47,7 +54,7 @@ export function indexHandlers(repo: Repository) {
       const head = peel(repo, worktree.head)
       const current = repo.commits.get(head)
       const branch = attachedBranch(worktree)
-      const expected = indexFingerprint(worktree.index)
+      const expected = indexFingerprint(worktree.index, worktree.conflicts)
       if (
         (current ? head : null) !== (args.headSha ?? null) ||
         branch !== (args.branch ?? null) ||
@@ -55,6 +62,10 @@ export function indexHandlers(repo: Repository) {
       ) {
         throw new Error("The working tree changed. Refresh and try again.")
       }
+      if (worktree.conflicts?.size)
+        return failed(
+          "error: Committing is not possible because you have unmerged files.",
+        )
       const message = cleanMessage(args.message)
       if (!message)
         return failed("Aborting commit due to empty commit message.")

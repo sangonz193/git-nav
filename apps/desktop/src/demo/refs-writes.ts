@@ -8,12 +8,14 @@ import {
   headFiles,
   nextIdentity,
   snapshotRefs,
+  sameEntry,
+  setFile,
 } from "./mutations"
 import { tagObject } from "./objects"
+import { stashPush, stashRestore } from "./stash-writes"
 import {
   refName,
   worktreeAt,
-  type FileEntry,
   type Files,
   type Repository,
   type Worktree,
@@ -49,15 +51,6 @@ function collides(repo: Repository, ref: string, source?: string) {
 
 function collisionReason(ref: string, conflict: string) {
   return `'${conflict}' exists; cannot create '${ref}'`
-}
-
-export function sameEntry(left?: FileEntry, right?: FileEntry) {
-  return left?.oid === right?.oid && left?.mode === right?.mode
-}
-
-export function setFile(files: Files, path: string, entry?: FileEntry) {
-  if (entry) files.set(path, entry)
-  else files.delete(path)
 }
 
 export function worktreeOn(repo: Repository, head: string) {
@@ -112,6 +105,8 @@ export function refHandlers(repo: Repository) {
 
   function checkout({ repoPath, reference, options }: CheckoutArgs) {
     const worktree = worktreeAt(repo, repoPath)
+    if (worktree.conflicts?.size)
+      return failed("error: you need to resolve your current index first")
     const before = snapshotRefs(repo)
     const source = upstream(reference)
     const remote = source?.startsWith("refs/remotes/") ? source : null
@@ -176,6 +171,17 @@ export function refHandlers(repo: Repository) {
     } catch {
       return failed(`fatal: invalid reference: ${reference}`)
     }
+    const stashCount = repo.stashes.length
+    if (options.stash) {
+      const stashed = stashPush(
+        repo,
+        worktree,
+        "git-nav: set aside before checkout",
+        true,
+      )
+      if (stashed.outcome === "failed") return stashed
+    }
+    const madeStash = repo.stashes.length > stashCount
     const refusal = switchFiles(repo, worktree, repo.commits.get(sha)!.files)
     if (refusal) return refusal
     if (create && !options.detach) {
@@ -184,10 +190,15 @@ export function refHandlers(repo: Repository) {
       if (track) repo.upstreams.set(branch, track)
     }
     worktree.head = options.detach ? sha : ref
+    const restored = madeStash ? stashRestore(repo, worktree, 0, "pop") : null
+    const suffix =
+      restored?.outcome === "failed" ?
+        " The set aside changes conflicted, so they are still in the stash and the files carry conflict markers."
+      : ""
     return completed(
       repo,
       before,
-      `Checked out ${options.create ?? (options.detach ? refName(reference) : reference)}.`,
+      `Checked out ${options.create ?? (options.detach ? refName(reference) : reference)}.${suffix}`,
     )
   }
 

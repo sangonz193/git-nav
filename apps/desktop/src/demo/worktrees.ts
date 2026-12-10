@@ -16,18 +16,27 @@ import {
   type Worktree,
 } from "./repository"
 
-function indexRecords(index: Files) {
-  return [...index.keys()]
+function indexRecords(index: Files, conflicts?: Worktree["conflicts"]) {
+  return [...new Set([...index.keys(), ...(conflicts?.keys() ?? [])])]
     .sort()
-    .map((path) => {
-      const { mode, oid } = index.get(path)!
-      return `${mode} ${oid} 0\t${path}\0`
+    .flatMap((path) => {
+      const conflict = conflicts?.get(path)
+      const entries =
+        conflict ?
+          [undefined, conflict.base, conflict.ours, conflict.theirs]
+        : [index.get(path)]
+      return entries.flatMap((entry, stage) =>
+        entry ? [`${entry.mode} ${entry.oid} ${stage}\t${path}\0`] : [],
+      )
     })
     .join("")
 }
 
-export function indexFingerprint(index: Files) {
-  return fingerprint(indexRecords(index))
+export function indexFingerprint(
+  index: Files,
+  conflicts?: Worktree["conflicts"],
+) {
+  return fingerprint(indexRecords(index, conflicts))
 }
 
 export function worktreeHandlers(repo: Repository) {
@@ -35,20 +44,31 @@ export function worktreeHandlers(repo: Repository) {
     [...repo.refs.keys()].filter((ref) => ref.startsWith("refs/heads/")).sort()
   const { ref_divergence } = historyHandlers(repo)
   function changes(worktree: Worktree) {
+    const withoutConflicts = (files: Files) =>
+      new Map([...files].filter(([path]) => !worktree.conflicts?.has(path)))
+    const working = withoutConflicts(worktree.files)
     return {
-      staged: differences(repo, headFiles(repo, worktree), worktree.index),
+      staged: differences(
+        repo,
+        withoutConflicts(headFiles(repo, worktree)),
+        worktree.index,
+      ),
       unstaged: differences(
         repo,
         worktree.index,
-        trackedFiles(worktree.index, worktree.files),
+        trackedFiles(worktree.index, working),
         { worktreeIndex: worktree.index },
       ),
-      untracked: untrackedFiles(repo, worktree.index, worktree.files),
+      untracked: untrackedFiles(repo, worktree.index, working),
     }
   }
   function isDirty(worktree: Worktree) {
     const { staged, unstaged } = changes(worktree)
-    return staged.length > 0 || unstaged.length > 0
+    return (
+      Boolean(worktree.conflicts?.size) ||
+      staged.length > 0 ||
+      unstaged.length > 0
+    )
   }
 
   return {
@@ -60,9 +80,9 @@ export function worktreeHandlers(repo: Repository) {
         branch: attachedBranch(worktree),
         headSha: repo.commits.has(headSha) ? headSha : null,
         headMessage: repo.commits.get(headSha)?.message.trim() || null,
-        indexFingerprint: indexFingerprint(worktree.index),
+        indexFingerprint: indexFingerprint(worktree.index, worktree.conflicts),
         pendingOperation: null,
-        conflicted: [],
+        conflicted: [...(worktree.conflicts?.keys() ?? [])].sort(),
         staged,
         unstaged: [...unstaged, ...untracked],
       } satisfies WorkingTree
@@ -72,7 +92,7 @@ export function worktreeHandlers(repo: Repository) {
       return fingerprint(
         worktree.head,
         peel(repo, worktree.head),
-        indexRecords(worktree.index),
+        indexRecords(worktree.index, worktree.conflicts),
         indexRecords(worktree.files),
       )
     },
@@ -163,7 +183,7 @@ export function worktreeHandlers(repo: Repository) {
             branch: branch ?? "Detached HEAD",
             head: peel(repo, worktree.head),
             isDetached: branch === null,
-            changedFiles: paths.size,
+            changedFiles: paths.size + (worktree.conflicts?.size ?? 0),
             untrackedFiles: untrackedPaths.size,
             pendingOperation: null,
           } satisfies WorktreeStatus

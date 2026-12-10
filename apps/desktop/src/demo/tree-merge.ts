@@ -1,8 +1,8 @@
 import { diffArrays } from "diff"
 import { decodeText } from "./changes"
 import { gitObject } from "./objects"
-import { sameEntry } from "./refs-writes"
-import type { FileEntry, Files, Repository } from "./repository"
+import { sameEntry } from "./mutations"
+import type { FileEntry, Files, IndexConflict, Repository } from "./repository"
 
 type Edit = { start: number; end: number; lines: string[] }
 
@@ -85,12 +85,6 @@ export function mergeText(
     }
   }
   return { text: text + original.slice(cursor).join(""), conflict }
-}
-
-export type IndexConflict = {
-  base?: FileEntry
-  ours?: FileEntry
-  theirs?: FileEntry
 }
 
 export function mergeTrees(

@@ -191,11 +191,15 @@ export function differences(
   )
 }
 
-export function trackedFiles(index: Files, files: Files) {
+export function trackedFiles(index: Pick<Files, "has">, files: Files) {
   return new Map([...files].filter(([path]) => index.has(path)))
 }
 
-export function untrackedFiles(repo: Repository, index: Files, files: Files) {
+export function untrackedFiles(
+  repo: Repository,
+  index: Pick<Files, "has">,
+  files: Files,
+) {
   return [...files.keys()]
     .filter((path) => !index.has(path))
     .sort(gitOrder)

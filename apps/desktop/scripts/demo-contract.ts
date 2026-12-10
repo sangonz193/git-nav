@@ -496,6 +496,42 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
     ] satisfies Case[])
       await compare(read)
   }
+  await compare([
+    "watch_repository",
+    { clientId: "contract", isVisible: false },
+  ])
+  await compare(["unwatch_repository", { clientId: "contract" }])
+  const worktree = repo.worktrees.get(repoPath)!
+  for (const [file, content] of [
+    ["field-log.md", "Reach the river before noon.\n"],
+    ["packing.md", "Pack a rain jacket.\n"],
+  ]) {
+    writeFileSync(join(realPath(repoPath), file), content)
+    worktree.files.set(file, {
+      mode: "100644",
+      oid: repo.store(gitObject("blob", content)),
+    })
+  }
+  await compare(["stage_files", { paths: ["field-log.md"] }])
+  await compare(["working_tree"])
+  for (const action of ["apply", "pop"]) {
+    await compare([
+      "stash_changes",
+      { message: `Contract stash ${action}`, includeUntracked: true },
+    ])
+    await compare(["stash_list"])
+    await compare(["working_tree"])
+    await compare(["repository_fingerprint"])
+    const [{ sha, name }] = await local("stash_list", {
+      repoPath,
+    })
+    await compare(["stash_action", { name, sha, action }])
+    await compare(["working_tree"])
+    await compare(["stash_list"])
+  }
+  const [{ sha, name }] = await local("stash_list", { repoPath })
+  await compare(["stash_action", { name, sha, action: "drop" }])
+  await compare(["stash_list"])
   console.log(
     `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
   )
