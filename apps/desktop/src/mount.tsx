@@ -6,7 +6,7 @@ import "@workspace/shadcn/globals.css"
 import { App } from "./App.tsx"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { SessionGate } from "@/features/sign-in/sign-in"
-import { isDesktop } from "@/lib/ipc"
+import { isDemo, isDesktop } from "@/lib/ipc"
 import { createQueryClient } from "@/lib/query-client"
 
 const queryClient = createQueryClient()
@@ -15,7 +15,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        {isDesktop ?
+        {isDesktop || isDemo ?
           <App />
         : <SessionGate>
             <App />

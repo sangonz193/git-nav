@@ -1,9 +1,9 @@
 import { QueryClient } from "@tanstack/react-query"
 
-import { isDesktop } from "./ipc"
+import { isDemo, isDesktop } from "./ipc"
 
-// The desktop app only talks to its own backend, so being offline must not pause its requests.
-const queryNetworkMode = isDesktop ? "always" : "online"
+// Desktop and demo requests can run offline because they use local backends.
+const queryNetworkMode = isDesktop || isDemo ? "always" : "online"
 
 export function createQueryClient() {
   return new QueryClient({
