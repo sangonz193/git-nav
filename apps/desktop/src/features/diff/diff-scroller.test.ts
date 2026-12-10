@@ -247,6 +247,7 @@ describe("TabVirtualizer", () => {
       files,
       hasNotice: false,
       isFolded: () => false,
+      isNarrow: false,
       keyOf: (file: ChangedFile) => file.newPath!,
       layoutKey: "wide",
       panel: { onDidVisibilityChange: () => ({ dispose() {} }) },

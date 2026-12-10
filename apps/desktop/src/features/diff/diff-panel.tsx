@@ -480,12 +480,12 @@ function DiffPanelContent({
     anchorAt,
     holdPlace,
     expansions,
-    height,
     items,
     measure,
     observeCard,
     scrollToFile,
     setScroller,
+    stackStyle,
     virtualizer,
   } = useDiffScroller({
     allExpanded,
@@ -493,7 +493,11 @@ function DiffPanelContent({
     files,
     hasNotice: Boolean(error),
     isFolded,
-    layoutKey: isDrawerLayout,
+    isNarrow,
+    layoutKey:
+      isDrawerLayout ? "drawer"
+      : isNarrow ? "narrow"
+      : "wide",
     keyOf: fileKey,
     panel: api,
     request,
@@ -1020,7 +1024,8 @@ function DiffPanelContent({
       <div className="diff-view-container" ref={setScroller}>
         <div
           className="diff-file-stack"
-          style={files.length ? { height } : undefined}
+          data-narrow={isNarrow || undefined}
+          style={stackStyle}
         >
           {error && (
             <div
