@@ -138,10 +138,22 @@ assert.equal(input.value, "")
 assert.equal(listed().length, 2)
 assert.equal((await press("Escape")).defaultPrevented, false)
 
-assert.equal(
-  container.querySelector("[cmdk-list]")!.getAttribute("aria-label"),
-  "Projects",
-)
+const list = container.querySelector("[cmdk-list]")!
+assert.equal(list.getAttribute("aria-label"), "Projects")
+function highlightShown() {
+  return container
+    .querySelector('[cmdk-item][data-selected="true"]')!
+    .className.includes("data-selected:bg-sidebar-accent/60")
+}
+await act(async () => input.blur())
+assert.equal(highlightShown(), false)
+await act(async () => (list as typeof input).focus())
+assert.equal(highlightShown(), true)
+selected.length = 0
+await press("ArrowDown", {}, list)
+assert.equal(highlighted(), "/code/other")
+await press("Enter", {}, list)
+assert.deepEqual(selected, [projects[1]])
 
 await act(async () => root.unmount())
 await window.happyDOM.close()
