@@ -125,6 +125,50 @@
   display: none;
 }
 
+@property --tab-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tab-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes tab-fade {
+  from {
+    --tab-fade-start: 0px;
+    --tab-fade-end: 24px;
+  }
+  10%,
+  90% {
+    --tab-fade-start: 24px;
+    --tab-fade-end: 24px;
+  }
+  to {
+    --tab-fade-start: 24px;
+    --tab-fade-end: 0px;
+  }
+}
+
+/* A strip that fits has no scroll timeline, so the fades keep their 0px initial values. */
+@supports (animation-timeline: scroll(self inline)) {
+  .git-nav-dockview-theme .dv-tabs-container,
+  .phone-tab-strip [role="tablist"] {
+    animation: tab-fade linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--tab-fade-start),
+      #000 calc(100% - var(--tab-fade-end)),
+      transparent
+    );
+  }
+}
+
 .git-nav-dockview-theme .dv-tab {
   border-radius: var(--radius-md);
   cursor: default;
