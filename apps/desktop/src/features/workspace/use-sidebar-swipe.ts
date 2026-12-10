@@ -67,7 +67,7 @@ export function sidebarSwipeVelocity(samples: Sample[], release: Sample) {
     : 0
 }
 
-function anotherDialogOrMenuOpen(panel: HTMLElement | null) {
+export function anotherDialogOrMenuOpen(panel: HTMLElement | null) {
   return Array.from(
     document.querySelectorAll(
       ':is([role="dialog"], [role="alertdialog"], [role="menu"])[data-state="open"]',

@@ -69,11 +69,7 @@ export function repositoryShortcutIndex(
   nativeMenu: boolean,
   count: number,
 ) {
-  const modifier =
-    nativeMenu ?
-      event.metaKey && !event.ctrlKey
-    : event.ctrlKey && !event.metaKey
-  if (!modifier || event.altKey) {
+  if (!hasCommandModifier(event, nativeMenu) || event.altKey) {
     return null
   }
   const digit =
@@ -90,15 +86,29 @@ export function repositoryShortcutDigit(index: number, count: number) {
   return index === count - 1 ? 9 : null
 }
 
-export function togglesSidebar(event: ShortcutEvent, nativeMenu: boolean) {
-  const modifier =
-    nativeMenu ?
+function hasCommandModifier(event: ShortcutEvent, nativeMenu: boolean) {
+  return nativeMenu ?
       event.metaKey && !event.ctrlKey
     : event.ctrlKey && !event.metaKey
+}
+
+export function togglesSidebar(event: ShortcutEvent, nativeMenu: boolean) {
   return (
-    modifier &&
+    hasCommandModifier(event, nativeMenu) &&
     !event.altKey &&
     !event.shiftKey &&
     event.key.toLowerCase() === "b"
+  )
+}
+
+export function focusesProjectFilter(
+  event: ShortcutEvent,
+  nativeMenu: boolean,
+) {
+  return (
+    hasCommandModifier(event, nativeMenu) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === "p"
   )
 }

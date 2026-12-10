@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import {
   closesTab,
   desktopAppShortcut,
+  focusesProjectFilter,
   reopensTab,
   repositoryShortcutDigit,
   repositoryShortcutIndex,
@@ -216,6 +217,26 @@ describe("sidebar shortcut", () => {
     expect(togglesSidebar(key({ ctrlKey: true }), false)).toBeTrue()
     expect(
       togglesSidebar(key({ metaKey: true, shiftKey: true }), true),
+    ).toBeFalse()
+  })
+})
+
+describe("project filter shortcut", () => {
+  const key = (overrides: Partial<KeyboardEvent>) => ({
+    altKey: false,
+    ctrlKey: false,
+    key: "p",
+    metaKey: false,
+    shiftKey: false,
+    ...overrides,
+  })
+
+  test("uses Command on macOS and Ctrl elsewhere", () => {
+    expect(focusesProjectFilter(key({ metaKey: true }), true)).toBeTrue()
+    expect(focusesProjectFilter(key({ ctrlKey: true }), true)).toBeFalse()
+    expect(focusesProjectFilter(key({ ctrlKey: true }), false)).toBeTrue()
+    expect(
+      focusesProjectFilter(key({ metaKey: true, shiftKey: true }), true),
     ).toBeFalse()
   })
 })

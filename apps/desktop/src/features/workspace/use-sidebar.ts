@@ -68,6 +68,10 @@ export function useSidebar() {
     () => (isMobile ? setMobileOpen : setCollapsed)((current) => !current),
     [isMobile],
   )
+  const show = useCallback(() => {
+    if (isMobile) setMobileOpen(true)
+    else setCollapsed(false)
+  }, [isMobile])
   const resize = useCallback((proposed: number) => {
     const folds = proposed < SIDEBAR_MIN_WIDTH / 2
     setCollapsed(folds)
@@ -100,6 +104,7 @@ export function useSidebar() {
     mobileOpen,
     resize,
     setMobileOpen,
+    show,
     toggle,
     width,
   }

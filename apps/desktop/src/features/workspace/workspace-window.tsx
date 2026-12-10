@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { useCallback, useEffect, useMemo, useRef } from "react"
+import { flushSync } from "react-dom"
 
 import { isDesktop } from "@/lib/ipc"
 import { closeRepositoryWindowAfterSaving } from "@/lib/repository-layout"
@@ -9,6 +10,7 @@ import {
   SheetTitle,
 } from "@workspace/shadcn/components/sheet"
 import {
+  focusesProjectFilter,
   repositoryShortcutIndex,
   usesNativeMenu,
 } from "../app-menu/app-menu-shortcuts"
@@ -18,7 +20,7 @@ import { RepositorySidebar } from "./repository-sidebar"
 import { SidebarHandle } from "./sidebar-handle"
 import { SidebarToggleContext } from "./sidebar-toggle-context"
 import { useSidebar } from "./use-sidebar"
-import { useSidebarSwipe } from "./use-sidebar-swipe"
+import { anotherDialogOrMenuOpen, useSidebarSwipe } from "./use-sidebar-swipe"
 import { useWorkspace } from "./use-workspace"
 
 export function WorkspaceWindow() {
@@ -155,6 +157,21 @@ export function WorkspaceWindow() {
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [show])
+
+  const { show: showSidebar } = sidebar
+  useEffect(() => {
+    if (!isDesktop) return
+    const nativeMenu = usesNativeMenu(navigator.userAgent)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!focusesProjectFilter(event, nativeMenu)) return
+      if (anotherDialogOrMenuOpen(sheetContent.current)) return
+      event.preventDefault()
+      flushSync(showSidebar)
+      projectFilter.current?.focus()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [showSidebar])
 
   if (!state) return null
 

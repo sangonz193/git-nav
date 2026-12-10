@@ -346,6 +346,11 @@ export function RepositorySidebar({
               ref={filterRef}
             />
           </CommandPrimitive.Input>
+          {isDesktop && !query && (
+            <InputGroupAddon align="inline-end">
+              <kbd className="font-sans text-xs">{shortcutPrefix}P</kbd>
+            </InputGroupAddon>
+          )}
         </InputGroup>
         <CommandList className="max-h-none flex-1 px-1.5 pb-2 [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5">
           {matches.map(({ project, index }) => {
