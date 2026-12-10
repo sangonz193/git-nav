@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::{path::PathBuf, time::SystemTime, time::UNIX_EPOCH};
 use crate::storage::data_dir;
 use crate::git::{
-    EMPTY_TREE_REF, WORKTREE_REF, git_output, git_result, primary_revision, project_id, ref_label, resolve_commit,
+    EMPTY_TREE_REF, WORKTREE_REF, git_output, git_result, git_result_with_stdin, primary_revision, project_id, ref_label, resolve_commit,
     resolve_diff_base,
 };
 use crate::diff::{ChangedFile, changed_files, image_source, worktree_changed_files};
@@ -18,13 +18,35 @@ pub(crate) struct Comparison {
 }
 
 #[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum ComparisonResult {
+    Compared(Comparison),
+    MissingRef {
+        #[serde(rename = "missingRef")]
+        reference: String,
+    },
+}
+
+#[derive(Debug)]
+enum ComparisonError {
+    MissingRef(String),
+    Other(String),
+}
+
+impl From<String> for ComparisonError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchSelection {
     base_ref: String,
     head_ref: String,
 }
 
-fn comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_base: bool, ignore_whitespace: bool) -> Result<Comparison, String> {
+fn comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_base: bool, ignore_whitespace: bool) -> Result<Comparison, ComparisonError> {
     let comparison = resolved_comparison(repo_path, base_ref, head_ref, merge_base, ignore_whitespace)?;
     crate::previews::warm(image_sources(repo_path, &comparison.base_sha, &comparison.head_sha, &comparison.files));
     Ok(comparison)
@@ -42,7 +64,34 @@ pub(crate) fn image_sources(repo_path: &str, base_sha: &str, head_sha: &str, fil
         .collect()
 }
 
-fn resolved_comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_base: bool, ignore_whitespace: bool) -> Result<Comparison, String> {
+fn resolve_compared_ref(repo_path: &str, reference: &str) -> Result<String, ComparisonError> {
+    resolve_commit(repo_path, reference).map_err(|message| {
+        let missing = !matches!(reference, "HEAD" | "@")
+            && !reference.contains(['\n', '~', '^', ':'])
+            && !reference.contains("@{")
+            && git_result_with_stdin(repo_path, &["cat-file", "--batch-check"], format!("{reference}\n").as_bytes())
+                .is_ok_and(|output| {
+                    output.status.success()
+                        && output.stderr.is_empty()
+                        && output.stdout == format!("{reference} missing\n").as_bytes()
+                });
+        if missing {
+            ComparisonError::MissingRef(reference.to_string())
+        } else {
+            ComparisonError::Other(message)
+        }
+    })
+}
+
+fn resolve_compared_base(repo_path: &str, base_ref: &str, head_sha: &str) -> Result<String, ComparisonError> {
+    if base_ref == EMPTY_TREE_REF {
+        Ok(resolve_diff_base(repo_path, base_ref, head_sha)?)
+    } else {
+        resolve_compared_ref(repo_path, base_ref)
+    }
+}
+
+fn resolved_comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_base: bool, ignore_whitespace: bool) -> Result<Comparison, ComparisonError> {
     let is_worktree = head_ref == WORKTREE_REF;
     // The working tree has no commit of its own, so the checkout it sits on stands in for it as the
     // side the fork point is measured from.
@@ -50,7 +99,7 @@ fn resolved_comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_ba
         let head_commit_sha = (merge_base || base_ref == EMPTY_TREE_REF)
             .then(|| resolve_commit(repo_path, "HEAD"))
             .transpose()?;
-        let resolved_base_sha = resolve_diff_base(repo_path, base_ref, head_commit_sha.as_deref().unwrap_or_default())?;
+        let resolved_base_sha = resolve_compared_base(repo_path, base_ref, head_commit_sha.as_deref().unwrap_or_default())?;
         let base_sha = if merge_base && base_ref != EMPTY_TREE_REF {
             merge_base_for_commits(repo_path, &resolved_base_sha, head_commit_sha.as_deref().unwrap(), base_ref, "HEAD")?
         } else {
@@ -62,8 +111,8 @@ fn resolved_comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_ba
             head_sha: WORKTREE_REF.to_string(),
         });
     }
-    let head_commit_sha = resolve_commit(repo_path, head_ref)?;
-    let resolved_base_sha = resolve_diff_base(repo_path, base_ref, &head_commit_sha)?;
+    let head_commit_sha = resolve_compared_ref(repo_path, head_ref)?;
+    let resolved_base_sha = resolve_compared_base(repo_path, base_ref, &head_commit_sha)?;
     let base_sha = if merge_base && base_ref != EMPTY_TREE_REF {
         merge_base_for_commits(repo_path, &resolved_base_sha, &head_commit_sha, base_ref, head_ref)?
     } else {
@@ -78,8 +127,12 @@ fn resolved_comparison(repo_path: &str, base_ref: &str, head_ref: &str, merge_ba
 
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
-pub(crate) fn compare_refs(repo_path: String, base_ref: String, head_ref: String, merge_base: bool, ignore_whitespace: bool) -> Result<Comparison, String> {
-    comparison(&repo_path, &base_ref, &head_ref, merge_base, ignore_whitespace)
+pub(crate) fn compare_refs(repo_path: String, base_ref: String, head_ref: String, merge_base: bool, ignore_whitespace: bool) -> Result<ComparisonResult, String> {
+    match comparison(&repo_path, &base_ref, &head_ref, merge_base, ignore_whitespace) {
+        Ok(comparison) => Ok(ComparisonResult::Compared(comparison)),
+        Err(ComparisonError::MissingRef(reference)) => Ok(ComparisonResult::MissingRef { reference }),
+        Err(ComparisonError::Other(message)) => Err(message),
+    }
 }
 
 const VIEWED_COMPARISON_LIMIT: i64 = 50;
@@ -604,7 +657,86 @@ mod tests {
         let result = comparison(&path, "main", "unrelated", true, false);
         remove_scratch_repository(&path);
 
-        assert!(matches!(result, Err(message) if message == "Could not find a merge base for main and unrelated."));
+        assert!(matches!(result, Err(ComparisonError::Other(message)) if message == "Could not find a merge base for main and unrelated."));
+    }
+
+    #[tokio::test]
+    async fn identifies_a_deleted_ref_on_either_side_over_http() {
+        let (path, run) = scratch_repository("missing-comparison-ref");
+        run(&["commit", "--quiet", "--allow-empty", "-m", "initial"]);
+        run(&["branch", "feature"]);
+        run(&["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+        run(&["branch", "--delete", "feature"]);
+        run(&["update-ref", "-d", "refs/remotes/origin/feature"]);
+
+        for (base, head, missing) in [
+            ("HEAD", "feature", "feature"),
+            ("refs/remotes/origin/feature", "HEAD", "refs/remotes/origin/feature"),
+            ("feature", WORKTREE_REF, "feature"),
+        ] {
+            let args = serde_json::from_value(serde_json::json!({
+                "repoPath": path,
+                "baseRef": base,
+                "headRef": head,
+                "mergeBase": true,
+                "ignoreWhitespace": false,
+            })).unwrap();
+            let Ok(axum::Json(result)) = __http_compare_refs(axum::Json(args)).await else {
+                panic!("Comparison did not identify {missing}");
+            };
+            assert_eq!(result, serde_json::json!({ "missingRef": missing }));
+        }
+        remove_scratch_repository(&path);
+        assert!(compare_refs(path, "HEAD".to_string(), "feature".to_string(), false, false).is_err());
+    }
+
+    #[test]
+    fn preserves_the_git_error_for_ambiguous_commit_ids() {
+        let repo = tempfile::tempdir().unwrap();
+        let path = repo.path().to_str().unwrap();
+        assert!(git_result(path, &["init", "--quiet", "--object-format=sha1"]).unwrap().status.success());
+        for number in [253, 289] {
+            let commit = format!(
+                "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n\
+                 author Test <test@example.com> 1700000000 +0000\n\
+                 committer Test <test@example.com> 1700000000 +0000\n\n\
+                 Commit {number}\n"
+            );
+            let output = git_result_with_stdin(path, &["hash-object", "-t", "commit", "-w", "--stdin"], commit.as_bytes()).unwrap();
+            assert!(output.status.success() && output.stdout.starts_with(b"0c49"));
+        }
+
+        for reference in ["0c49", "0c49^{commit}"] {
+            let original = resolve_commit(path, reference).unwrap_err();
+            let result = compare_refs(path.to_string(), "HEAD".to_string(), reference.to_string(), false, false);
+            assert_eq!(result.err(), Some(original));
+        }
+    }
+
+    #[test]
+    fn preserves_the_git_error_for_a_revision_before_the_first_commit() {
+        let (path, run) = scratch_repository("compare-before-first-commit");
+        run(&["commit", "--quiet", "--allow-empty", "-m", "initial"]);
+
+        let original = resolve_commit(&path, "HEAD~1").unwrap_err();
+        let result = compare_refs(path.clone(), "HEAD~1".to_string(), "HEAD".to_string(), false, false);
+        remove_scratch_repository(&path);
+
+        assert_eq!(result.err(), Some(original));
+    }
+
+    #[test]
+    fn preserves_the_git_error_when_comparing_an_unborn_head_to_the_worktree() {
+        let (path, run) = scratch_repository("compare-unborn-head");
+        run(&["commit", "--quiet", "--allow-empty", "-m", "initial"]);
+        run(&["checkout", "--quiet", "--orphan", "unborn"]);
+
+        for reference in ["HEAD", "@"] {
+            let original = resolve_commit(&path, reference).unwrap_err();
+            let result = compare_refs(path.clone(), reference.to_string(), WORKTREE_REF.to_string(), false, false);
+            assert_eq!(result.err(), Some(original));
+        }
+        remove_scratch_repository(&path);
     }
 
     #[test]
@@ -634,7 +766,7 @@ mod tests {
         fs::write(Path::new(&path).join(".gitignore"), "ignored.txt\n").unwrap();
         write("ignored.txt", "invisible\n");
 
-        let comparison = compare_refs(path.clone(), "HEAD".to_string(), WORKTREE_REF.to_string(), false, false).unwrap();
+        let comparison = comparison(&path, "HEAD", WORKTREE_REF, false, false).unwrap();
         let untracked = diff_file(path.clone(), comparison.base_sha.clone(), comparison.head_sha.clone(), None, Some("untracked.txt".to_string()), false);
         let modified = diff_file(path.clone(), comparison.base_sha.clone(), comparison.head_sha.clone(), Some("kept.txt".to_string()), Some("kept.txt".to_string()), false);
         fs::remove_dir_all(&path).unwrap();
@@ -683,10 +815,10 @@ mod tests {
                 file.is_binary,
             ).unwrap()
         };
-        let comparison = compare_refs(path.clone(), "HEAD".to_string(), WORKTREE_REF.to_string(), false, false).unwrap();
-        let image = load_diff(&comparison, "shot.png");
-        let other = load_diff(&comparison, "blob.bin");
-        let untracked = load_diff(&comparison, "fresh.png");
+        let worktree = comparison(&path, "HEAD", WORKTREE_REF, false, false).unwrap();
+        let image = load_diff(&worktree, "shot.png");
+        let other = load_diff(&worktree, "blob.bin");
+        let untracked = load_diff(&worktree, "fresh.png");
         let served = |content: &Option<crate::diff::BinaryContent>| {
             content.as_ref().and_then(|content| content.image_token.as_deref()).map(|token| response(token).into_body())
         };
@@ -700,9 +832,9 @@ mod tests {
         write("large.png", &large);
         run(&["add", "large.png"]);
         run(&["commit", "--quiet", "--message", "large image"]);
-        let committed = compare_refs(path.clone(), "HEAD~2".to_string(), "HEAD~1".to_string(), false, false).unwrap();
+        let committed = comparison(&path, "HEAD~2", "HEAD~1", false, false).unwrap();
         let committed_image = load_diff(&committed, "shot.png");
-        let large_comparison = compare_refs(path.clone(), "HEAD~1".to_string(), "HEAD".to_string(), false, false).unwrap();
+        let large_comparison = comparison(&path, "HEAD~1", "HEAD", false, false).unwrap();
         let large_image = load_diff(&large_comparison, "large.png");
         #[cfg(unix)]
         let outside = format!("{path}-outside.png");
@@ -713,7 +845,7 @@ mod tests {
             std::os::unix::fs::symlink(&outside, Path::new(&path).join("shot.png")).unwrap();
         }
         #[cfg(unix)]
-        let symlinked_comparison = compare_refs(path.clone(), "HEAD".to_string(), WORKTREE_REF.to_string(), false, false).unwrap();
+        let symlinked_comparison = comparison(&path, "HEAD", WORKTREE_REF, false, false).unwrap();
         #[cfg(unix)]
         let symlinked_image = load_diff(&symlinked_comparison, "shot.png");
         remove_scratch_repository(&path);
