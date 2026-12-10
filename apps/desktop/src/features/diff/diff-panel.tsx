@@ -157,6 +157,7 @@ type LoadedComparison = {
   path: string
   refs: SelectedRefs
 }
+type MissingComparison = { missingRef: string }
 
 type BranchSelection = {
   baseRef: string
@@ -270,7 +271,14 @@ function DiffPanelContent({
   const [loadedComparison, setLoadedComparison] =
     useState<LoadedComparison | null>(null)
   const comparison = loadedComparison?.comparison ?? null
-  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<
+    string | (MissingComparison & { refs: SelectedRefs }) | null
+  >(null)
+  const missingRef =
+    typeof notice !== "string" && notice?.refs === refs ?
+      notice.missingRef
+    : null
+  const error = typeof notice === "string" ? notice : missingRef
   const [userPreferences, setUserPreferences] =
     useState<DiffPanelUserPreferences>(
       () => params.userPreferences ?? lastUsedPreferences,
@@ -305,6 +313,7 @@ function DiffPanelContent({
   const [isSidebarOpen, setIsSidebarOpen] = useState(
     userPreferences.fileTreeOpen ?? true,
   )
+  const showSidebar = isSidebarOpen && missingRef === null
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(
     params.selectedFilePath ?? null,
   )
@@ -554,7 +563,7 @@ function DiffPanelContent({
     )
     fingerprint
       .then(() =>
-        invoke<Comparison>("compare_refs", {
+        invoke<Comparison | MissingComparison>("compare_refs", {
           repoPath: worktreePath,
           baseRef: refs.base,
           headRef: refs.head,
@@ -565,6 +574,11 @@ function DiffPanelContent({
       .then((nextComparison) => {
         compared = true
         if (!cancelled) {
+          if ("missingRef" in nextComparison) {
+            setLoadedComparison(null)
+            setNotice({ ...nextComparison, refs })
+            return
+          }
           const keys = nextComparison.files.map(fileKey)
           setExpanded((current) => carriedKeys(current, keys))
           setAllExpanded((current) => carriedKeys(current, keys))
@@ -584,12 +598,12 @@ function DiffPanelContent({
                 refs,
               },
           )
-          setError(null)
+          setNotice(null)
         }
       })
       .catch((message: unknown) => {
         if (!cancelled) {
-          setError(String(message))
+          setNotice(String(message))
         }
       })
       .finally(() =>
@@ -765,7 +779,7 @@ function DiffPanelContent({
           setWorktreePath(path)
           api.setTitle(branchRangeTitle(selected))
         })
-        .catch((message: unknown) => setError(String(message)))
+        .catch((message: unknown) => setNotice(String(message)))
       setPicker(null)
     },
     [api, clearFileSelection],
@@ -1028,7 +1042,14 @@ function DiffPanelContent({
               data-index={0}
               ref={files.length ? measure : undefined}
             >
-              <p className="diff-empty text-destructive">{error}</p>
+              <p className="diff-empty text-destructive">
+                {missingRef === null ?
+                  error
+                : <>
+                    <code>{refLabel(missingRef)}</code> no longer exists
+                  </>
+                }
+              </p>
             </div>
           )}
           {!comparison && !error && (
@@ -1106,12 +1127,11 @@ function DiffPanelContent({
 
   const toolbar = (
     <div className="diff-toolbar" ref={setToolbarElement}>
-      <Hinted
-        hint={isSidebarOpen ? "Hide changed files" : "Show changed files"}
-      >
+      <Hinted hint={showSidebar ? "Hide changed files" : "Show changed files"}>
         <Button
-          aria-expanded={isSidebarOpen}
+          aria-expanded={showSidebar}
           aria-label="Toggle changed files"
+          disabled={missingRef !== null}
           onClick={() => {
             toggleFileTree()
           }}
@@ -1297,13 +1317,13 @@ function DiffPanelContent({
 
   const narrowContent = (
     <div className="diff-content">
-      {isSidebarOpen && (
+      {showSidebar && (
         <div
           className="diff-drawer-backdrop"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}
-      {isSidebarOpen && <div className="diff-drawer">{sidebar}</div>}
+      {showSidebar && <div className="diff-drawer">{sidebar}</div>}
       {diffScroll}
     </div>
   )
@@ -1317,7 +1337,7 @@ function DiffPanelContent({
             {narrowContent}
           </>
         : <ResizablePanelGroup orientation="horizontal">
-            {isSidebarOpen && (
+            {showSidebar && (
               <>
                 <ResizablePanel defaultSize={280} maxSize={480} minSize={200}>
                   {sidebar}
