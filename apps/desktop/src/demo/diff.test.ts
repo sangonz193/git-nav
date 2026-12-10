@@ -5,9 +5,11 @@ import {
   INDEX_REF,
   WORKTREE_REF,
 } from "../lib/repository-constants"
-import { imageUrl, invoke } from "./backend"
-import { repository } from "./seed"
+import { imageUrl, createDemoBackend } from "./backend"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
+const repository = seedRepository(fixedSeedAnchor)
+const invoke = createDemoBackend(repository)
 const repoPath = repository.path
 
 test("serves both sides of a changed PNG", async () => {

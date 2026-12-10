@@ -61,7 +61,8 @@ export function cleanMessage(message: string) {
 }
 
 export function nextIdentity(repo: Repository) {
-  return { ...repo.identity, timestamp: ++repo.clock }
+  repo.clock = Math.max(repo.clock + 1, repo.wallClock?.() ?? repo.clock)
+  return { ...repo.identity, timestamp: repo.clock }
 }
 
 export function sameEntry(left?: FileEntry, right?: FileEntry) {

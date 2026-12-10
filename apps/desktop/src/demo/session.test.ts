@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("opens Fieldnotes in the window and persists changes for the current session", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const project = `${repo.path}/.git`
   const startup = { label: "main", active: { project } }
@@ -20,7 +20,7 @@ test("opens Fieldnotes in the window and persists changes for the current sessio
 })
 
 test("isolates layouts by client and settings by session", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const project = `${repo.path}/.git`
   const layout = { active: "graph" }
@@ -52,7 +52,7 @@ test("isolates layouts by client and settings by session", async () => {
 })
 
 test("reports that worktrees cannot be opened in an external app", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   await expect(
     invoke("open_worktree", { path: repo.path, target: "vscode" }),

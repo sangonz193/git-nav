@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { mergePredictionHandlers } from "./merge-prediction"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 import { mergeText } from "./tree-merge"
 
 test("combines separated edits and marks competing edits", () => {
@@ -26,7 +26,7 @@ test("combines separated edits and marks competing edits", () => {
 })
 
 test("reports an unknown merge prediction for unrelated histories", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const head = repo.refs.get("refs/heads/main")!
   const unrelated = repo.storeCommit({
     ...repo.commits.get(head)!,

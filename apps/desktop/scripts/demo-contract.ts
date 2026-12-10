@@ -10,7 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createDemoBackend, imageUrl } from "../src/demo/backend"
 import { gitObject } from "../src/demo/objects"
-import { seedRepository } from "../src/demo/seed"
+import { fixedSeedAnchor, seedRepository } from "../src/demo/seed"
 import type { SyncStatus } from "../src/lib/generated/SyncStatus"
 import type { OperationResult } from "../src/lib/generated/OperationResult"
 import type { FileDiff } from "../src/lib/generated/FileDiff"
@@ -169,7 +169,7 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
     { mode: 0o700 },
   )
   writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "")
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   mkdirSync(pullsDirectory)
   const pulls = repo.pullRequests.map((pr) => ({
     number: pr.number,

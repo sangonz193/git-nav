@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test"
 import { gitObject } from "./objects"
 import { createDemoBackend } from "./backend"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("conflicting merges abort without moving the branch or touching checkouts", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const repoPath = repo.path
   await invoke("stash_changes", { repoPath, includeUntracked: true })
@@ -23,7 +23,7 @@ test("conflicting merges abort without moving the branch or touching checkouts",
 })
 
 test("refuses to overwrite an untracked file while fast-forwarding a merge", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const worktree = repo.worktrees.get("/demo/fieldnotes-photos")!
   const tip = repo.refs.get(worktree.head)!

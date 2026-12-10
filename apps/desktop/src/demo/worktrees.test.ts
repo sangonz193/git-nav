@@ -1,12 +1,14 @@
 import assert from "node:assert/strict"
 import { expect, test } from "bun:test"
 import { WORKTREE_REF } from "../lib/repository-constants"
-import { invoke } from "./backend"
+import { createDemoBackend } from "./backend"
 import { fingerprint } from "./fingerprint"
 import { gitObject } from "./objects"
-import { seedRepository, repository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 import { worktreeHandlers } from "./worktrees"
 
+const repository = seedRepository(fixedSeedAnchor)
+const invoke = createDemoBackend(repository)
 const repoPath = repository.path
 
 test("distinguishes staged renames, binary edits and untracked files", async () => {
@@ -44,7 +46,7 @@ test("distinguishes staged renames, binary edits and untracked files", async () 
 
 test("fingerprints Git's index bytes and detects same-size working edits", () => {
   expect(fingerprint("abc")).toBe("5378393838603134665")
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const { working_tree_fingerprint } = worktreeHandlers(repo)
   const before = working_tree_fingerprint({ repoPath })
   const files = repo.worktrees.get(repoPath)!.files
@@ -56,7 +58,7 @@ test("fingerprints Git's index bytes and detects same-size working edits", () =>
 })
 
 test("labels a detached worktree as Detached HEAD", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const worktree = repo.worktrees.get(repo.path)!
   worktree.head = repo.refs.get(worktree.head)!
   const [status] = worktreeHandlers(repo).worktree_status({

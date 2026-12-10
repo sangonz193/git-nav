@@ -11,7 +11,6 @@ import { refHandlers } from "./refs-writes"
 import { remoteWriteHandlers } from "./remote-writes"
 import { replayHandlers } from "./replay"
 import type { Repository } from "./repository"
-import { repository } from "./seed"
 import { inertHandlers, sessionHandlers } from "./session"
 import { stashHandlers } from "./stash-writes"
 import { watchHandlers } from "./watch"
@@ -40,5 +39,3 @@ export function createDemoBackend(repo: Repository) {
     ...inertHandlers,
   })
 }
-
-export const invoke = createDemoBackend(repository)

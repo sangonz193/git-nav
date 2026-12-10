@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("staging invalidates stale commits and amend preserves the parent and author", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const read = () => invoke("working_tree", { repoPath })

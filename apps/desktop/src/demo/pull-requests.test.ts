@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("returns pull requests in branch order using the frontend fields", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const result = await invoke("branch_pull_requests", {
     repoPath: repo.path,

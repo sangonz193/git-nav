@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("fetch discovers the independent origin tip and pull updates a tracking branch", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const repoPath = repo.path
   const old = repo.refs.get("refs/remotes/origin/feature/gpx")
@@ -26,7 +26,7 @@ const push = {
 const checkout = { create: null, detach: false, track: false, stash: false }
 
 test("force push refuses a stale lease even when the remote can fast-forward", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const remote = repo.remoteRefs.get("origin")!
   const current = remote.get(gpx)!
@@ -52,7 +52,7 @@ test("force push refuses a stale lease even when the remote can fast-forward", a
 })
 
 test("force push requires that the branch contained the fetched remote tip", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const remote = repo.remoteRefs.get("origin")!
@@ -83,7 +83,7 @@ test("force push requires that the branch contained the fetched remote tip", asy
 })
 
 test("pushes a tag without creating a tracking branch", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const tag = "refs/tags/v0.8.0"
   await expect(
@@ -98,7 +98,7 @@ test("pushes a tag without creating a tracking branch", async () => {
 })
 
 test("pull updates a checked-out branch and refuses to merge an unmerged index", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const path = "src/gpx.ts"
@@ -136,7 +136,7 @@ test("pull updates a checked-out branch and refuses to merge an unmerged index",
 })
 
 test("deleting a ref clears its previous tips when cleaning up or undoing creation", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const clean = repo.refs.get(gpx)!

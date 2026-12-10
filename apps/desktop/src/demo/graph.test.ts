@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { graphHandlers, laneLayout } from "./graph"
 import { resolve } from "./history"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("reserves the default lane and joins both sides of a merge", () => {
   const layout = laneLayout("merge")
@@ -22,7 +22,7 @@ test("reserves the default lane and joins both sides of a merge", () => {
 })
 
 test("windows the graph without changing lane positions or including stash commits", () => {
-  const repository = seedRepository()
+  const repository = seedRepository(fixedSeedAnchor)
   const { stream_commit_graph: stream } = graphHandlers(repository)
   const repoPath = repository.path
   const whole = stream({ repoPath })
@@ -45,7 +45,7 @@ test("keeps lane zero reserved across unrelated root commits", () => {
 })
 
 test("walks without a reservation if the default branch is missing", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   repo.defaultBranch = "refs/heads/deleted"
   const graph = graphHandlers(repo)
   const { batches } = graph.stream_commit_graph({ repoPath: repo.path })
@@ -55,7 +55,7 @@ test("walks without a reservation if the default branch is missing", () => {
 })
 
 test("resolves symbolic remote HEAD and decorates its published commit", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const revision = (name: string) => resolve(repo, repo.path, name)
   const published = revision("origin/main")
   expect(revision("origin")).toBe(published)
@@ -70,7 +70,7 @@ test("resolves symbolic remote HEAD and decorates its published commit", () => {
 })
 
 test("resolves stash and heads/main relative to refs", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   expect(resolve(repo, repo.path, "stash")).toBe(repo.stashes[0].sha)
   expect(resolve(repo, repo.path, "heads/main")).toBe(
     repo.refs.get("refs/heads/main")!,

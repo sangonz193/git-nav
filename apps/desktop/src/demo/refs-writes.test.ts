@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("checkout protects another worktree's branch and the current dirty files", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const options = { detach: false, track: false, stash: false, create: null }
   await expect(
@@ -32,7 +32,7 @@ test("checkout protects another worktree's branch and the current dirty files", 
 })
 
 test("renames a branch into its own former namespace", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const invoke = createDemoBackend(repo)
   const tip = repo.refs.get("refs/heads/feature/gpx")!
   await expect(
@@ -47,7 +47,7 @@ test("renames a branch into its own former namespace", async () => {
 })
 
 test("strips annotation comments and rejects invalid names and overrides", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   await invoke("create_tag", {

@@ -8,10 +8,10 @@ import type { CommandMap } from "./generated/CommandMap"
 
 export const isDemo = import.meta.env.MODE === "demo"
 
-let demoBackend: typeof import("../demo/backend") | undefined
+let demoBackend: typeof import("../demo/browser") | undefined
 const loadDemo =
   isDemo ?
-    import("../demo/backend").then((backend) => (demoBackend = backend))
+    import("../demo/browser").then((backend) => (demoBackend = backend))
   : null
 
 export const isDesktop =

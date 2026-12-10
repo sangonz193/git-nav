@@ -2,10 +2,10 @@ import { expect, test } from "bun:test"
 import { gitObject } from "./objects"
 import { replayHandlers } from "./replay"
 import { subject } from "./repository"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("rebase preserves the author and reports the changed branch tip", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const oldHead = repo.refs.get("refs/heads/feature/photos")!
   repo.refs.set("refs/heads/replay", oldHead)
   const origin = repo.refs.get("refs/remotes/origin/main")!
@@ -26,7 +26,7 @@ test("rebase preserves the author and reports the changed branch tip", () => {
 })
 
 test("rebase preserves topology across the seed's compact trail merge", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const worktree = repo.worktrees.get(repo.path)!
   const original = repo.commits.get(repo.refs.get(worktree.head)!)!.files
   worktree.index = new Map(original)
@@ -58,7 +58,7 @@ test("rebase preserves topology across the seed's compact trail merge", () => {
 })
 
 test("reverting a revert produces a reapply title and names empty-range errors", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const tip = repo.refs.get("refs/heads/main")!
   const base = repo.commits.get(tip)!.parents[0]
   repo.refs.set("refs/heads/replay", tip)
@@ -80,7 +80,7 @@ test("reverting a revert produces a reapply title and names empty-range errors",
 })
 
 test("rebase refuses to overwrite untracked files when checking out the new base", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const worktree = repo.worktrees.get(repo.path)!
   const tip = repo.refs.get(worktree.head)!
   const original = repo.commits.get(tip)!

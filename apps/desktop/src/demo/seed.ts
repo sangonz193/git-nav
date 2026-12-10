@@ -6,18 +6,35 @@ const badge =
 const newBadge =
   "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR4nGOQCeihCmIYNWjUoFGDRg0aNWjUoIE3CADipC4f3Cq86wAAAABJRU5ErkJggg=="
 
-export function seedRepository() {
+const startTimestamp = 1_741_017_600
+const eventSpacing = 3601
+const lastFoundationCommit = 81
+const finalEvent = 95
+
+export const fixedSeedAnchor = startTimestamp + finalEvent * eventSpacing
+
+export function seedRepository(
+  anchor: number,
+  foundationSpacing = eventSpacing,
+) {
   const repo = createRepository("/demo/fieldnotes")
-  let timestamp = 1741017600
+  let event = 0
+  let timestamp = anchor
   const authors = ["Maya Chen", "Noah Silva", "Ari Patel"]
   function person() {
-    const name = authors[timestamp % authors.length]
-    timestamp += 3601
+    const original = startTimestamp + event * eventSpacing
+    const name = authors[original % authors.length]
+    event++
+    const earlierIntervals = Math.max(lastFoundationCommit - event, 0)
+    timestamp =
+      anchor -
+      (finalEvent - event) * eventSpacing -
+      earlierIntervals * (foundationSpacing - eventSpacing)
     return {
       name,
       email: `${name.replace(" ", ".").toLowerCase()}@fieldnotes.example`,
       timestamp,
-      timezone: timestamp % 2 ? "-0400" : "+0530",
+      timezone: (original + eventSpacing) % 2 ? "-0400" : "+0530",
     }
   }
   function file(content: string | Uint8Array) {
@@ -238,5 +255,3 @@ export function seedRepository() {
   repo.clock = timestamp
   return repo
 }
-
-export const repository = seedRepository()

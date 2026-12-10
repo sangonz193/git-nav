@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test"
-import { invoke } from "./backend"
-import { repository } from "./seed"
+import { createDemoBackend } from "./backend"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("resolves annotated tags, merge parents and individual worktree HEADs", async () => {
+  const repository = seedRepository(fixedSeedAnchor)
+  const invoke = createDemoBackend(repository)
   const repoPath = repository.path
   const resolve = (revision: string, path = repoPath) =>
     invoke("resolve_revision", { repoPath: path, revision })
@@ -15,6 +17,8 @@ test("resolves annotated tags, merge parents and individual worktree HEADs", asy
 })
 
 test("compares a branch tip with its upstream shorthand", async () => {
+  const repository = seedRepository(fixedSeedAnchor)
+  const invoke = createDemoBackend(repository)
   const repoPath = repository.path
   const reference = repository.refs.get("refs/heads/feature/photos")!
   const divergence = (against: string) =>

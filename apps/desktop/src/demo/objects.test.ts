@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { invoke } from "./backend"
+import { createDemoBackend } from "./backend"
+import { createRepository } from "./repository"
 import { commitObject, gitObject, tagObject, treeObject } from "./objects"
 
 test("hashes Git objects with byte lengths and Git tree order", () => {
@@ -36,6 +37,7 @@ test("hashes Git objects with byte lengths and Git tree order", () => {
 })
 
 test("reports the name of unavailable commands", async () => {
+  const invoke = createDemoBackend(createRepository("/demo/test"))
   await expect(invoke("new_window", {})).rejects.toThrow(
     "new_window is not available in the demo yet",
   )

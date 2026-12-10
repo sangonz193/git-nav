@@ -86,6 +86,7 @@ export function createRepository(path: string) {
     commits,
     storeCommit,
     clock: 0,
+    wallClock: undefined as (() => number) | undefined,
     identity: {
       name: "Fieldnotes",
       email: "dev@fieldnotes.example",

@@ -2,10 +2,10 @@ import assert from "node:assert/strict"
 import { expect, test } from "bun:test"
 import { createDemoBackend } from "./backend"
 import { gitObject } from "./objects"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("set-aside checkout restores dirty files and stale stash selectors are refused", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const read = () => invoke("stash_list", { repoPath })
@@ -32,7 +32,7 @@ test("set-aside checkout restores dirty files and stale stash selectors are refu
 })
 
 test("leaves the index, files and stash intact when a set-aside switch is invalid", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const worktree = repo.worktrees.get(repoPath)!
@@ -54,7 +54,7 @@ test("leaves the index, files and stash intact when a set-aside switch is invali
 })
 
 test("leaves an existing stash alone during a clean set-aside switch", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const worktree = repo.worktrees.get(repoPath)!
@@ -74,7 +74,7 @@ test("leaves an existing stash alone during a clean set-aside switch", async () 
 })
 
 test("lists a stash conflict once in the worktree comparison", async () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const repoPath = repo.path
   const invoke = createDemoBackend(repo)
   const worktree = repo.worktrees.get(repoPath)!

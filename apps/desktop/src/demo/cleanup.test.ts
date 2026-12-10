@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test"
 import { cleanupHandlers } from "./cleanup"
 import { gitObject } from "./objects"
-import { seedRepository } from "./seed"
+import { fixedSeedAnchor, seedRepository } from "./seed"
 
 test("finds the squash candidate and only fast-forwards eligible worktrees", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const args = {
     repoPath: repo.path,
     options: {
@@ -43,7 +43,7 @@ test("finds the squash candidate and only fast-forwards eligible worktrees", () 
 })
 
 test("fast-forward reports a branch whose untracked file would be overwritten", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   const worktree = repo.worktrees.get("/demo/fieldnotes-spring")!
   const before = repo.refs.get(worktree.head)!
   const path = "src/gpx.ts"
@@ -79,7 +79,7 @@ test("fast-forward reports a branch whose untracked file would be overwritten", 
 })
 
 test("keeps PR-only cleanup available when the configured default tip is gone", () => {
-  const repo = seedRepository()
+  const repo = seedRepository(fixedSeedAnchor)
   repo.defaultBranch = "refs/heads/deleted"
   repo.remotes.set("origin", "https://github.com/example/fieldnotes.git")
   repo.pullRequests.splice(0, repo.pullRequests.length, {
