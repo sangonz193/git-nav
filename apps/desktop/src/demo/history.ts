@@ -48,8 +48,9 @@ export function tryResolve(repo: Repository, path: string, revision: string) {
     : refs.find((key) => repo.refs.has(key))
   const prefix =
     /^[a-f\d]{4,40}$/i.test(name) ?
-      [...repo.objects.keys()].filter((oid) =>
-        oid.startsWith(name.toLowerCase()),
+      [...repo.objects.keys()].filter(
+        (oid) =>
+          oid.startsWith(name.toLowerCase()) && !repo.unfetchedCommits.has(oid),
       )
     : []
   let sha = peel(

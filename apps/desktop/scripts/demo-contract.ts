@@ -772,6 +772,41 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
     { options, references: ["refs/heads/feature/gpx"] },
   ])
   await compare(["inferred_squash_merge_edges"])
+  const teammateBranch = "team/gpx-notes"
+  const teammateRef = `refs/heads/${teammateBranch}`
+  const pushOptions = {
+    remote: "origin",
+    force: false,
+    setUpstream: true,
+    delete: false,
+  }
+  async function rejectedPush(
+    reference: string,
+    reason: string,
+    args = {},
+    overrides = {},
+  ) {
+    const result = (await compare([
+      "push_ref",
+      {
+        reference,
+        options: { ...pushOptions, setUpstream: false, ...overrides },
+        ...args,
+      },
+    ])) as OperationResult
+    assert.equal(result.outcome, "failed")
+    assert(result.message.includes(reason), result.message)
+  }
+  await compareStep([
+    "create_branch",
+    {
+      name: teammateBranch,
+      startPoint: "origin/feature/gpx",
+      options: { checkout: false, track: false },
+    },
+  ])
+  await rejectedPush(teammateRef, "(fetch first)")
+  await rejectedPush(teammateRef, "(stale info)", {}, { force: true })
   const refresh = {
     repoPath,
     reason: "manual",
@@ -812,6 +847,59 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
     ["repository_fingerprint"],
   ]
   for (const read of remoteReads) await compare(read)
+  await rejectedPush(teammateRef, "(non-fast-forward)")
+  await rejectedPush(
+    teammateRef,
+    "(remote ref updated since checkout)",
+    {},
+    { force: true },
+  )
+  const linkedPath = "/demo/fieldnotes-spring"
+  for (const reference of [teammateBranch, "release/spring"]) {
+    await compareStep([
+      "checkout_ref",
+      {
+        repoPath: linkedPath,
+        reference,
+        options: { create: null, track: false, detach: false, stash: false },
+      },
+    ])
+    if (reference === teammateBranch) {
+      await rejectedPush(teammateRef, "tip of your current branch", {
+        repoPath: linkedPath,
+      })
+    }
+  }
+  await rejectedPush("refs/heads/contract/missing", "does not match any")
+  await rejectedPush(
+    "contract/missing",
+    "remote ref does not exist",
+    {},
+    { delete: true },
+  )
+  await rejectedPush(
+    teammateRef,
+    "Could not read from remote repository",
+    {},
+    { remote: "missing-origin" },
+  )
+  const tagName = "contract/push-tag"
+  const tag = `refs/tags/${tagName}`
+  await compareStep([
+    "create_tag",
+    { name: tagName, target: "HEAD", message: null },
+  ])
+  await compare([
+    "push_ref",
+    { reference: tag, options: { ...pushOptions, setUpstream: false } },
+  ])
+  await compareStep(["delete_tag", { name: tagName }])
+  await compareStep([
+    "create_tag",
+    { name: tagName, target: "HEAD~1", message: null },
+  ])
+  await rejectedPush(tag, "(already exists)")
+  await rejectedPush(tag, "(stale info)", {}, { force: true })
   const pullBranch = "contract/pull"
   await compareStep([
     "create_branch",
@@ -831,12 +919,6 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
     },
   ])
   await compareStep(["pull_branch", { branch: pullBranch }], remoteReads)
-  const pushOptions = {
-    remote: "origin",
-    force: false,
-    setUpstream: true,
-    delete: false,
-  }
   await compareStep(
     [
       "push_ref",

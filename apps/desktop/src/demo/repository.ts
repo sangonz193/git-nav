@@ -105,6 +105,7 @@ export function createRepository(path: string) {
     upstreams: new Map<string, string>(),
     remotes: new Map<string, string>(),
     remoteRefs: new Map<string, Map<string, string>>(),
+    unfetchedCommits: new Set<string>(),
     pullRequests: new Array<
       BranchPullRequest & { headSha: string; mergeCommitSha: string | null }
     >(),

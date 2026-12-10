@@ -1,11 +1,17 @@
 import type { DemoHandlers } from "./handlers"
 import { peel, reachable } from "./history"
 import { completed, failed, snapshotRefs } from "./mutations"
+import { pushFailed, pushRejected } from "./push-errors"
 import { switchFiles, worktreeOn } from "./refs-writes"
 import { refName, worktreeAt, type Repository } from "./repository"
 
+function receiveCommits(repo: Repository, tips: string[]) {
+  for (const sha of reachable(repo, tips)) repo.unfetchedCommits.delete(sha)
+}
+
 export function fetchRemotes(repo: Repository) {
   for (const [remote, refs] of repo.remoteRefs) {
+    receiveCommits(repo, [...refs.values()])
     const prefix = `refs/remotes/${remote}/`
     for (const ref of repo.refs.keys()) {
       if (!ref.startsWith(prefix) || ref === `${prefix}HEAD`) continue
@@ -46,59 +52,85 @@ function currentBranchDeletion(url: string, ref: string) {
 export function remoteWriteHandlers(repo: Repository) {
   return {
     push_ref: ({ repoPath, reference, options }) => {
-      worktreeAt(repo, repoPath)
+      const worktree = worktreeAt(repo, repoPath)
       const { remote } = options
+      const url = repo.remotes.get(remote) ?? remote
       const refs = repo.remoteRefs.get(remote)
-      if (!refs)
-        return failed(
-          `fatal: '${remote}' does not appear to be a git repository`,
-        )
-      const source = [
+      const names = [
         reference,
         `refs/heads/${reference}`,
         `refs/tags/${reference}`,
-      ].find((ref) => repo.refs.has(ref))
+      ]
+      const source = names.find((ref) => repo.refs.has(ref))
+      if (!options.delete && !source) {
+        return pushFailed(
+          url,
+          `error: src refspec ${reference} does not match any`,
+        )
+      }
+      if (!refs) {
+        return failed(
+          `fatal: '${url}' does not appear to be a git repository\nfatal: Could not read from remote repository.\nPlease make sure you have the correct access rights\nand the repository exists.`,
+        )
+      }
       const destination =
-        source ??
+        (options.delete ? names.find((ref) => refs.has(ref)) : source) ??
         (reference.startsWith("refs/") ? reference : `refs/heads/${reference}`)
       const branch =
         destination.startsWith("refs/heads/") ? refName(destination) : null
       const tracking = branch ? `refs/remotes/${remote}/${branch}` : null
       const onRemote = refs.get(destination)
-      if (options.delete) {
+      if (options.delete && !onRemote && !reference.startsWith("refs/")) {
+        return pushFailed(
+          url,
+          `error: unable to delete '${reference}': remote ref does not exist`,
+        )
+      }
+      const sha = !options.delete && source ? repo.refs.get(source) : undefined
+      const reject = (reason: Parameters<typeof pushRejected>[2]) =>
+        pushRejected(
+          url,
+          destination,
+          reason,
+          worktree.head === destination,
+          options.delete,
+        )
+      if (sha !== onRemote) {
+        if (options.force) {
+          const seen = tracking ? repo.refs.get(tracking) : undefined
+          if (onRemote !== seen) return reject("stale info")
+          if (
+            sha &&
+            onRemote &&
+            !reachable(repo, [
+              sha,
+              ...(repo.previousTips.get(destination) ?? []),
+            ]).has(onRemote)
+          ) {
+            return reject("remote ref updated since checkout")
+          }
+        } else if (sha && onRemote) {
+          if (!branch) return reject("already exists")
+          if (
+            repo.unfetchedCommits.has(onRemote) ||
+            !repo.commits.has(onRemote)
+          ) {
+            return reject("fetch first")
+          }
+          if (!reachable(repo, [sha]).has(onRemote))
+            return reject("non-fast-forward")
+        }
+      }
+      if (!sha) {
         if (tracking === repo.refs.get(`refs/remotes/${remote}/HEAD`))
-          return currentBranchDeletion(repo.remotes.get(remote)!, destination)
-        if (!refs.delete(destination))
-          return failed(
-            `error: unable to delete '${refName(destination)}': remote ref does not exist`,
-          )
+          return currentBranchDeletion(url, destination)
+        refs.delete(destination)
         if (tracking) repo.deleteRef(tracking)
         return {
           outcome: "completed" as const,
           summary: `Deleted ${refName(reference)} from ${remote}.`,
           updates: [],
         }
-      }
-      if (!source)
-        return failed(`error: src refspec ${reference} does not match any`)
-      const sha = repo.refs.get(source)!
-      const seen = tracking ? repo.refs.get(tracking) : undefined
-      if (options.force && sha !== onRemote && onRemote !== seen)
-        return failed("Push rejected (stale info).")
-      if (
-        onRemote &&
-        sha !== onRemote &&
-        (branch === null || !reachable(repo, [sha]).has(onRemote))
-      ) {
-        const reachableBefore = reachable(repo, [
-          ...(repo.previousTips.get(source) ?? []),
-        ])
-        if (!options.force || !reachableBefore.has(onRemote))
-          return failed(
-            options.force ?
-              "Push rejected (remote ref updated since checkout)."
-            : `Push rejected: ${refName(destination)} is not a fast-forward.`,
-          )
       }
       refs.set(destination, sha)
       if (tracking) {
@@ -127,7 +159,10 @@ export function remoteWriteHandlers(repo: Repository) {
         : repo.refs.get(destination)
       if (!sha) return failed(`fatal: couldn't find remote ref ${destination}`)
       const before = snapshotRefs(repo)
-      if (remote) repo.refs.set(upstream, sha)
+      if (remote) {
+        receiveCommits(repo, [sha])
+        repo.refs.set(upstream, sha)
+      }
       const ref = `refs/heads/${branch}`
       const head = peel(repo, ref)
       const worktree = worktreeOn(repo, ref)

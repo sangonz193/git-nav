@@ -9,6 +9,7 @@ import {
 } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { peel } from "../src/demo/history"
+import type { gitObject } from "../src/demo/objects"
 import { refName, type Repository } from "../src/demo/repository"
 
 export function inheritedGitEnvironment() {
@@ -57,12 +58,19 @@ export function materialize(
   ])
   git(repoPath, ["config", "user.name", "Fieldnotes"])
   git(repoPath, ["config", "user.email", "dev@fieldnotes.example"])
-  for (const { type, oid, bytes } of repo.objects.values()) {
+  function writeObject(
+    path: string,
+    { type, oid, bytes }: ReturnType<typeof gitObject>,
+  ) {
     assert.equal(
-      git(repoPath, ["hash-object", "-w", "-t", type, "--stdin"], bytes),
+      git(path, ["hash-object", "-w", "-t", type, "--stdin"], bytes),
       oid,
       type,
     )
+  }
+
+  for (const object of repo.objects.values()) {
+    if (!repo.unfetchedCommits.has(object.oid)) writeObject(repoPath, object)
   }
   for (const [remote, url] of repo.remotes)
     git(repoPath, ["remote", "add", remote, url])
@@ -134,6 +142,8 @@ export function materialize(
     cpSync(join(repoPath, ".git", "objects"), join(path, "objects"), {
       recursive: true,
     })
+    for (const oid of repo.unfetchedCommits)
+      writeObject(path, repo.objects.get(oid)!)
     for (const [ref, sha] of refs) git(path, ["update-ref", ref, sha])
   }
   return { repoPath, realPath, git }

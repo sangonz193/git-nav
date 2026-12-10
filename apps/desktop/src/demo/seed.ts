@@ -245,6 +245,7 @@ export function seedRepository(
     "src/gpx.ts":
       "export const gpxVersion = 1.1\nexport const includeTrailName = true\n",
   })
+  repo.unfetchedCommits.add(remoteNext)
   repo.remoteRefs.set(
     "origin",
     new Map([
