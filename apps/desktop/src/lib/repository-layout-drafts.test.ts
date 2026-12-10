@@ -53,10 +53,7 @@ describe("repository layout drafts", () => {
       expect(writes()).toBe(0)
       expect(parameters.message).toBe("restored message")
 
-      if (reason === "unmount") {
-        void scheduler.flush()
-        scheduler.dispose()
-      }
+      if (reason === "unmount") scheduler.dispose()
       if (reason === "pagehide") scheduler.flushOnPageHide()
       if (reason === "close") {
         await closeRepositoryWindowAfterSaving(
@@ -104,7 +101,6 @@ describe("repository layout drafts", () => {
     void scheduler.flush()
     await Promise.resolve()
     draft.setMessage("during handoff")
-    void scheduler.flush()
     scheduler.dispose()
     parameters.message = "panels disposed"
     finishSave()

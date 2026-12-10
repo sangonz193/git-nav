@@ -354,7 +354,7 @@ export function repositoryLayoutSaveScheduler<Snapshot>(
       saveChain = Promise.all([saveChain, unloadSave]).then(() => undefined)
     },
     dispose() {
-      clearTimeout()
+      void flush()
       disposed = true
     },
   }
