@@ -522,12 +522,12 @@ function WorkingTreePanelContent({
     anchorAt,
     holdPlace,
     expansions,
-    height,
     items,
     measure,
     observeCard,
     scrollToFile,
     setScroller,
+    stackStyle,
     virtualizer,
   } = useDiffScroller({
     allExpanded,
@@ -535,7 +535,11 @@ function WorkingTreePanelContent({
     files,
     hasNotice: Boolean(error),
     isFolded,
-    layoutKey: isDrawerLayout,
+    isNarrow,
+    layoutKey:
+      isDrawerLayout ? "drawer"
+      : isNarrow ? "narrow"
+      : "wide",
     keyOf,
     panel: api,
     request,
@@ -939,7 +943,8 @@ function WorkingTreePanelContent({
       <div className="diff-view-container" ref={setScroller}>
         <div
           className="diff-file-stack"
-          style={files.length ? { height } : undefined}
+          data-narrow={isNarrow || undefined}
+          style={stackStyle}
         >
           {error && (
             <div

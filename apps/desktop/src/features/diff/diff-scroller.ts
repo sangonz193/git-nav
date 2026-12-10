@@ -21,8 +21,7 @@ import type { DiffExpansionMemory } from "./diff-file-row"
 import { isLargeDiff, viewPlaceholderHeight } from "./diff-files"
 import { fileName, type ChangedFile } from "./diff-panel-state"
 
-const SLOT_PADDING = 12
-const FOLDED_HEIGHT = SLOT_PADDING + 36
+const FILE_HEADER_HEIGHT = 34
 
 type Anchor = { key: string; offset: number }
 type ResolveSpan = Parameters<
@@ -153,6 +152,7 @@ export function useDiffScroller({
   files,
   hasNotice,
   isFolded,
+  isNarrow,
   keyOf,
   layoutKey,
   panel,
@@ -167,6 +167,7 @@ export function useDiffScroller({
   files: ChangedFile[]
   hasNotice: boolean
   isFolded: (file: ChangedFile) => boolean
+  isNarrow: boolean
   layoutKey: unknown
   panel: Pick<DockviewPanelApi, "onDidVisibilityChange">
   keyOf: (file: ChangedFile) => string
@@ -206,6 +207,8 @@ export function useDiffScroller({
     () => new Map(files.map((file, index) => [keyOf(file), index + 1])),
     [files, keyOf],
   )
+  const slotPadding = isNarrow ? 0 : 12
+  const foldedHeight = FILE_HEADER_HEIGHT + (isNarrow ? 1 : 2) + slotPadding
   const sizes = useMemo(
     () =>
       files.map((file) => {
@@ -215,13 +218,13 @@ export function useDiffScroller({
           isLargeDiff(file) && !expanded.has(key) ?
             40
           : viewPlaceholderHeight(file, split)
-        const height = FOLDED_HEIGHT + (folded ? 0 : body)
+        const height = foldedHeight + (folded ? 0 : body)
         return {
           height,
           key: JSON.stringify([key, height, split, wrap, allExpanded.has(key)]),
         }
       }),
-    [allExpanded, expanded, files, isFolded, keyOf, split, wrap],
+    [allExpanded, expanded, files, foldedHeight, isFolded, keyOf, split, wrap],
   )
   // eslint-disable-next-line react-hooks/incompatible-library -- The virtualizer exposes mutable measurements.
   const stack = useVirtualizer<HTMLDivElement, HTMLElement>({
@@ -246,7 +249,7 @@ export function useDiffScroller({
       const index = instance.indexFromElement(element)
       const height = entry?.borderBoxSize[0]?.blockSize ?? element.offsetHeight
       return element.isConnected && height > 0 ?
-          Math.round(height) + (index === 0 ? 0 : SLOT_PADDING)
+          Math.round(height) + (index === 0 ? 0 : slotPadding)
         : (instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
             instance.options.estimateSize(index))
     },
@@ -487,7 +490,9 @@ export function useDiffScroller({
       const item =
         index === undefined ? undefined : stack.measurementsCache[index]
       if (item) {
-        scroller.scrollTop = item.start - target.offset
+        const offset =
+          isNewLayout ? Math.max(target.offset, 1 - item.size) : target.offset
+        scroller.scrollTop = item.start - offset
       }
     }
     if (isRelisted) {
@@ -563,7 +568,13 @@ export function useDiffScroller({
     setScroller,
     virtualizer,
     measure: stack.measureElement,
-    height: `calc(${totalSize}px + max(0px, var(--diff-view-height, 0px) / 2 - ${lastSize}px))`,
+    stackStyle: {
+      height:
+        files.length ?
+          `calc(${totalSize}px + max(0px, var(--diff-view-height, 0px) / 2 - ${lastSize}px))`
+        : undefined,
+      "--diff-slot-padding": `${slotPadding}px`,
+    },
     items: items
       .filter(({ index }) => index > 0)
       .map(({ index, start }) => ({

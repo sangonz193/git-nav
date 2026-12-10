@@ -408,6 +408,7 @@ describe("DiffFileRow in the document", () => {
     layout = "wide",
     heights = new Map(),
     isFolded = neverFolded,
+    isNarrow = false,
     onScroller = () => {},
     panel = noPanel,
     request = () => {},
@@ -418,6 +419,7 @@ describe("DiffFileRow in the document", () => {
     layout?: "wide" | "drawer"
     heights?: ReadonlyMap<string, number>
     isFolded?: (file: ChangedFile) => boolean
+    isNarrow?: boolean
     onScroller?: (scroller: ReturnType<typeof useDiffScroller>) => void
     panel?: ReturnType<typeof testPanel>
     request?: (files: ChangedFile[]) => void
@@ -429,8 +431,12 @@ describe("DiffFileRow in the document", () => {
       files,
       hasNotice: false,
       isFolded,
+      isNarrow,
       keyOf,
-      layoutKey: layout,
+      layoutKey:
+        layout === "drawer" ? "drawer"
+        : isNarrow ? "narrow"
+        : "wide",
       panel: panel as unknown as Parameters<typeof useDiffScroller>[0]["panel"],
       request,
       resetKey: "worktree",
@@ -440,6 +446,10 @@ describe("DiffFileRow in the document", () => {
     })
     // happy-dom does not lay out the scroll box or the positioned slots.
     const { setScroller, observeCard } = scroller
+    const slotPadding = Number.parseFloat(
+      scroller.stackStyle["--diff-slot-padding"],
+    )
+    const foldedHeight = isNarrow ? 35 : 48
     const observeScroller = useCallback(
       (element: HTMLDivElement) => {
         Object.defineProperties(element, {
@@ -458,7 +468,12 @@ describe("DiffFileRow in the document", () => {
           offsetTop: { get: () => Number.parseFloat(slot.style.top) || 0 },
           offsetHeight: {
             get: () =>
-              (slot.firstElementChild as HTMLElement).offsetHeight + 12,
+              (slot.firstElementChild as HTMLElement).offsetHeight +
+              Number.parseFloat(
+                slot.parentElement!.style.getPropertyValue(
+                  "--diff-slot-padding",
+                ),
+              ),
           },
         })
         return observeCard(slot)
@@ -473,7 +488,7 @@ describe("DiffFileRow in the document", () => {
         key={layout}
         ref={observeScroller}
       >
-        <div style={{ height: scroller.height }}>
+        <div style={scroller.stackStyle}>
           {scroller.items.map(({ file: { newPath }, index, top }) => (
             <div
               className="diff-file-slot"
@@ -484,9 +499,9 @@ describe("DiffFileRow in the document", () => {
             >
               <button
                 data-height={
-                  isFolded(files[index - 1]) ? 36 : (
-                    (heights.get(newPath!) ?? 100) - 12
-                  )
+                  (heights.get(newPath!) ??
+                    (isFolded(files[index - 1]) ? foldedHeight : 100)) -
+                  slotPadding
                 }
                 data-index={index}
                 ref={(node) => {
@@ -1031,31 +1046,94 @@ describe("DiffFileRow in the document", () => {
     })
   })
 
-  test("uses folded heights for files outside the mounted range", async () => {
+  test.each([
+    { layout: "wide", isNarrow: false, slotHeight: 48 },
+    { layout: "narrow", isNarrow: true, slotHeight: 35 },
+  ])(
+    "uses $layout folded heights for mounted and unmounted files",
+    async ({ isNarrow, slotHeight }) => {
+      await mounted(async (root, container) => {
+        const files = Array.from({ length: 1000 }, (_, index) =>
+          file({ newPath: String(index) }),
+        )
+        let view!: ReturnType<typeof useDiffScroller>
+        const onScroller = (next: typeof view) => {
+          view = next
+        }
+        await act(() =>
+          root.render(
+            <List files={files} isNarrow={isNarrow} onScroller={onScroller} />,
+          ),
+        )
+        const uncollapsed = Number.parseFloat(view.stackStyle.height!.slice(5))
+        expect(uncollapsed).toBeGreaterThan(slotHeight * files.length)
+        await act(() =>
+          root.render(
+            <List
+              files={files}
+              isFolded={() => true}
+              isNarrow={isNarrow}
+              onScroller={onScroller}
+            />,
+          ),
+        )
+        expect(view.stackStyle.height).toContain(
+          `calc(${slotHeight * files.length}px`,
+        )
+        expect(view.items[1]?.top).toBe(slotHeight)
+        expect(container.querySelector("[data-file-key='999']")).toBeNull()
+        await act(() =>
+          root.render(
+            <List files={files} isNarrow={isNarrow} onScroller={onScroller} />,
+          ),
+        )
+        expect(Number.parseFloat(view.stackStyle.height!.slice(5))).toBe(
+          uncollapsed,
+        )
+      })
+    },
+  )
+
+  test("keeps the same folded file at the top when the mounted list changes width", async () => {
     await mounted(async (root, container) => {
-      const files = Array.from({ length: 1000 }, (_, index) =>
-        file({ newPath: String(index) }),
-      )
-      let view!: ReturnType<typeof useDiffScroller>
-      const onScroller = (next: typeof view) => {
-        view = next
-      }
-      await act(() =>
-        root.render(<List files={files} onScroller={onScroller} />),
-      )
-      const uncollapsed = Number.parseFloat(view.height.slice(5))
-      expect(uncollapsed).toBeGreaterThan(48_000)
-      await act(() =>
-        root.render(
-          <List files={files} isFolded={() => true} onScroller={onScroller} />,
-        ),
-      )
-      expect(view.height).toContain("calc(48000px")
-      expect(container.querySelector("[data-file-key='999']")).toBeNull()
-      await act(() =>
-        root.render(<List files={files} onScroller={onScroller} />),
-      )
-      expect(Number.parseFloat(view.height.slice(5))).toBe(uncollapsed)
+      const files = ["a", "b"].map((newPath) => file({ newPath }))
+      const isFolded = () => true
+      const measuredWideHeight = 49
+      const draw = (isNarrow: boolean) =>
+        act(() =>
+          root.render(
+            <List
+              files={files}
+              isFolded={isFolded}
+              isNarrow={isNarrow}
+              heights={
+                isNarrow ? undefined : new Map([["a", measuredWideHeight]])
+              }
+            />,
+          ),
+        )
+
+      await draw(false)
+      const scroller = container.firstElementChild as HTMLElement
+      const second = scroller.querySelector<HTMLElement>("[data-file-key='b']")!
+      const reportTopFile = () =>
+        reportAtTop([scroller.scrollTop < second.offsetTop ? "a" : "b"])
+      expect(second.offsetTop).toBe(measuredWideHeight)
+      scroller.scrollTop = 40
+      await scrolled(scroller)
+      await reportTopFile()
+      expect(scroller.dataset.activeKey).toBe("a")
+
+      await draw(true)
+      expect(container.firstElementChild).toBe(scroller)
+      expect(second.offsetTop).toBe(35)
+      await reportTopFile()
+      expect(scroller.dataset.activeKey).toBe("a")
+
+      await draw(false)
+      expect(second.offsetTop).toBe(measuredWideHeight)
+      await reportTopFile()
+      expect(scroller.dataset.activeKey).toBe("a")
     })
   })
 

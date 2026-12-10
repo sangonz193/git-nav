@@ -942,7 +942,7 @@ body {
 
 .diff-file-slot {
   inset-inline: 0;
-  padding: 12px 12px 0;
+  padding: var(--diff-slot-padding) var(--diff-slot-padding) 0;
   position: absolute;
 }
 
@@ -968,6 +968,12 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: clip;
+}
+
+.diff-file-stack[data-narrow] .diff-file-card {
+  border-inline-width: 0;
+  border-top-width: 0;
+  border-radius: 0;
 }
 
 .diff-file-card.is-viewed .diff-file-card-path {
