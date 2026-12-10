@@ -314,7 +314,7 @@ export function RepositorySidebar({
         value={highlighted}
         vimBindings={false}
       >
-        <InputGroup className="mx-2 mb-1.5 h-7 w-auto shrink-0">
+        <InputGroup className="mx-2 mb-1.5 h-9 w-auto shrink-0 md:h-7">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
