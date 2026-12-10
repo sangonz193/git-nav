@@ -608,13 +608,14 @@ export function SharingIndicator() {
           <TooltipTrigger asChild>
             <Button
               aria-label="Sharing on the network"
-              className="text-primary"
+              className="rounded-full text-muted-foreground hover:text-foreground"
               onClick={() => setQrOpen(true)}
-              size="icon-sm"
+              size="xs"
               type="button"
-              variant="ghost"
+              variant="secondary"
             >
-              <MonitorSmartphone className="size-4" />
+              <MonitorSmartphone className="size-3.5" />
+              Sharing
             </Button>
           </TooltipTrigger>
           <TooltipContent>Sharing on the network</TooltipContent>
