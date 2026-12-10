@@ -11,8 +11,8 @@
     stroke="#fafafa"
     stroke-linecap="round"
     stroke-linejoin="round"
-    stroke-width="2.5"
-    transform="translate(512 512) scale(20) translate(-12 -12)"
+    stroke-width="2.75"
+    transform="translate(512 512) scale(25) translate(-12 -12)"
   >
     <path d="M15 6a9 9 0 0 0-9 9V3" />
     <circle cx="18" cy="6" r="3" />
