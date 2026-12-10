@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import {
   chmodSync,
+  cpSync,
   mkdirSync,
   rmSync,
   symlinkSync,
@@ -118,6 +119,22 @@ export function materialize(
         chmodSync(destination, entry.mode === "100755" ? 0o755 : 0o644)
       }
     }
+  }
+  for (const [remote, refs] of repo.remoteRefs) {
+    const path = join(root, "..", `${remote}.git`)
+    mkdirSync(path)
+    git(path, [
+      "init",
+      "--bare",
+      "--quiet",
+      "--initial-branch=main",
+      "--object-format=sha1",
+    ])
+    git(path, ["config", "core.logAllRefUpdates", "true"])
+    cpSync(join(repoPath, ".git", "objects"), join(path, "objects"), {
+      recursive: true,
+    })
+    for (const [ref, sha] of refs) git(path, ["update-ref", ref, sha])
   }
   return { repoPath, realPath, git }
 }

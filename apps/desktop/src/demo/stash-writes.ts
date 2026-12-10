@@ -23,7 +23,7 @@ import { mergeTrees } from "./tree-merge"
 function removeStash(repo: Repository, index: number) {
   repo.stashes.splice(index, 1)
   if (repo.stashes.length) repo.refs.set("refs/stash", repo.stashes[0].sha)
-  else repo.refs.delete("refs/stash")
+  else repo.deleteRef("refs/stash")
 }
 
 export function stashPush(

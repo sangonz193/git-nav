@@ -55,6 +55,17 @@ export function createRepository(path: string) {
     }
     return store(treeObject(entries))
   }
+  const refs = new Map<string, string>()
+  const previousTips = new Map<string, Set<string>>()
+  function setRefTip(ref: string, sha: string) {
+    const previous = refs.get(ref)
+    if (previous && previous !== sha) {
+      const history = previousTips.get(ref) ?? new Set<string>()
+      history.add(previous)
+      previousTips.set(ref, history)
+    }
+    refs.set(ref, sha)
+  }
   const commits = new Map<string, Commit>()
   function storeCommit(commit: Commit) {
     const oid = store(
@@ -62,6 +73,10 @@ export function createRepository(path: string) {
     )
     commits.set(oid, commit)
     return oid
+  }
+  function deleteRef(ref: string) {
+    previousTips.delete(ref)
+    return refs.delete(ref)
   }
   return {
     path,
@@ -80,7 +95,10 @@ export function createRepository(path: string) {
       string,
       { target: string; tagger: Identity; message: string }
     >(),
-    refs: new Map<string, string>(),
+    refs,
+    previousTips,
+    setRefTip,
+    deleteRef,
     worktrees: new Map<string, Worktree>(),
     stashes: new Array<StashEntry>(),
     upstreams: new Map<string, string>(),

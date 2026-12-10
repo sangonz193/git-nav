@@ -57,7 +57,11 @@ export function worktreeOn(repo: Repository, head: string) {
   return [...repo.worktrees.values()].find((worktree) => worktree.head === head)
 }
 
-function switchFiles(repo: Repository, worktree: Worktree, target: Files) {
+export function switchFiles(
+  repo: Repository,
+  worktree: Worktree,
+  target: Files,
+) {
   const previous = headFiles(repo, worktree)
   const incoming = [...new Set([...previous.keys(), ...target.keys()])]
     .sort()
@@ -256,8 +260,10 @@ export function refHandlers(repo: Repository) {
           `error: ${collisionReason(ref, collision)}\nfatal: branch rename failed`,
         )
       const before = snapshotRefs(repo)
-      repo.refs.delete(oldRef)
+      const previousTips = repo.previousTips.get(oldRef)
+      repo.deleteRef(oldRef)
       repo.refs.set(ref, sha)
+      if (previousTips) repo.previousTips.set(ref, previousTips)
       const tracking = repo.upstreams.get(branch)
       repo.upstreams.delete(branch)
       if (tracking) repo.upstreams.set(name, tracking)
@@ -276,7 +282,7 @@ export function refHandlers(repo: Repository) {
           `error: cannot delete branch '${branch}' used by worktree at '${occupied.path}'`,
         )
       const before = snapshotRefs(repo)
-      if (!repo.refs.delete(ref))
+      if (!repo.deleteRef(ref))
         return failed(
           `error: ${remoteTracking ? "remote-tracking " : ""}branch '${branch}' not found`,
         )
@@ -315,7 +321,7 @@ export function refHandlers(repo: Repository) {
     delete_tag: ({ repoPath, name }) => {
       worktreeAt(repo, repoPath)
       const before = snapshotRefs(repo)
-      if (!repo.refs.delete(`refs/tags/${name}`))
+      if (!repo.deleteRef(`refs/tags/${name}`))
         return failed(`error: tag '${name}' not found.`)
       return completed(repo, before, `Deleted tag ${name}.`)
     },

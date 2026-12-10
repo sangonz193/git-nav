@@ -193,6 +193,18 @@ export function seedRepository() {
     file("export const requireAttribution = false\n"),
   )
   checkout("/demo/fieldnotes-spring", "release/spring")
+  const remoteNext = commit("Include trail names in GPX tracks", [gpxTip], {
+    "src/gpx.ts":
+      "export const gpxVersion = 1.1\nexport const includeTrailName = true\n",
+  })
+  repo.remoteRefs.set(
+    "origin",
+    new Map([
+      ["refs/heads/main", published],
+      ["refs/heads/feature/photos", originPhotos],
+      ["refs/heads/feature/gpx", remoteNext],
+    ]),
+  )
   repo.clock = timestamp
   return repo
 }

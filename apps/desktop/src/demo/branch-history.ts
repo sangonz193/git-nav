@@ -71,7 +71,7 @@ export function moveBranch(
   sha: string,
   worktree?: Worktree,
 ) {
-  repo.refs.set(`refs/heads/${branch}`, sha)
+  repo.setRefTip(`refs/heads/${branch}`, sha)
   if (worktree) replaceCheckout(worktree, repo.commits.get(sha)!.files, "hard")
 }
 
@@ -224,8 +224,8 @@ export function branchHistoryHandlers(repo: Repository) {
       for (const { reference, before } of updates) {
         const target = repo.refs.get(reference)
         const ref = target?.startsWith("refs/") ? target : reference
-        if (before) repo.refs.set(ref, before)
-        else repo.refs.delete(ref)
+        if (before) repo.setRefTip(ref, before)
+        else repo.deleteRef(ref)
         const worktree = checked.get(reference)
         if (worktree)
           replaceCheckout(

@@ -317,7 +317,7 @@ export function cleanupHandlers(repo: Repository) {
         } else {
           repo.upstreams.delete(branch)
         }
-        repo.refs.delete(reference)
+        repo.deleteRef(reference)
         deleted.push(branch)
       }
       return {

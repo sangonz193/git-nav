@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { createDemoBackend, imageUrl } from "../src/demo/backend"
 import { gitObject } from "../src/demo/objects"
 import { seedRepository } from "../src/demo/seed"
+import type { SyncStatus } from "../src/lib/generated/SyncStatus"
 import type { OperationResult } from "../src/lib/generated/OperationResult"
 import type { FileDiff } from "../src/lib/generated/FileDiff"
 import type { Command, CommandArgs } from "../src/lib/ipc"
@@ -43,7 +44,7 @@ const gitEnv = {
 }
 let stopServer: (() => Promise<unknown>) | undefined
 
-async function startServer() {
+async function startServer(remoteUrl: string) {
   const cwd = join(import.meta.dir, "..")
   const env = inheritedGitEnvironment()
   const assets = Bun.spawnSync(["bun", "x", "vite", "build"], {
@@ -69,6 +70,8 @@ async function startServer() {
     `PATH=${shim}:${process.env.PATH ?? ""}`,
     `GIT_NAV_CONTRACT_CLOCK=${clockFile}`,
     `GIT_NAV_CONTRACT_GIT=${Bun.which("git")}`,
+    `GIT_NAV_CONTRACT_ORIGIN=${join(root, "origin.git")}`,
+    `GIT_NAV_CONTRACT_ORIGIN_URL=${remoteUrl}`,
     ...Object.entries(gitEnv).map(([key, value]) => `${key}=${value}`),
   ]
   const server = Bun.spawn(
@@ -156,6 +159,9 @@ case " $* " in
   *" --amend "*|*" cherry-pick "*|*" rebase "*) ;;
   *) export GIT_AUTHOR_DATE="$date" ;;
 esac
+case " $* " in
+  *" fetch "*|*" push "*) exec "$GIT_NAV_CONTRACT_GIT" -c "url.$GIT_NAV_CONTRACT_ORIGIN.insteadOf=$GIT_NAV_CONTRACT_ORIGIN_URL" "$@" ;;
+esac
 exec "$GIT_NAV_CONTRACT_GIT" "$@"
 `,
     { mode: 0o700 },
@@ -168,7 +174,7 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
   const springTip = repo.refs.get("refs/heads/release/spring")!
   const local = createDemoBackend(repo)
   const { realPath } = materialize(repo, checkoutRoot, gitEnv)
-  const server = await startServer()
+  const server = await startServer(repo.remotes.get("origin")!)
 
   async function http<T>(command: string, args: Args) {
     const mapped = mapPaths(args, "/demo", checkoutRoot) as Args
@@ -231,6 +237,13 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
       writeFileSync(clockFile, `@${repo.clock + 1} ${repo.identity.timezone}`)
       let fake: unknown = await local(command, input)
       let real = mapPaths(await http(command, input), checkoutRoot, "/demo")
+      if (command === "push_ref") {
+        real = mapPaths(
+          real,
+          join(root, "origin.git"),
+          repo.remotes.get("origin")!,
+        )
+      }
       if (command === "diff_file") {
         fake = await renderedDiff(fake as FileDiff, imageUrl)
         real = await renderedDiff(
@@ -718,6 +731,82 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
     { options, references: ["refs/heads/feature/gpx"] },
   ])
   await compare(["inferred_squash_merge_edges"])
+  const pullBranch = "contract/pull"
+  await compareStep([
+    "create_branch",
+    {
+      name: pullBranch,
+      startPoint: "origin/feature/gpx",
+      options: { checkout: false, track: true },
+    },
+  ])
+  const refresh = {
+    repoPath,
+    reason: "manual",
+  } satisfies CommandArgs<"refresh_repository">
+  const clientId = "contract-sync"
+  await http("watch_repository", { repoPath, clientId, isVisible: false })
+  const fakeSync = await local("refresh_repository", refresh)
+  const realSync = mapPaths(
+    await http<SyncStatus>("refresh_repository", refresh),
+    checkoutRoot,
+    "/demo",
+  ) as SyncStatus
+  // Fetch completion and success times come from the respective wall clocks.
+  const syncShape = (status: SyncStatus) => {
+    const shape = (track: SyncStatus["fetch"]) => ({
+      ...track,
+      completedAt: track.completedAt === null ? null : "recorded",
+      succeededAt: track.succeededAt === null ? null : "recorded",
+    })
+    return {
+      ...status,
+      fetch: shape(status.fetch),
+      pullRequests: shape(status.pullRequests),
+    }
+  }
+  assert.deepEqual(syncShape(fakeSync), syncShape(realSync))
+  await http("unwatch_repository", { clientId })
+  compared++
+  const remoteReads: Case[] = [
+    ...historyReads,
+    ["branch_sync"],
+    ["repository_fingerprint"],
+  ]
+  for (const read of remoteReads) await compare(read)
+  await compareStep(["pull_branch", { branch: pullBranch }], remoteReads)
+  const pushOptions = {
+    remote: "origin",
+    force: false,
+    setUpstream: true,
+    delete: false,
+  }
+  await compareStep(
+    [
+      "push_ref",
+      { reference: "refs/heads/contract/rebase", options: pushOptions },
+    ],
+    remoteReads,
+  )
+  await compareStep(
+    [
+      "push_ref",
+      {
+        reference: "contract/rebase",
+        options: { ...pushOptions, setUpstream: false, delete: true },
+      },
+    ],
+    remoteReads,
+  )
+  const deleteCurrent = (await compare([
+    "push_ref",
+    {
+      reference: "main",
+      options: { ...pushOptions, setUpstream: false, delete: true },
+    },
+  ])) as OperationResult
+  assert.equal(deleteCurrent.outcome, "failed")
+  assert.match(deleteCurrent.message, /refusing to delete the current branch/)
   console.log(
     `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
   )

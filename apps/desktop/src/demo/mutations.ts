@@ -48,7 +48,7 @@ export function headFiles(repo: Repository, worktree: Worktree) {
 
 export function setHead(repo: Repository, worktree: Worktree, sha: string) {
   if (attachedBranch(worktree) === null) worktree.head = sha
-  else repo.refs.set(worktree.head, sha)
+  else repo.setRefTip(worktree.head, sha)
 }
 
 export function cleanMessage(message: string) {
