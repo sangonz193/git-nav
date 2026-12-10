@@ -15,6 +15,9 @@ Object.assign(globalThis, {
   document: window.document,
   sessionStorage: window.sessionStorage,
   localStorage: window.localStorage,
+  ResizeObserver: window.ResizeObserver,
+  requestAnimationFrame: window.requestAnimationFrame.bind(window),
+  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
   IS_REACT_ACT_ENVIRONMENT: true,
 })
 let failing = true

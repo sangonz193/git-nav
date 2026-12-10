@@ -1,4 +1,5 @@
 import { useMutation } from "@tanstack/react-query"
+import { Command as CommandPrimitive } from "cmdk"
 import {
   AppWindow,
   CodeXml,
@@ -13,6 +14,11 @@ import {
 import { useState, type ComponentType, type ReactNode, type Ref } from "react"
 
 import { Button } from "@workspace/shadcn/components/button"
+import {
+  Command,
+  CommandItem,
+  CommandList,
+} from "@workspace/shadcn/components/command"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -84,6 +90,13 @@ function projectBranch(project: Project) {
   return worktreeBranch(home) ?? "Detached"
 }
 
+function matchingProjects(projects: Project[], query: string) {
+  const needle = query.trim().toLowerCase()
+  return projects
+    .map((project, index) => ({ project, index }))
+    .filter(({ project }) => project.name.toLowerCase().includes(needle))
+}
+
 function reportOpenError(error: unknown) {
   toast.error("Could not open the repository", { description: String(error) })
 }
@@ -131,6 +144,7 @@ function ProjectMenuItems({
 
 function ProjectItem({
   active,
+  highlight,
   onOpenInNewWindow,
   onRemove,
   onSelect,
@@ -138,6 +152,7 @@ function ProjectItem({
   shortcut,
 }: ProjectActions & {
   active: boolean
+  highlight: boolean
   project: Project
   shortcut: string | null
 }) {
@@ -145,62 +160,63 @@ function ProjectItem({
   const branch = projectBranch(project)
 
   return (
-    <li>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div
-            className={cn(
-              "group flex min-h-8 items-center gap-0.5 rounded-md py-1.5 pr-1 pl-2 text-sm",
-              active ?
-                "bg-sidebar-accent text-sidebar-accent-foreground"
-              : "hover:bg-sidebar-accent/60",
-            )}
-          >
-            <button
-              aria-current={active ? "page" : undefined}
-              className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => onSelect(project)}
-              title={project.path}
-              type="button"
-            >
-              <ProjectIcon project={project} />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-medium">{project.name}</span>
-                {branch && (
-                  <span className="truncate font-mono text-xs text-muted-foreground">
-                    {branch}
-                  </span>
-                )}
-              </span>
-            </button>
-            <div className="relative flex min-w-6 shrink-0 items-center justify-end">
-              {shortcut && (
-                <kbd className="px-1 font-sans text-xs text-muted-foreground group-focus-within:invisible group-hover:invisible group-has-data-[state=open]:invisible">
-                  {shortcut}
-                </kbd>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <CommandItem
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "group min-h-8 gap-0.5 rounded-md py-1.5 pr-1 pl-2",
+            active ?
+              "bg-sidebar-accent text-sidebar-accent-foreground data-selected:bg-sidebar-accent data-selected:text-sidebar-accent-foreground"
+            : "hover:bg-sidebar-accent/60",
+            !active &&
+              (highlight ?
+                "data-selected:bg-sidebar-accent/60"
+              : "data-selected:bg-transparent"),
+          )}
+          onSelect={() => onSelect(project)}
+          title={project.path}
+          value={project.id}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <ProjectIcon project={project} />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{project.name}</span>
+              {branch && (
+                <span className="truncate font-mono text-xs text-muted-foreground">
+                  {branch}
+                </span>
               )}
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  aria-label={`${project.name} options`}
-                  className="absolute right-0 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 data-[state=open]:bg-accent data-[state=open]:text-accent-foreground data-[state=open]:opacity-100"
-                >
-                  <Ellipsis className="size-3.5" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <ProjectMenuItems
-                    components={DROPDOWN_COMPONENTS}
-                    {...menu}
-                  />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+            </span>
+          </span>
+          {/* Menu item clicks bubble here through the portal, and must not open the project. */}
+          <div
+            className="relative flex min-w-6 shrink-0 items-center justify-end"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {shortcut && (
+              <kbd className="px-1 font-sans text-xs text-muted-foreground group-focus-within:invisible group-hover:invisible group-has-data-[state=open]:invisible">
+                {shortcut}
+              </kbd>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={`${project.name} options`}
+                className="absolute right-0 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 data-[state=open]:bg-accent data-[state=open]:text-accent-foreground data-[state=open]:opacity-100"
+              >
+                <Ellipsis className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <ProjectMenuItems components={DROPDOWN_COMPONENTS} {...menu} />
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ProjectMenuItems components={CONTEXT_COMPONENTS} {...menu} />
-        </ContextMenuContent>
-      </ContextMenu>
-    </li>
+        </CommandItem>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ProjectMenuItems components={CONTEXT_COMPONENTS} {...menu} />
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 
@@ -220,10 +236,9 @@ export function RepositorySidebar({
 }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false)
   const [query, setQuery] = useState("")
-  const needle = query.trim().toLowerCase()
-  const matches = projects
-    .map((project, index) => ({ project, index }))
-    .filter(({ project }) => project.name.toLowerCase().includes(needle))
+  const [highlighted, setHighlighted] = useState("")
+  const [filterFocused, setFilterFocused] = useState(false)
+  const matches = matchingProjects(projects, query)
   const shortcutPrefix =
     isDesktop && usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
 
@@ -291,48 +306,73 @@ export function RepositorySidebar({
           Could not load projects. {projectsError}
         </p>
       )}
-      <InputGroup className="mx-2 mb-1.5 h-7 w-auto shrink-0">
-        <InputGroupAddon>
-          <Search />
-        </InputGroupAddon>
-        <InputGroupInput
-          aria-label="Filter projects"
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (event.key === "Enter" && needle && matches[0]) {
-              setQuery("")
-              actions.onSelect(matches[0].project)
-            } else if (event.key === "Escape" && query) {
-              event.preventDefault()
-              setQuery("")
-            }
-          }}
-          placeholder="Filter projects"
-          ref={filterRef}
-          value={query}
-        />
-      </InputGroup>
-      <ul className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-1.5 pb-2">
-        {matches.map(({ project, index }) => {
-          const digit =
-            isDesktop ? repositoryShortcutDigit(index, projects.length) : null
-          return (
-            <ProjectItem
-              active={active?.project === project.id}
-              key={project.id}
-              project={project}
-              shortcut={digit === null ? null : `${shortcutPrefix}${digit}`}
-              {...actions}
+      <Command
+        className="h-auto min-h-0 w-full flex-1 rounded-none! bg-transparent p-0 text-sidebar-foreground"
+        label="Filter projects"
+        onValueChange={setHighlighted}
+        shouldFilter={false}
+        value={highlighted}
+        vimBindings={false}
+      >
+        <InputGroup className="mx-2 mb-1.5 h-7 w-auto shrink-0">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <CommandPrimitive.Input
+            asChild
+            onValueChange={(value) => {
+              setQuery(value)
+              setHighlighted(
+                matchingProjects(projects, value)[0]?.project.id ?? "",
+              )
+            }}
+            value={query}
+          >
+            <InputGroupInput
+              aria-label="Filter projects"
+              onBlur={() => setFilterFocused(false)}
+              onFocus={() => setFilterFocused(true)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229)
+                  return
+                if (event.key === "Home" || event.key === "End") {
+                  event.stopPropagation()
+                } else if (event.key === "Escape" && query) {
+                  event.preventDefault()
+                  setQuery("")
+                }
+              }}
+              placeholder="Filter projects"
+              ref={filterRef}
             />
-          )
-        })}
-        {needle && matches.length === 0 && (
-          <li className="px-2 py-1.5 text-xs text-muted-foreground">
-            No matching projects
-          </li>
-        )}
-      </ul>
+          </CommandPrimitive.Input>
+        </InputGroup>
+        <CommandList className="max-h-none flex-1 px-1.5 pb-2 [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5">
+          {matches.map(({ project, index }) => {
+            const digit =
+              isDesktop ? repositoryShortcutDigit(index, projects.length) : null
+            return (
+              <ProjectItem
+                active={active?.project === project.id}
+                highlight={filterFocused}
+                key={project.id}
+                project={project}
+                shortcut={digit === null ? null : `${shortcutPrefix}${digit}`}
+                {...actions}
+                onSelect={(target) => {
+                  setQuery("")
+                  actions.onSelect(target)
+                }}
+              />
+            )
+          })}
+          {query.trim() && matches.length === 0 && (
+            <div className="px-2 py-1.5 text-xs text-muted-foreground">
+              No matching projects
+            </div>
+          )}
+        </CommandList>
+      </Command>
       {!isDesktop && (
         <FolderPicker
           onCancel={() => setIsPickerOpen(false)}

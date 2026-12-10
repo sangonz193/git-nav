@@ -10,6 +10,10 @@ const window = new Window({ url: "http://localhost" })
 Object.assign(globalThis, {
   window,
   document: window.document,
+  ResizeObserver: window.ResizeObserver,
+  Event: window.Event,
+  requestAnimationFrame: window.requestAnimationFrame.bind(window),
+  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
   IS_REACT_ACT_ENVIRONMENT: true,
 })
 // React DOM checks for input event support when it loads, so it has to load after the DOM exists.
@@ -55,9 +59,14 @@ const setValue = Object.getOwnPropertyDescriptor(
 )!.set!
 
 function listed() {
-  return [...container.querySelectorAll("li button[title]")].map((button) =>
-    button.getAttribute("title"),
+  return [...container.querySelectorAll("[cmdk-item]")].map((item) =>
+    item.getAttribute("title"),
   )
+}
+function highlighted() {
+  return container
+    .querySelector('[cmdk-item][data-selected="true"]')
+    ?.getAttribute("title")
 }
 async function type(text: string) {
   await act(async () => {
@@ -68,6 +77,7 @@ async function type(text: string) {
 async function press(
   key: string,
   options?: ConstructorParameters<typeof window.KeyboardEvent>[1],
+  target: Pick<typeof input, "dispatchEvent"> = input,
 ) {
   const event = new window.KeyboardEvent("keydown", {
     bubbles: true,
@@ -76,13 +86,37 @@ async function press(
     ...options,
   })
   await act(async () => {
-    input.dispatchEvent(event)
+    target.dispatchEvent(event)
   })
   return event
 }
 
+assert.equal(highlighted(), "/code/app")
+await press("ArrowDown")
+assert.equal(highlighted(), "/code/other")
+assert.equal(input.getAttribute("role"), "combobox")
+const highlightedItem = container.querySelector(
+  '[cmdk-item][data-selected="true"]',
+)!
+assert.equal(input.getAttribute("aria-activedescendant"), highlightedItem.id)
+await press("Enter")
+assert.deepEqual(selected, [projects[1]])
+selected.length = 0
+await press("ArrowUp")
+assert.equal(highlighted(), "/code/app")
+
+const options = container.querySelector('[aria-label="other options"]')!
+await press("Enter", {}, options)
+await press("ArrowDown", {}, options)
+await act(async () =>
+  options.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
+)
+assert.deepEqual(selected, [])
+assert.equal(highlighted(), "/code/app")
+
 await type("OTH")
 assert.deepEqual(listed(), ["/code/other"])
+assert.equal(highlighted(), "/code/other")
 
 await type("zzz")
 assert.deepEqual(listed(), [])
