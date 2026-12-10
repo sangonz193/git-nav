@@ -2,6 +2,7 @@ import { createDispatcher } from "./handlers"
 import { diffHandlers } from "./diff"
 import { graphHandlers } from "./graph"
 import { historyHandlers } from "./history"
+import { mergePredictionHandlers } from "./merge-prediction"
 import { indexHandlers } from "./index-writes"
 import { refHandlers } from "./refs-writes"
 import type { Repository } from "./repository"
@@ -19,6 +20,7 @@ export function createDemoBackend(repo: Repository) {
     ...worktreeHandlers(repo),
     ...indexHandlers(repo),
     ...refHandlers(repo),
+    ...mergePredictionHandlers(repo),
     ...sessionHandlers(repo),
     ...inertHandlers,
   })

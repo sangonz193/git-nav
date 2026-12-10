@@ -307,6 +307,8 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
       },
     ],
     ["merge_base", { left: "main", right: "feature/us-units" }],
+    ["predict_merge_conflicts", { source: "feature/us-units", into: "main" }],
+    ["predict_merge_conflicts", { source: "feature/photos", into: "main" }],
     ["diff_stat", { base: ":empty-tree", head: "HEAD" }],
     ["diff_stat", { base: "main~1", head: "main" }],
     [
