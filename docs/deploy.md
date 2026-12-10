@@ -51,4 +51,5 @@ See [search discovery](site-discovery.md) for search-engine verification, page s
 public metadata and ongoing measurement.
 
 Screenshots under `apps/site/public/screenshots` are captured from the app itself, at a 1440 pixel
-wide viewport and a device pixel ratio of 2, against a repository with tags and open pull requests.
+wide viewport (760 for the collapse comparison, 390 with touch emulation for the `phone-*` captures)
+and a device pixel ratio of 2, against a repository with tags and open pull requests.
