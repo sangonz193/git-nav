@@ -165,6 +165,7 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
   const repoPath = repo.path
   writeFileSync(clockFile, `@${repo.clock + 1} ${repo.identity.timezone}`)
   const project = `${repoPath}/.git`
+  const springTip = repo.refs.get("refs/heads/release/spring")!
   const local = createDemoBackend(repo)
   const { realPath } = materialize(repo, checkoutRoot, gitEnv)
   const server = await startServer()
@@ -686,6 +687,37 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
     "rebase_onto",
     { ...rebasedConflict, upstream: "release/spring" },
   ])
+  const options = {
+    deleteMergedPullRequestBranches: false,
+    deleteMergedBranches: true,
+    deleteSquashMergedBranches: true,
+    includeRemoteBranches: false,
+  }
+  await compareStep([
+    "reset_branch",
+    {
+      target: springTip,
+      mode: "hard",
+      branch: "release/spring",
+      moveOnly: false,
+    },
+  ])
+  await compare(["inferred_squash_merge_edges"])
+  await compare(["preview_cleanup_candidates", { options }])
+  await compare(["preview_fast_forward_candidates", { options }])
+  await compareStep([
+    "fast_forward_merged_branches",
+    {
+      options,
+      target: "refs/remotes/origin/main",
+      branches: ["release/spring"],
+    },
+  ])
+  await compareStep([
+    "delete_squashed_branches",
+    { options, references: ["refs/heads/feature/gpx"] },
+  ])
+  await compare(["inferred_squash_merge_edges"])
   console.log(
     `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
   )

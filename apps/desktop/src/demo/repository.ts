@@ -5,6 +5,7 @@ import {
   type Identity,
   type TreeEntry,
 } from "./objects"
+import type { BranchPullRequest } from "../lib/generated/BranchPullRequest"
 import type { StashEntry } from "../lib/generated/StashEntry"
 
 export type FileEntry = Pick<TreeEntry, "mode" | "oid">
@@ -84,6 +85,10 @@ export function createRepository(path: string) {
     stashes: new Array<StashEntry>(),
     upstreams: new Map<string, string>(),
     remotes: new Map<string, string>(),
+    remoteRefs: new Map<string, Map<string, string>>(),
+    pullRequests: new Array<
+      BranchPullRequest & { headSha: string; mergeCommitSha: string | null }
+    >(),
     defaultBranch: null as string | null,
   }
 }
