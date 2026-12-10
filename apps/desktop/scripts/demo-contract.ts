@@ -634,6 +634,58 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
       ],
     )
   }
+  const replay = {
+    base: "origin/main",
+    tip: "feature/photos",
+    into: "contract/replay",
+  }
+  await compareStep([
+    "create_branch",
+    {
+      name: replay.into,
+      startPoint: "main",
+      options: { checkout: false, track: false },
+    },
+  ])
+  await compareStep([
+    "predict_cherry_pick_conflicts",
+    { ...replay, onto: replay.into },
+  ])
+  await compareStep(["cherry_pick_range", replay])
+  await compareStep([
+    "predict_cherry_pick_conflicts",
+    { ...replay, onto: replay.into },
+  ])
+  await compareStep([
+    "predict_revert_conflicts",
+    { ...replay, onto: replay.into },
+  ])
+  await compareStep(["revert_range", replay])
+  const rebase = {
+    branch: "feature/photos",
+    onto: "main",
+    upstream: "origin/main",
+  }
+  await compareStep([
+    "create_branch",
+    {
+      name: "contract/rebase",
+      startPoint: rebase.branch,
+      options: { checkout: false, track: false },
+    },
+  ])
+  await compareStep(["predict_rebase_conflicts", rebase])
+  await compareStep(["rebase_onto", { ...rebase, branch: "contract/rebase" }])
+  const rebasedConflict = {
+    branch: "feature/us-units",
+    onto: "main",
+    upstream: "release/spring~3",
+  }
+  await compareStep(["predict_rebase_conflicts", rebasedConflict])
+  await compareStep([
+    "rebase_onto",
+    { ...rebasedConflict, upstream: "release/spring" },
+  ])
   console.log(
     `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
   )

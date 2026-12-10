@@ -6,6 +6,7 @@ import { historyHandlers } from "./history"
 import { mergePredictionHandlers } from "./merge-prediction"
 import { indexHandlers } from "./index-writes"
 import { refHandlers } from "./refs-writes"
+import { replayHandlers } from "./replay"
 import type { Repository } from "./repository"
 import { repository } from "./seed"
 import { inertHandlers, sessionHandlers } from "./session"
@@ -26,6 +27,7 @@ export function createDemoBackend(repo: Repository) {
     ...refHandlers(repo),
     ...mergePredictionHandlers(repo),
     ...branchHistoryHandlers(repo),
+    ...replayHandlers(repo),
     ...session,
     ...stashHandlers(repo),
     ...watchHandlers(repo, (key) => session.settings()[key]),
