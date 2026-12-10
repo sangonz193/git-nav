@@ -1,0 +1,108 @@
+import assert from "node:assert/strict"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { Window } from "happy-dom"
+import { act } from "react"
+
+import { TooltipProvider } from "@workspace/shadcn/components/tooltip"
+import type { Project } from "../../repository/project"
+
+const window = new Window({ url: "http://localhost" })
+Object.assign(globalThis, {
+  window,
+  document: window.document,
+  IS_REACT_ACT_ENVIRONMENT: true,
+})
+// React DOM checks for input event support when it loads, so it has to load after the DOM exists.
+const { createRoot } = await import("react-dom/client")
+const { RepositorySidebar } = await import("../repository-sidebar")
+
+function project(name: string) {
+  return {
+    id: `/code/${name}/.git`,
+    name,
+    path: `/code/${name}`,
+    worktrees: [],
+  }
+}
+const projects = [project("app"), project("other")]
+const selected: Project[] = []
+
+const container = window.document.createElement("div")
+window.document.body.append(container)
+const root = createRoot(container as unknown as HTMLElement)
+await act(async () => {
+  root.render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <RepositorySidebar
+          active={null}
+          onCollapse={() => {}}
+          onOpenInNewWindow={() => {}}
+          onRemove={() => {}}
+          onSelect={(target) => selected.push(target)}
+          projects={projects}
+          projectsError={null}
+        />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+})
+
+const input = container.querySelector("input")!
+const setValue = Object.getOwnPropertyDescriptor(
+  window.HTMLInputElement.prototype,
+  "value",
+)!.set!
+
+function listed() {
+  return [...container.querySelectorAll("li button[title]")].map((button) =>
+    button.getAttribute("title"),
+  )
+}
+async function type(text: string) {
+  await act(async () => {
+    setValue.call(input, text)
+    input.dispatchEvent(new window.Event("input", { bubbles: true }))
+  })
+}
+async function press(
+  key: string,
+  options?: ConstructorParameters<typeof window.KeyboardEvent>[1],
+) {
+  const event = new window.KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    key,
+    ...options,
+  })
+  await act(async () => {
+    input.dispatchEvent(event)
+  })
+  return event
+}
+
+await type("OTH")
+assert.deepEqual(listed(), ["/code/other"])
+
+await type("zzz")
+assert.deepEqual(listed(), [])
+assert.match(container.textContent ?? "", /No matching projects/)
+
+await type("ap")
+await press("Enter", { isComposing: true })
+await press("Escape", { keyCode: 229 })
+assert.deepEqual(selected, [])
+assert.equal(input.value, "ap")
+await press("Enter")
+assert.deepEqual(selected, [projects[0]])
+assert.equal(input.value, "")
+assert.equal(listed().length, 2)
+
+await type("app")
+assert.equal((await press("Escape")).defaultPrevented, true)
+assert.equal(input.value, "")
+assert.equal(listed().length, 2)
+assert.equal((await press("Escape")).defaultPrevented, false)
+
+await act(async () => root.unmount())
+await window.happyDOM.close()

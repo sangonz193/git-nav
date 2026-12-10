@@ -11,6 +11,7 @@ import {
 } from "react"
 
 import { worktreeBranch } from "../working-tree/working-tree-state"
+import { sidebarProjectsOptions } from "../workspace/use-workspace"
 import {
   commitFromTuple,
   indexPullRequests,
@@ -69,6 +70,20 @@ export function useGraphData({
       worktreeStatusCache.getSnapshot,
       worktreeStatusCache.getSnapshot,
     )
+  const previousRepository = useRef({ repoPath, repository })
+  useEffect(() => {
+    const previous = previousRepository.current
+    previousRepository.current = { repoPath, repository }
+    if (
+      previous.repoPath === repoPath &&
+      previous.repository &&
+      repository &&
+      (previous.repository.currentBranch !== repository.currentBranch ||
+        previous.repository.headSha !== repository.headSha)
+    ) {
+      void queryClient.invalidateQueries(sidebarProjectsOptions)
+    }
+  }, [queryClient, repoPath, repository])
   const [branchSync, setBranchSync] = useState<Map<string, BranchSync>>(
     new Map(),
   )

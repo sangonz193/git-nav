@@ -33,6 +33,7 @@ describe("worktree selection", () => {
     "workspace-startup",
     "workspace-requested-repository",
     "workspace-project-errors",
+    "workspace-filter-escape",
   ])("runs %s", async (fixture) => {
     const child = Bun.spawn(
       [

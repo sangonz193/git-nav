@@ -169,6 +169,8 @@ let cleanupReads = 0
 let fastForwardReads = 0
 const staging = "refs/remotes/origin/staging"
 let defaultBranchOverride: string | null = null
+let currentBranch = "main"
+let headSha = "commit-0"
 let confirmedCleanup: unknown
 let confirmedFastForward: unknown
 let pendingPreview = Promise.withResolvers<{
@@ -403,16 +405,17 @@ const mockCommands = {
       case "repository_state":
         return (
             testingMenus ||
+              browser ||
               mode === "refresh" ||
               choosingDefault ||
               touchWithBranch ||
               touchOutsideRange
           ) ?
             {
-              currentBranch: "main",
+              currentBranch,
               defaultBranch: defaultBranchOverride ?? "refs/heads/main",
               defaultBranchOverride,
-              headSha: "commit-0",
+              headSha,
               isDetached: false,
               isDirty: false,
               pendingOperation: null,
@@ -1671,6 +1674,8 @@ async function testRefresh() {
 }
 
 async function testBrowserWindows() {
+  const { sidebarProjectsOptions } =
+    await import("../../workspace/use-workspace")
   let graph!: ReturnType<typeof useGraphData>
   function BrowserHarness() {
     const [error, onError] = useState<string | null>(null)
@@ -1706,6 +1711,20 @@ async function testBrowserWindows() {
       </QueryClientProvider>,
     ),
   )
+  const { queryKey } = sidebarProjectsOptions
+  client.setQueryData(queryKey, [])
+  await act(async () => graph.refreshWorktreeStatus())
+  assert.equal(client.getQueryState(queryKey)?.isInvalidated, false)
+
+  currentBranch = "other"
+  await act(async () => graph.refreshWorktreeStatus())
+  assert.equal(client.getQueryState(queryKey)?.isInvalidated, true)
+
+  client.setQueryData(queryKey, [])
+  headSha = "commit-1"
+  await act(async () => graph.refreshWorktreeStatus())
+  assert.equal(client.getQueryState(queryKey)?.isInvalidated, true)
+
   await complete(0, 0)
   await act(async () => graph.setGraphOffset(2000))
   await complete(2000, 2000)
