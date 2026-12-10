@@ -207,11 +207,11 @@ export function graphChunk<Item extends { end: number; start: number }>(
   }
 }
 
-export function clampGraphWidth(width: number) {
-  return Math.round(Math.max(GRAPH_MIN_WIDTH, Math.min(GRAPH_MAX_WIDTH, width)))
+export function clampGraphWidth(width: number, minWidth = GRAPH_MIN_WIDTH) {
+  return Math.round(Math.max(minWidth, Math.min(GRAPH_MAX_WIDTH, width)))
 }
 
-export function fitGraphWidth(commits: Commit[]) {
+export function fitGraphWidth(commits: Commit[], laneWidth = LANE_WIDTH) {
   let lanes = 0
   for (const commit of commits) {
     lanes = Math.max(
@@ -227,7 +227,11 @@ export function fitGraphWidth(commits: Commit[]) {
       lanes = Math.max(lanes, lane + 1)
     }
   }
-  return clampGraphWidth(GRAPH_GUTTER + lanes * LANE_WIDTH)
+  const laneScale = laneWidth / LANE_WIDTH
+  return clampGraphWidth(
+    GRAPH_GUTTER * laneScale + lanes * laneWidth,
+    GRAPH_MIN_WIDTH * laneScale,
+  )
 }
 
 export function laneColor(lane: number) {

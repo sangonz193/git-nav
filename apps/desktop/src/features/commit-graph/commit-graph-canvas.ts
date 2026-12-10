@@ -39,6 +39,7 @@ export type CommitGraphDrawing = {
   unpushed?: Set<string>
   unpushedLanes?: number[]
   width?: number
+  laneWidth?: number
   rowHeight?: number
   // Row starts are offset by the header above the rows, which squash merge edges place themselves past.
   headerHeight?: number
@@ -65,7 +66,6 @@ function unpushedContext(
   }
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
-  context.lineWidth = 2
   context.lineCap = "round"
   return context
 }
@@ -82,11 +82,18 @@ export function drawCommitGraph({
   unpushed,
   unpushedLanes,
   width = GRAPH_WIDTH,
+  laneWidth = LANE_WIDTH,
   rowHeight = ROW_HEIGHT,
   headerHeight = GRAPH_HEADER_HEIGHT,
 }: CommitGraphDrawing) {
   const pixelHeight = Math.max(1, Math.ceil(height * ratio))
   const pixelWidth = Math.ceil(width * ratio)
+  const laneScale = laneWidth / LANE_WIDTH
+  const compact = laneWidth < LANE_WIDTH
+  // A half-pixel offset puts both edges of the 1px strokes on pixel boundaries at 1x.
+  const gutter = GRAPH_GUTTER * laneScale - (compact ? 0.5 : 0)
+  const laneX = (lane: number) => gutter + lane * laneWidth
+  const dotRadius = compact ? 3.5 : 4
 
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
     canvas.width = pixelWidth
@@ -101,7 +108,6 @@ export function drawCommitGraph({
 
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
-  context.lineWidth = 2
   context.lineCap = "round"
 
   const local = unpushedContext(pixelWidth, pixelHeight, ratio, width, height)
@@ -113,7 +119,7 @@ export function drawCommitGraph({
 
   const layers = [context, local].filter((layer) => layer !== null)
   for (const layer of layers) {
-    layer.lineWidth = 1.5
+    layer.lineWidth = 1.5 * laneScale
     layer.setLineDash([3, 4])
   }
   for (const {
@@ -128,8 +134,8 @@ export function drawCommitGraph({
     if (Math.max(branchY, targetY) < 0 || Math.min(branchY, targetY) > height) {
       continue
     }
-    const branchX = GRAPH_GUTTER + branchLane * LANE_WIDTH
-    const targetX = GRAPH_GUTTER + targetLane * LANE_WIDTH
+    const branchX = laneX(branchLane)
+    const targetX = laneX(targetLane)
     const middleY = (branchY + targetY) / 2
     // The edge belongs to the branch that was squashed away, so it carries that branch's weight.
     const layer = layerFor(isLocal)
@@ -141,7 +147,7 @@ export function drawCommitGraph({
   }
   for (const layer of layers) {
     layer.setLineDash([])
-    layer.lineWidth = 2
+    layer.lineWidth = 2 * laneScale
   }
 
   for (const item of items) {
@@ -153,7 +159,7 @@ export function drawCommitGraph({
     }
 
     const startY = item.start - top + rowHeight / 2
-    const startX = GRAPH_GUTTER + commit.lane * LANE_WIDTH
+    const startX = laneX(commit.lane)
     const isLocal = unpushed?.has(commit.hash) ?? false
 
     if (row && row.hidden > 0) {
@@ -163,7 +169,7 @@ export function drawCommitGraph({
           continue
         }
         const target = layerFor(Boolean(localLanes & (1 << lane)))
-        const x = GRAPH_GUTTER + lane * LANE_WIDTH
+        const x = laneX(lane)
         target.setLineDash(
           (row.folded ?? 0) & (1 << lane) ? COLLAPSED_DASH : [],
         )
@@ -186,8 +192,8 @@ export function drawCommitGraph({
             branchLane < 31 && Boolean(branchLanes & (1 << branchLane))
           : (unpushed?.has(commits[merge].hash) ?? false),
         )
-        const fromX = GRAPH_GUTTER + from * LANE_WIDTH
-        const toX = GRAPH_GUTTER + to * LANE_WIDTH
+        const fromX = laneX(from)
+        const toX = laneX(to)
         target.setLineDash(COLLAPSED_DASH)
         target.strokeStyle = laneColor(branchLane)
         target.beginPath()
@@ -231,7 +237,7 @@ export function drawCommitGraph({
         continue
       }
       const target = layerFor(Boolean(previousLanes & (1 << lane)))
-      const x = GRAPH_GUTTER + lane * LANE_WIDTH
+      const x = laneX(lane)
       target.strokeStyle = laneColor(lane)
       target.beginPath()
       target.moveTo(x, topY)
@@ -255,7 +261,7 @@ export function drawCommitGraph({
         continue
       }
       const target = layerFor(Boolean(activeLanes & (1 << lane)))
-      const x = GRAPH_GUTTER + lane * LANE_WIDTH
+      const x = laneX(lane)
       target.strokeStyle = laneColor(lane)
       target.beginPath()
       target.moveTo(x, startY)
@@ -269,7 +275,7 @@ export function drawCommitGraph({
         nextCommit?.incomingLanes.includes(parentLane) ?
           nextCommit.lane
         : parentLane
-      const endX = GRAPH_GUTTER + endLane * LANE_WIDTH
+      const endX = laneX(endLane)
       own.strokeStyle = parentEdgeColor(commit, index, endLane)
       own.beginPath()
       own.moveTo(startX, startY)
@@ -290,7 +296,7 @@ export function drawCommitGraph({
 
     own.fillStyle = laneColor(commit.lane)
     own.beginPath()
-    own.arc(startX, startY, 4, 0, Math.PI * 2)
+    own.arc(startX, startY, dotRadius, 0, Math.PI * 2)
     own.fill()
 
     // The canvas sits above the rows, so punching the centre out lets the row background read through as a hollow node.
