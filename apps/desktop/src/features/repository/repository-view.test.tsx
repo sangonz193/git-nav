@@ -1,8 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  jest,
+  test,
+} from "bun:test"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { DockviewApi } from "dockview-react"
 import { Window } from "happy-dom"
-import { act } from "react"
+import { act, Activity, Fragment, StrictMode } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 
@@ -45,8 +53,10 @@ const storedLayout = {
 }
 
 describe("RepositoryView in the document", () => {
-  let projectLayout = () => Response.json({ path: home, layout: storedLayout })
+  let projectLayout: () => Response | Promise<Response> = () =>
+    Response.json({ path: home, layout: storedLayout })
   let savedLayout: unknown
+  let saves = 0
   const window = new Window({ url: "http://localhost" })
   const replaced = {
     window,
@@ -65,12 +75,14 @@ describe("RepositoryView in the document", () => {
     Node: window.Node,
     ResizeObserver: window.ResizeObserver,
     SVGElement: window.SVGElement,
+    ShadowRoot: window.ShadowRoot,
     // Commands the restore does not wait on never answer, so the panels stay loading.
     fetch: (url: string, init?: RequestInit) =>
       url === "/api/project_layout" ? Promise.resolve(projectLayout())
       : url === "/api/resolve_revision" ? Promise.resolve(Response.json(null))
       : url === "/api/save_project_layout" ?
         Promise.resolve().then(() => {
+          saves++
           savedLayout = JSON.parse(String(init?.body)).layout
           return Response.json(null)
         })
@@ -94,6 +106,9 @@ describe("RepositoryView in the document", () => {
       })
     }
   })
+  afterEach(() => {
+    jest.useRealTimers()
+  })
   afterAll(() => {
     for (const [name, descriptor] of previous) {
       if (descriptor) {
@@ -109,7 +124,9 @@ describe("RepositoryView in the document", () => {
       container: HTMLElement,
       flush: () => Promise<void>,
     ) => Promise<void>,
+    { strict = false } = {},
   ) {
+    const Mode = strict ? StrictMode : Fragment
     const container = document.createElement("div")
     document.body.append(container)
     const root = createRoot(container)
@@ -129,20 +146,22 @@ describe("RepositoryView in the document", () => {
 
     await act(async () => {
       root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <RepositoryView
-            onCloseRepository={() => undefined}
-            onOpenedRepositoryShown={() => {
-              shown = true
-            }}
-            openedRepository={{ project: "app", worktree }}
-            project="app"
-            registerLayoutFlush={(save) => {
-              flush = save
-              return () => undefined
-            }}
-          />
-        </QueryClientProvider>,
+        <Mode>
+          <QueryClientProvider client={new QueryClient()}>
+            <RepositoryView
+              onCloseRepository={() => undefined}
+              onOpenedRepositoryShown={() => {
+                shown = true
+              }}
+              openedRepository={{ project: "app", worktree }}
+              project="app"
+              registerLayoutFlush={(save) => {
+                flush = save
+                return () => undefined
+              }}
+            />
+          </QueryClientProvider>
+        </Mode>,
       )
     })
     for (let attempt = 0; attempt < 500 && !shown; attempt++) {
@@ -166,6 +185,122 @@ describe("RepositoryView in the document", () => {
     expect(await openWorktree()).toEqual({
       insertedTabLabels: ["Graph", "Graph"],
       shownTabLabels: ["Graph", "Graph"],
+    })
+  })
+
+  test("restores the saved tabs under StrictMode", async () => {
+    projectLayout = () => Response.json({ path: home, layout: storedLayout })
+
+    expect(
+      (await openWorktree(undefined, { strict: true })).shownTabLabels,
+    ).toEqual(["Graph", "Graph"])
+  })
+
+  test("restores and saves once when hidden and shown before the saved layout loads", async () => {
+    let loadSavedLayout = () => {}
+    const savedLayoutLoaded = new Promise<void>((resolve) => {
+      loadSavedLayout = resolve
+    })
+    projectLayout = () =>
+      savedLayoutLoaded.then(() =>
+        Response.json({ path: home, layout: storedLayout }),
+      )
+    saves = 0
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const client = new QueryClient()
+    let shown = false
+    const view = (
+      <RepositoryView
+        onCloseRepository={() => undefined}
+        onOpenedRepositoryShown={() => {
+          shown = true
+        }}
+        openedRepository={{ project: "app", worktree }}
+        project="app"
+        registerLayoutFlush={() => () => undefined}
+      />
+    )
+    const render = (mode: "hidden" | "visible") =>
+      act(async () =>
+        root.render(
+          <StrictMode>
+            <QueryClientProvider client={client}>
+              <Activity mode={mode}>{view}</Activity>
+            </QueryClientProvider>
+          </StrictMode>,
+        ),
+      )
+
+    // Fake timers also stop Bun.sleep, so waits yield through setImmediate.
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+    jest.useFakeTimers()
+    try {
+      await render("visible")
+      await render("hidden")
+      await render("visible")
+      expect(saves).toBe(0)
+
+      await act(async () => loadSavedLayout())
+      for (let attempt = 0; attempt < 500 && !shown; attempt++) {
+        await act(settle)
+      }
+      expect(saves).toBe(0)
+      await act(async () => {
+        jest.advanceTimersByTime(400)
+        await settle()
+      })
+      expect(
+        Array.from(container.querySelectorAll(".dv-tab"), (tab) =>
+          tab.textContent.trim(),
+        ),
+      ).toEqual(["Graph", "Graph"])
+      expect(saves).toBe(1)
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
+  })
+
+  test("keeps a floating tab in the layout saved on unmount", async () => {
+    const { graph } = storedLayout.layout.panels
+    projectLayout = () =>
+      Response.json({
+        path: home,
+        layout: {
+          ...storedLayout,
+          layout: {
+            ...storedLayout.layout,
+            floatingGroups: [
+              {
+                position: { left: 10, top: 20, width: 300, height: 200 },
+                data: { id: "2", views: ["floating"], activeView: "floating" },
+              },
+            ],
+            panels: { graph, floating: { ...graph, id: "floating" } },
+          },
+        },
+      })
+    savedLayout = undefined
+
+    await openWorktree(async (container) => {
+      const floating = container.querySelector<HTMLElement>(
+        ".dv-resize-container",
+      )!
+      floating.style.left = "140px"
+      floating.style.top = "90px"
+    })
+
+    expect(savedLayout).toMatchObject({
+      layout: {
+        floatingGroups: [
+          {
+            position: { left: 140, top: 90 },
+            data: { views: expect.arrayContaining(["floating"]) },
+          },
+        ],
+      },
     })
   })
 
