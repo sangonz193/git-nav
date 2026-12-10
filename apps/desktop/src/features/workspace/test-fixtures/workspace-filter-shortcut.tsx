@@ -91,6 +91,22 @@ assert.equal(await shortcut(), true)
 assert.equal(sidebar.style.visibility, "")
 assert.equal(window.document.activeElement, filter())
 
+const setValue = Object.getOwnPropertyDescriptor(
+  window.HTMLInputElement.prototype,
+  "value",
+)!.set!
+await act(async () => {
+  setValue.call(filter(), "app")
+  filter()!.dispatchEvent(new window.Event("input", { bubbles: true }))
+})
+assert.equal(await shortcut(), true)
+assert.equal(filter()!.selectionStart, 0)
+assert.equal(filter()!.selectionEnd, 3)
+await act(async () => {
+  setValue.call(filter(), "")
+  filter()!.dispatchEvent(new window.Event("input", { bubbles: true }))
+})
+
 await act(async () => window.happyDOM.setViewport({ width: 600 }))
 assert.equal(filter(), null)
 assert.equal(await shortcut(), true)

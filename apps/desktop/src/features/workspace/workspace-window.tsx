@@ -168,6 +168,7 @@ export function WorkspaceWindow() {
       event.preventDefault()
       flushSync(showSidebar)
       projectFilter.current?.focus()
+      projectFilter.current?.select()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
