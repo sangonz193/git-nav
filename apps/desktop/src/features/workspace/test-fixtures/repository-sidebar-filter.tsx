@@ -138,5 +138,10 @@ assert.equal(input.value, "")
 assert.equal(listed().length, 2)
 assert.equal((await press("Escape")).defaultPrevented, false)
 
+assert.equal(
+  container.querySelector("[cmdk-list]")!.getAttribute("aria-label"),
+  "Projects",
+)
+
 await act(async () => root.unmount())
 await window.happyDOM.close()

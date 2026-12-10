@@ -352,7 +352,10 @@ export function RepositorySidebar({
             </InputGroupAddon>
           )}
         </InputGroup>
-        <CommandList className="max-h-none flex-1 px-1.5 pb-2 [scrollbar-width:thin]! [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5 [&::-webkit-scrollbar]:block!">
+        <CommandList
+          className="max-h-none flex-1 px-1.5 pb-2 [scrollbar-width:thin]! [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5 [&::-webkit-scrollbar]:block!"
+          label="Projects"
+        >
           {matches.map(({ project, index }) => {
             const digit =
               isDesktop ? repositoryShortcutDigit(index, projects.length) : null
