@@ -1,5 +1,5 @@
 import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
-import { invoke, isDesktop } from "./ipc"
+import { invoke, isDemo, isDesktop } from "./ipc"
 
 export type WorktreeTarget = "vscode" | "terminal" | "finder"
 
@@ -46,6 +46,7 @@ export async function openWorktree(path: string, target: WorktreeTarget) {
  * browser. The served app is already in one.
  */
 export async function openPullRequest(url: string) {
+  if (isDemo) return
   if (isDesktop) {
     return invoke("open_url", { url })
   }

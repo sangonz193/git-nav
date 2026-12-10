@@ -6,6 +6,7 @@ import { graphHandlers } from "./graph"
 import { historyHandlers } from "./history"
 import { mergePredictionHandlers } from "./merge-prediction"
 import { indexHandlers } from "./index-writes"
+import { pullRequestHandlers } from "./pull-requests"
 import { refHandlers } from "./refs-writes"
 import { remoteWriteHandlers } from "./remote-writes"
 import { replayHandlers } from "./replay"
@@ -32,6 +33,7 @@ export function createDemoBackend(repo: Repository) {
     ...replayHandlers(repo),
     ...cleanupHandlers(repo),
     ...remoteWriteHandlers(repo),
+    ...pullRequestHandlers(repo),
     ...session,
     ...stashHandlers(repo),
     ...watchHandlers(repo, (key) => session.settings()[key]),

@@ -115,6 +115,7 @@ export function seedRepository() {
   main = commit("Merge compact trail view", [main, mobile], {
     "src/compact.ts": "export const maxDetails = 3\n",
   })
+  const compactMerge = main
   main = commit("Export tracks as GPX", [main], { "src/gpx.ts": gpx })
   const published = main
   main = commit(
@@ -142,7 +143,36 @@ export function seedRepository() {
   })) {
     repo.refs.set(`refs/heads/${branch}`, oid)
   }
-  repo.remotes.set("origin", "https://example.com/fieldnotes.git")
+  const host = "github.com"
+  const repository = "git-nav-demo-fixtures/fieldnotes"
+  const source = `https://${host}/${repository}`
+  repo.remotes.set("origin", `${source}.git`)
+  repo.pullRequests.push(
+    {
+      branch: "feature/photos",
+      remote: "origin",
+      host,
+      repository,
+      number: 42,
+      state: "draft",
+      title: "Add photo attribution",
+      url: `${source}/pull/42`,
+      headSha: photos,
+      mergeCommitSha: null,
+    },
+    {
+      branch: "ui/compact",
+      remote: "origin",
+      host,
+      repository,
+      number: 38,
+      state: "merged",
+      title: "Add a compact trail view",
+      url: `${source}/pull/38`,
+      headSha: mobile,
+      mergeCommitSha: compactMerge,
+    },
+  )
   repo.refs.set("refs/remotes/origin/main", published)
   repo.refs.set("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
   repo.refs.set("refs/remotes/origin/feature/photos", originPhotos)

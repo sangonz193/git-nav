@@ -35,6 +35,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "git-nav-contract-")))
 const home = join(root, "profile")
 const shim = join(root, "bin")
 const clockFile = join(root, "clock")
+const pullsDirectory = join(root, "pulls")
 const checkoutRoot = join(root, "demo")
 const gitEnv = {
   LC_ALL: "C",
@@ -72,6 +73,7 @@ async function startServer(remoteUrl: string) {
     `GIT_NAV_CONTRACT_GIT=${Bun.which("git")}`,
     `GIT_NAV_CONTRACT_ORIGIN=${join(root, "origin.git")}`,
     `GIT_NAV_CONTRACT_ORIGIN_URL=${remoteUrl}`,
+    `GIT_NAV_CONTRACT_PULLS=${pullsDirectory}`,
     ...Object.entries(gitEnv).map(([key, value]) => `${key}=${value}`),
   ]
   const server = Bun.spawn(
@@ -168,6 +170,45 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
   )
   writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "")
   const repo = seedRepository()
+  mkdirSync(pullsDirectory)
+  const pulls = repo.pullRequests.map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    state: pr.state === "merged" || pr.state === "closed" ? "closed" : "open",
+    draft: pr.state === "draft",
+    merged_at: pr.state === "merged" ? "2025-03-06T12:00:00Z" : null,
+    merge_commit_sha: pr.mergeCommitSha,
+    updated_at: "2025-03-07T12:00:00Z",
+    head: {
+      ref: pr.branch,
+      sha: pr.headSha,
+      repo: { full_name: pr.repository },
+    },
+    base: { repo: { full_name: pr.repository } },
+  }))
+  for (const state of ["open", "closed", "all"]) {
+    writeFileSync(
+      join(pullsDirectory, state),
+      JSON.stringify(
+        pulls.filter((pr) => state === "all" || pr.state === state),
+      ),
+    )
+  }
+  writeFileSync(
+    join(shim, "gh"),
+    `#!/bin/sh
+case "$*" in
+  *"state=closed"*) state=closed ;;
+  *"state=open"*) state=open ;;
+  *"state=all"*) state=all ;;
+  *) exit 1 ;;
+esac
+printf 'HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\n\\r\\n'
+exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
+`,
+    { mode: 0o700 },
+  )
+
   const repoPath = repo.path
   writeFileSync(clockFile, `@${repo.clock + 1} ${repo.identity.timezone}`)
   const project = `${repoPath}/.git`
@@ -768,6 +809,12 @@ exec "$GIT_NAV_CONTRACT_GIT" "$@"
   assert.deepEqual(syncShape(fakeSync), syncShape(realSync))
   await http("unwatch_repository", { clientId })
   compared++
+  await compare(["branch_pull_requests"])
+  await compare(["squashed_branch_candidates"])
+  await compare([
+    "preview_cleanup_candidates",
+    { options: { ...options, deleteMergedPullRequestBranches: true } },
+  ])
   const remoteReads: Case[] = [
     ...historyReads,
     ["branch_sync"],
