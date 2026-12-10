@@ -8,9 +8,6 @@ import {
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
 import { cn } from "@workspace/shadcn/lib/utils"
-import { isDesktop } from "@/lib/ipc"
-import { AppMenuButton } from "../app-menu/app-menu"
-import { SharingIndicator } from "../sharing/sharing-controls"
 import { SidebarToggleContext } from "./sidebar-toggle-context"
 
 export function ShowSidebarControls({ className }: { className?: string }) {
@@ -34,8 +31,6 @@ export function ShowSidebarControls({ className }: { className?: string }) {
         </TooltipTrigger>
         <TooltipContent>Show sidebar</TooltipContent>
       </Tooltip>
-      <SharingIndicator />
-      {isDesktop && <AppMenuButton />}
     </div>
   )
 }

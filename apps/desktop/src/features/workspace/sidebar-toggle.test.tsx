@@ -6,7 +6,7 @@ import { ShowSidebarControls } from "./sidebar-toggle"
 import { SidebarToggleContext } from "./sidebar-toggle-context"
 
 describe("hidden sidebar controls", () => {
-  test("shows the toggle, and no application menu outside the desktop app", () => {
+  test("shows only the toggle, leaving sharing and the application menu in the sidebar", () => {
     const markup = renderToStaticMarkup(
       <TooltipProvider>
         <SidebarToggleContext.Provider
