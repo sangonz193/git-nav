@@ -120,7 +120,7 @@ export default async function Home() {
 
       <Shot
         alt="Git Nav showing Git's own repository, with runs of unreferenced commits collapsed into single rows"
-        caption="Two thousand commits of Git's own history, in the eight rows something points at. Every run opens where it sits."
+        caption="Git's own history, in the nine rows something points at. Every run opens where it sits."
         height={1280}
         priority
         src="/screenshots/graph-collapsed.png"
@@ -253,8 +253,8 @@ export default async function Home() {
         </p>
         <div className="mt-10">
           <Shot
-            alt="The selection sheet for a branch, listing its tip, upstream, pull request, the commits it is ahead and behind, and its actions"
-            caption="A branch four commits ahead of main and three behind, read without checking it out."
+            alt="The selection sheet for a branch, listing its tip, upstream, the commits it is ahead and behind, and its actions"
+            caption="A branch two commits ahead of main and five behind, read without checking it out."
             height={1400}
             src="/screenshots/selection.png"
             width={2880}
