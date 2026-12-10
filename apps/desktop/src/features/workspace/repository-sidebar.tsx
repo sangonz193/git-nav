@@ -237,7 +237,7 @@ export function RepositorySidebar({
   const [isPickerOpen, setIsPickerOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [highlighted, setHighlighted] = useState("")
-  const [filterFocused, setFilterFocused] = useState(false)
+  const [listFocused, setListFocused] = useState(false)
   const matches = matchingProjects(projects, query)
   const shortcutPrefix =
     isDesktop && usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
@@ -309,6 +309,12 @@ export function RepositorySidebar({
       <Command
         className="h-auto min-h-0 w-full flex-1 overflow-visible rounded-none! bg-transparent p-0 text-sidebar-foreground"
         label="Filter projects"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setListFocused(false)
+          }
+        }}
+        onFocus={() => setListFocused(true)}
         onValueChange={setHighlighted}
         shouldFilter={false}
         value={highlighted}
@@ -330,8 +336,6 @@ export function RepositorySidebar({
           >
             <InputGroupInput
               aria-label="Filter projects"
-              onBlur={() => setFilterFocused(false)}
-              onFocus={() => setFilterFocused(true)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229)
                   return
@@ -352,14 +356,17 @@ export function RepositorySidebar({
             </InputGroupAddon>
           )}
         </InputGroup>
-        <CommandList className="max-h-none flex-1 px-1.5 pb-2 [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5">
+        <CommandList
+          className="max-h-none flex-1 px-1.5 pb-2 [scrollbar-width:thin]! [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5 [&::-webkit-scrollbar]:block!"
+          label="Projects"
+        >
           {matches.map(({ project, index }) => {
             const digit =
               isDesktop ? repositoryShortcutDigit(index, projects.length) : null
             return (
               <ProjectItem
                 active={active?.project === project.id}
-                highlight={filterFocused}
+                highlight={listFocused}
                 key={project.id}
                 project={project}
                 shortcut={digit === null ? null : `${shortcutPrefix}${digit}`}
