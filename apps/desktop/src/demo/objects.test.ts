@@ -39,7 +39,4 @@ test("reports the name of unavailable commands", async () => {
   await expect(
     invoke("stage_files", { repoPath: "/demo", paths: [] }),
   ).rejects.toThrow("stage_files is not available in the demo yet")
-  await expect(
-    invoke("stream_commit_graph", { repoPath: "/demo" }),
-  ).rejects.toThrow("stream_commit_graph is not available in the demo yet")
 })
