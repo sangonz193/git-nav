@@ -857,7 +857,7 @@ body {
   font-size: 0.75rem;
   gap: 6px;
   height: 45px;
-  padding: 0 16px;
+  padding: 0 16px 0 12px;
 }
 
 .diff-file-tree {

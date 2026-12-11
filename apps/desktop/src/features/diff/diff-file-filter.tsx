@@ -84,9 +84,9 @@ export function DiffFileFilter({
             <Button
               aria-label="Filter changed files"
               className="relative"
-              size="icon-xs"
+              size="icon-sm"
               type="button"
-              variant="ghost"
+              variant="outline"
             >
               <ListFilter />
               {activeCount > 0 && <CountBadge count={activeCount} />}
@@ -95,7 +95,7 @@ export function DiffFileFilter({
         </PopoverTrigger>
         <TooltipContent>Choose which changed files are listed</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="w-64 gap-0 p-0">
+      <PopoverContent align="start" className="gap-0 p-0">
         {allFileTotals && (
           <PanelSection>
             <div className="flex items-center gap-2 px-1.5 text-xs">
