@@ -52,6 +52,7 @@ import {
 import { toast } from "sonner"
 import { Hinted } from "@/components/hinted"
 import {
+  CountBadge,
   FoldButtons,
   LabeledRow,
   PanelHeading,
@@ -107,7 +108,9 @@ import {
   type ChangedFile,
   type Comparison,
 } from "./diff-panel-state"
+import { DiffFileFilter } from "./diff-file-filter"
 import { FileTree } from "./diff-file-tree"
+import { isExcludedType } from "./diff-file-types"
 import { DiffFileRow, DiffWorkerPool } from "./diff-file-row"
 import {
   changedLines,
@@ -298,6 +301,9 @@ function DiffPanelContent({
   const [hideViewed, setHideViewed] = useState(
     userPreferences.hideViewed ?? false,
   )
+  const [excludedFileTypes, setExcludedFileTypes] = useState(
+    userPreferences.excludedFileTypes ?? [],
+  )
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(
     userPreferences.ignoreWhitespace ?? false,
   )
@@ -374,18 +380,29 @@ function DiffPanelContent({
     if (pickerOpen) void worktreeStatusCache.refresh("project")
   }, [pickerOpen, worktreeStatusCache, version])
 
+  const changedPaths = useMemo(
+    () => (comparison?.files ?? []).map(fileName),
+    [comparison],
+  )
+  const typeFilteredFiles = useMemo(() => {
+    const excluded = new Set(excludedFileTypes)
+    return (comparison?.files ?? []).filter(
+      (file) => !isExcludedType(fileName(file), excluded),
+    )
+  }, [comparison, excludedFileTypes])
   const shownFiles = useMemo(
     () =>
       hideViewed ?
-        (comparison?.files ?? []).filter(
+        typeFilteredFiles.filter(
           (file) => !isViewedFile(file, refs.head, viewed),
         )
-      : (comparison?.files ?? []),
-    [comparison, hideViewed, refs.head, viewed],
+      : typeFilteredFiles,
+    [hideViewed, refs.head, typeFilteredFiles, viewed],
   )
   const tree = useMemo(() => fileTree(shownFiles), [shownFiles])
   const files = useMemo(() => flattenTree(tree), [tree])
-  const total = useMemo(
+  const shownLines = useMemo(() => changedLines(files), [files])
+  const allLines = useMemo(
     () => changedLines(comparison?.files ?? []),
     [comparison],
   )
@@ -397,6 +414,7 @@ function DiffPanelContent({
     [comparison, refs.head, viewed],
   )
   const changedCount = comparison?.files.length ?? 0
+  const activeFilterCount = excludedFileTypes.length + (hideViewed ? 1 : 0)
 
   const isFolded = useCallback(
     (file: ChangedFile) =>
@@ -458,6 +476,19 @@ function DiffPanelContent({
     setUserPreferences(next)
     rememberPreferences({ diff: { hideViewed: hidden } })
     setHideViewed(hidden)
+  }
+
+  function setPreferredExcludedFileTypes(excludedFileTypes: string[]) {
+    const next = { ...userPreferencesRef.current, excludedFileTypes }
+    userPreferencesRef.current = next
+    setUserPreferences(next)
+    rememberPreferences({ diff: { excludedFileTypes } })
+    setExcludedFileTypes(excludedFileTypes)
+  }
+
+  function clearFileFilters() {
+    setPreferredHideViewed(false)
+    setPreferredExcludedFileTypes([])
   }
 
   function setPreferredIgnoreWhitespace(ignoreWhitespace: boolean) {
@@ -997,9 +1028,9 @@ function DiffPanelContent({
   const emptyNotice =
     comparison &&
     files.length === 0 &&
-    (changedCount === 0 ?
-      <p className="diff-empty">No changed files</p>
-    : <p className="diff-empty flex items-center gap-3">
+    (changedCount === 0 ? <p className="diff-empty">No changed files</p>
+    : typeFilteredFiles.length === changedCount ?
+      <p className="diff-empty flex items-center gap-3">
         {changedCount === 1 ?
           "The only changed file has been viewed"
         : `All ${changedCount.toLocaleString()} changed files have been viewed`}
@@ -1011,15 +1042,55 @@ function DiffPanelContent({
         >
           Show viewed files
         </Button>
+      </p>
+    : <p className="diff-empty flex items-center gap-3">
+        {changedCount === 1 ?
+          "The only changed file is filtered out"
+        : `All ${changedCount.toLocaleString()} changed files are filtered out`}
+        <Button
+          onClick={clearFileFilters}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          Clear filters
+        </Button>
       </p>)
   const sidebar = (
     <nav aria-label="Changed files" className="diff-file-list">
       <header className="diff-file-total">
-        <span>{changedFilesLabel(files.length, changedCount)}</span>
-        {viewedCount > 0 && (
-          <span>{`${viewedCount.toLocaleString()} viewed`}</span>
-        )}
-        <FileStat additions={total.additions} deletions={total.deletions} />
+        <span className="min-w-0 truncate">
+          {changedFilesLabel(files.length, changedCount)}
+        </span>
+        {files.length === changedCount ?
+          <FileStat
+            additions={shownLines.additions}
+            deletions={shownLines.deletions}
+          />
+        : <Hinted
+            hint={`+${allLines.additions.toLocaleString()} −${allLines.deletions.toLocaleString()} across all ${changedCount.toLocaleString()} changed files`}
+          >
+            <span className="ml-auto flex">
+              <FileStat
+                additions={shownLines.additions}
+                deletions={shownLines.deletions}
+              />
+            </span>
+          </Hinted>
+        }
+        <DiffFileFilter
+          allFileTotals={
+            files.length < changedCount ?
+              { count: changedCount, ...allLines }
+            : null
+          }
+          excludedTypes={excludedFileTypes}
+          hideViewed={hideViewed}
+          onExcludedTypesChange={setPreferredExcludedFileTypes}
+          onHideViewedChange={setPreferredHideViewed}
+          paths={changedPaths}
+          viewedCount={viewedCount}
+        />
       </header>
       <FileTree
         activeKey={activeKey}
@@ -1136,6 +1207,7 @@ function DiffPanelContent({
         <Button
           aria-expanded={showSidebar}
           aria-label="Toggle changed files"
+          className="relative"
           disabled={missingRef !== null}
           onClick={() => {
             toggleFileTree()
@@ -1145,6 +1217,9 @@ function DiffPanelContent({
           variant="outline"
         >
           <PanelLeft />
+          {!showSidebar && activeFilterCount > 0 && (
+            <CountBadge count={activeFilterCount} />
+          )}
         </Button>
       </Hinted>
       <Popover
@@ -1288,18 +1363,12 @@ function DiffPanelContent({
                 onCheckedChange={setPreferredIgnoreWhitespace}
               />
             </PanelSection>
-            <PanelSection>
-              <PanelHeading>Files</PanelHeading>
-              <SwitchRow
-                checked={!hideViewed}
-                id="diff-view-viewed-files"
-                label="Viewed files"
-                onCheckedChange={(shown) => setPreferredHideViewed(!shown)}
-              />
-              {!inlineFolds && (
+            {!inlineFolds && (
+              <PanelSection>
+                <PanelHeading>Files</PanelHeading>
                 <LabeledRow label="Fold">{foldButtons}</LabeledRow>
-              )}
-            </PanelSection>
+              </PanelSection>
+            )}
           </PopoverContent>
         </Popover>
         <Hinted hint="Reread this comparison">
