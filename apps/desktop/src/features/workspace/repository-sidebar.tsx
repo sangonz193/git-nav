@@ -47,7 +47,7 @@ import {
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
 import { cn } from "@workspace/shadcn/lib/utils"
-import { invoke, isDesktop } from "@/lib/ipc"
+import { invoke, isDemo, isDesktop } from "@/lib/ipc"
 import {
   openRepository,
   openWorktree,
@@ -128,11 +128,15 @@ function ProjectMenuItems({
         <Terminal />
         Open in Terminal
       </Item>
-      <Separator />
-      <Item onSelect={() => onOpenInNewWindow(project)}>
-        <AppWindow />
-        Open in New Window
-      </Item>
+      {!isDemo && (
+        <>
+          <Separator />
+          <Item onSelect={() => onOpenInNewWindow(project)}>
+            <AppWindow />
+            Open in New Window
+          </Item>
+        </>
+      )}
       <Separator />
       <Item onSelect={() => onRemove(project.id)}>
         <X />

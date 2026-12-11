@@ -20,7 +20,7 @@ import {
 } from "react"
 
 import { toast } from "sonner"
-import { invoke, isDesktop } from "@/lib/ipc"
+import { invoke, isDemo, isDesktop } from "@/lib/ipc"
 import {
   onRepositoryOpened,
   openRepository,
@@ -39,6 +39,7 @@ const SIDEBAR_REFRESH_INTERVAL = 30_000
 const BROWSER_WORKSPACE_KEY = "git-nav.workspace"
 // A stalled save must not leave the sidebar unresponsive, the same bound a closing window gets.
 const LAYOUT_FLUSH_TIMEOUT = 1_000
+const useBackendSession = isDesktop || isDemo
 
 export const sidebarProjectsOptions = queryOptions({
   queryKey: ["sidebar-projects"],
@@ -73,7 +74,7 @@ export function useWorkspace(
 ) {
   const queryClient = useQueryClient()
   const [state, setState] = useState<WorkspaceState | null>(() =>
-    isDesktop ? null : storedBrowserWorkspace(),
+    useBackendSession ? null : storedBrowserWorkspace(),
   )
   const currentState = useRef(state)
   useLayoutEffect(() => {
@@ -113,7 +114,7 @@ export function useWorkspace(
 
   const clear = useCallback(
     async (active: ActiveProject) => {
-      if (isDesktop) await clearWindowProject(active.project)
+      if (useBackendSession) await clearWindowProject(active.project)
       setOpenedRepository(null)
       setState((current) =>
         current?.active?.project === active.project ?
@@ -199,7 +200,7 @@ export function useWorkspace(
   const loaded = useRef(false)
   const { data: session, error: sessionError } = useQuery({
     ...windowSessionOptions,
-    enabled: listening,
+    enabled: listening || isDemo,
     // A remount must read the session again rather than restore a cached one.
     gcTime: 0,
     retry: false,
@@ -293,7 +294,7 @@ export function useWorkspace(
 
   useEffect(() => {
     if (!state || state === EMPTY_WORKSPACE) return
-    if (isDesktop) {
+    if (useBackendSession) {
       saving.current = saving.current.then(() =>
         saveWindow(state).catch(
           reportError("Could not save what this window shows"),

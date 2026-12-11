@@ -2,14 +2,22 @@ import { createDispatcher } from "./handlers"
 import { diffHandlers } from "./diff"
 import { graphHandlers } from "./graph"
 import { historyHandlers } from "./history"
+import type { Repository } from "./repository"
 import { repository } from "./seed"
+import { inertHandlers, sessionHandlers } from "./session"
 import { worktreeHandlers } from "./worktrees"
 
 export { imageUrl } from "./diff"
 
-export const invoke = createDispatcher({
-  ...graphHandlers(repository),
-  ...historyHandlers(repository),
-  ...diffHandlers(repository),
-  ...worktreeHandlers(repository),
-})
+export function createDemoBackend(repo: Repository) {
+  return createDispatcher({
+    ...graphHandlers(repo),
+    ...historyHandlers(repo),
+    ...diffHandlers(repo),
+    ...worktreeHandlers(repo),
+    ...sessionHandlers(repo),
+    ...inertHandlers,
+  })
+}
+
+export const invoke = createDemoBackend(repository)

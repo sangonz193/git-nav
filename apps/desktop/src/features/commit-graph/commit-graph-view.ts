@@ -3,6 +3,7 @@ import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
 import type { BranchSync } from "@/lib/generated/BranchSync"
 import type { StashEntry } from "@/lib/generated/StashEntry"
 import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
+import { isDemo } from "@/lib/ipc"
 import { createSettingsStore, loadSettings, saveSetting } from "@/lib/settings"
 
 import {
@@ -401,7 +402,7 @@ const viewConfigSettingsStore = createSettingsStore({
     loadViewConfig(
       loadSettings,
       saveSetting,
-      legacyViewConfig(),
+      isDemo ? null : legacyViewConfig(),
       clientId,
       removeLegacyViewConfig,
       onSaveError,

@@ -34,6 +34,6 @@ export function createDispatcher(implemented: DemoHandlers) {
     const dispatch = handler as (
       args: object,
     ) => DemoResults[C] | Promise<DemoResults[C]>
-    return dispatch(args ?? {})
+    return structuredClone(await dispatch(structuredClone(args ?? {})))
   }
 }
