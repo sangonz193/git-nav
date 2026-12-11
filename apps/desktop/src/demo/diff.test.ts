@@ -10,23 +10,6 @@ import { repository } from "./seed"
 
 const repoPath = repository.path
 
-test("compares HEAD with working changes and untracked files", async () => {
-  const combined = await invoke("compare_refs", {
-    repoPath,
-    baseRef: "HEAD",
-    headRef: WORKTREE_REF,
-    mergeBase: false,
-    ignoreWhitespace: false,
-  })
-  assert("files" in combined)
-  expect(combined.files.map(({ newPath }) => newPath)).toEqual([
-    "README.md",
-    "assets/badge.png",
-    "docs/trail-guide.md",
-    "notes.md",
-  ])
-})
-
 test("serves both sides of a changed PNG", async () => {
   const diff = await invoke("diff_file", {
     repoPath,

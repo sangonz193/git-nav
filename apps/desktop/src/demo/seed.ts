@@ -146,6 +146,7 @@ export function seedRepository() {
   })) {
     repo.refs.set(`refs/heads/${branch}`, oid)
   }
+  repo.remotes.set("origin", "https://example.com/fieldnotes.git")
   repo.refs.set("refs/remotes/origin/main", published)
   repo.refs.set("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
   repo.refs.set("refs/remotes/origin/feature/photos", originPhotos)

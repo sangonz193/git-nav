@@ -56,6 +56,7 @@ export function createRepository(path: string) {
     worktrees: new Map<string, Worktree>(),
     stashes: new Array<StashEntry>(),
     upstreams: new Map<string, string>(),
+    remotes: new Map<string, string>(),
     defaultBranch: null as string | null,
   }
 }
