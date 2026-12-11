@@ -4,8 +4,10 @@ import {
   fileTypeOptions,
   fileTypes,
   hasExcludedBroaderType,
+  hasExcludedNarrowerType,
   isExcludedType,
   shownTypeOptions,
+  withoutTypeAndNarrower,
 } from "./diff-file-types"
 
 describe("file types", () => {
@@ -105,5 +107,22 @@ describe("shown type options", () => {
         ({ type }) => type,
       ),
     ).toEqual([".ts", ".css"])
+  })
+})
+
+describe("partly hidden types", () => {
+  test("a type is partly hidden when a narrower type is", () => {
+    expect(hasExcludedNarrowerType(".ts", [".e2e.test.ts"])).toBe(true)
+    expect(hasExcludedNarrowerType(".test.ts", [".e2e.test.ts"])).toBe(true)
+    expect(hasExcludedNarrowerType(".ts", [".ts", ".tsx"])).toBe(false)
+  })
+
+  test("showing a type again shows the narrower types hidden under it", () => {
+    expect(
+      withoutTypeAndNarrower(
+        [".test.ts", ".e2e.test.ts", ".test.tsx", ".md"],
+        ".ts",
+      ),
+    ).toEqual([".test.tsx", ".md"])
   })
 })

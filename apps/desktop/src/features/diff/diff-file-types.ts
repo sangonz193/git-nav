@@ -35,6 +35,26 @@ export function hasExcludedBroaderType(
   return broaderTypes(type).some((broader) => excluded.has(broader))
 }
 
+export function hasExcludedNarrowerType(
+  type: string,
+  excluded: Iterable<string>,
+) {
+  for (const narrower of excluded) {
+    if (broaderTypes(narrower).includes(type)) return true
+  }
+  return false
+}
+
+export function withoutTypeAndNarrower(
+  excluded: readonly string[],
+  type: string,
+) {
+  return excluded.filter(
+    (excludedType) =>
+      excludedType !== type && !broaderTypes(excludedType).includes(type),
+  )
+}
+
 export function fileTypeOptions(
   paths: Iterable<string>,
   excluded: Iterable<string>,

@@ -24,7 +24,9 @@ import {
 import {
   fileTypeOptions,
   hasExcludedBroaderType,
+  hasExcludedNarrowerType,
   shownTypeOptions,
+  withoutTypeAndNarrower,
 } from "./diff-file-types"
 import { FileStat } from "./file-stat"
 
@@ -66,14 +68,6 @@ export function DiffFileFilter({
       if (!next.delete(type)) next.add(type)
       return next
     })
-  }
-
-  function toggleType(type: string, shown: boolean) {
-    onExcludedTypesChange(
-      shown ?
-        excludedTypes.filter((excludedType) => excludedType !== type)
-      : [...excludedTypes, type],
-    )
   }
 
   return (
@@ -191,11 +185,20 @@ export function DiffFileFilter({
                         htmlFor={id}
                       >
                         <Checkbox
-                          checked={!isCovered && !excluded.has(type)}
+                          checked={
+                            isCovered || excluded.has(type) ? false
+                            : hasExcludedNarrowerType(type, excludedTypes) ?
+                              "indeterminate"
+                            : true
+                          }
                           disabled={isCovered}
                           id={id}
                           onCheckedChange={(checked) =>
-                            toggleType(type, checked === true)
+                            onExcludedTypesChange(
+                              checked === true ?
+                                withoutTypeAndNarrower(excludedTypes, type)
+                              : [...excludedTypes, type],
+                            )
                           }
                         />
                         <code className="flex-1 truncate text-xs">{type}</code>
