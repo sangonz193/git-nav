@@ -33,18 +33,24 @@ import { FileStat } from "./file-stat"
 export function DiffFileFilter({
   allFileTotals,
   excludedTypes,
+  hideUnchangedRenames,
   hideViewed,
   onExcludedTypesChange,
+  onHideUnchangedRenamesChange,
   onHideViewedChange,
   paths,
+  unchangedRenameCount,
   viewedCount,
 }: {
   allFileTotals: { count: number; additions: number; deletions: number } | null
   excludedTypes: readonly string[]
+  hideUnchangedRenames: boolean
   hideViewed: boolean
   onExcludedTypesChange: (types: string[]) => void
+  onHideUnchangedRenamesChange: (hidden: boolean) => void
   onHideViewedChange: (hidden: boolean) => void
   paths: readonly string[]
+  unchangedRenameCount: number
   viewedCount: number
 }) {
   const options = useMemo(
@@ -60,7 +66,8 @@ export function DiffFileFilter({
       ),
     [options],
   )
-  const activeCount = excludedTypes.length + (hideViewed ? 1 : 0)
+  const activeCount =
+    excludedTypes.length + (hideViewed ? 1 : 0) + (hideUnchangedRenames ? 1 : 0)
 
   function toggleCollapsed(type: string) {
     setCollapsed((current) => {
@@ -111,6 +118,17 @@ export function DiffFileFilter({
             id="diff-filter-viewed-files"
             label="Viewed files"
             onCheckedChange={(shown) => onHideViewedChange(!shown)}
+          />
+          <SwitchRow
+            checked={!hideUnchangedRenames}
+            detail={
+              unchangedRenameCount > 0 ?
+                unchangedRenameCount.toLocaleString()
+              : undefined
+            }
+            id="diff-filter-unchanged-renames"
+            label="Unchanged renames"
+            onCheckedChange={(shown) => onHideUnchangedRenamesChange(!shown)}
           />
         </PanelSection>
         <PanelSection>

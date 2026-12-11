@@ -150,6 +150,15 @@ export function fileIdentity(file: ChangedFile, headRef: string) {
   return JSON.stringify([file.status, file.oldPath, file.oldOid, file.newOid])
 }
 
+export function isUnchangedRename(file: ChangedFile) {
+  return (
+    file.status === "renamed" &&
+    file.additions === 0 &&
+    file.deletions === 0 &&
+    (!file.isBinary || file.oldOid === file.newOid)
+  )
+}
+
 export function isViewedFile(
   file: ChangedFile,
   headRef: string,

@@ -102,6 +102,7 @@ export const DIFF_PREFERENCE_CHECKS = {
     Array.isArray(value) &&
     value.every((type) => isString(type) && type.length > 0),
   fileTreeOpen: isBoolean,
+  hideUnchangedRenames: isBoolean,
   hideViewed: isBoolean,
   ignoreWhitespace: isBoolean,
   mode: isDiffMode,

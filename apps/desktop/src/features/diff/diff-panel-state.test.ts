@@ -15,6 +15,7 @@ import {
   isImagePath,
   isSameComparison,
   isSvgPath,
+  isUnchangedRename,
   isViewedFile,
   markLineBreaks,
   movedPath,
@@ -555,5 +556,28 @@ describe("movedPath", () => {
     expect(moved("src/index.ts", "src/index.ts")).toBeNull()
     expect(moved(null, "src/index.ts")).toBeNull()
     expect(moved("src/index.ts", null)).toBeNull()
+  })
+})
+
+describe("isUnchangedRename", () => {
+  const renamed = (overrides: Partial<ChangedFile>) =>
+    file({ status: "renamed", oldPath: "src/old.ts", ...overrides })
+
+  test("matches a rename that adds and removes no lines", () => {
+    expect(isUnchangedRename(renamed({ additions: 0, deletions: 0 }))).toBe(
+      true,
+    )
+    expect(isUnchangedRename(renamed({ additions: 1, deletions: 0 }))).toBe(
+      false,
+    )
+    expect(isUnchangedRename(file({ additions: 0, deletions: 0 }))).toBe(false)
+  })
+
+  test("matches a binary rename only when its content is the same", () => {
+    const binary = { additions: 0, deletions: 0, isBinary: true }
+    expect(isUnchangedRename(renamed(binary))).toBe(false)
+    expect(
+      isUnchangedRename(renamed({ ...binary, newOid: "a".repeat(40) })),
+    ).toBe(true)
   })
 })

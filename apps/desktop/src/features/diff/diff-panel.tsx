@@ -99,6 +99,7 @@ import {
   initialDiffLayout,
   isFoldedFile,
   isSameComparison,
+  isUnchangedRename,
   isViewedFile,
   NARROW_DIFF_PANEL_WIDTH,
   persistedDiffPanelParams,
@@ -303,6 +304,9 @@ function DiffPanelContent({
   const [hideViewed, setHideViewed] = useState(
     userPreferences.hideViewed ?? false,
   )
+  const [hideUnchangedRenames, setHideUnchangedRenames] = useState(
+    userPreferences.hideUnchangedRenames ?? false,
+  )
   const [excludedFileTypes, setExcludedFileTypes] = useState(
     userPreferences.excludedFileTypes ?? [],
   )
@@ -393,20 +397,22 @@ function DiffPanelContent({
     () => (comparison?.files ?? []).map(fileName),
     [comparison],
   )
-  const typeFilteredFiles = useMemo(() => {
+  const typeAndRenameFilteredFiles = useMemo(() => {
     const excluded = new Set(excludedFileTypes)
     return (comparison?.files ?? []).filter(
-      (file) => !isExcludedType(fileName(file), excluded),
+      (file) =>
+        !isExcludedType(fileName(file), excluded) &&
+        !(hideUnchangedRenames && isUnchangedRename(file)),
     )
-  }, [comparison, excludedFileTypes])
+  }, [comparison, excludedFileTypes, hideUnchangedRenames])
   const shownFiles = useMemo(
     () =>
       hideViewed ?
-        typeFilteredFiles.filter(
+        typeAndRenameFilteredFiles.filter(
           (file) => !isViewedFile(file, refs.head, viewed),
         )
-      : typeFilteredFiles,
-    [hideViewed, refs.head, typeFilteredFiles, viewed],
+      : typeAndRenameFilteredFiles,
+    [hideViewed, refs.head, typeAndRenameFilteredFiles, viewed],
   )
   const tree = useMemo(() => fileTree(shownFiles), [shownFiles])
   const files = useMemo(() => flattenTree(tree), [tree])
@@ -422,8 +428,15 @@ function DiffPanelContent({
       ).length,
     [comparison, refs.head, viewed],
   )
+  const unchangedRenameCount = useMemo(
+    () => (comparison?.files ?? []).filter(isUnchangedRename).length,
+    [comparison],
+  )
   const changedCount = comparison?.files.length ?? 0
-  const activeFilterCount = excludedFileTypes.length + (hideViewed ? 1 : 0)
+  const activeFilterCount =
+    excludedFileTypes.length +
+    (hideViewed ? 1 : 0) +
+    (hideUnchangedRenames ? 1 : 0)
 
   const isFolded = useCallback(
     (file: ChangedFile) =>
@@ -490,6 +503,14 @@ function DiffPanelContent({
     setHideViewed(hidden)
   }
 
+  function setPreferredHideUnchangedRenames(hidden: boolean) {
+    const next = { ...userPreferencesRef.current, hideUnchangedRenames: hidden }
+    userPreferencesRef.current = next
+    setUserPreferences(next)
+    rememberPreferences({ diff: { hideUnchangedRenames: hidden } })
+    setHideUnchangedRenames(hidden)
+  }
+
   function setPreferredExcludedFileTypes(excludedFileTypes: string[]) {
     const next = { ...userPreferencesRef.current, excludedFileTypes }
     userPreferencesRef.current = next
@@ -500,6 +521,7 @@ function DiffPanelContent({
 
   function clearFileFilters() {
     setPreferredHideViewed(false)
+    setPreferredHideUnchangedRenames(false)
     setPreferredExcludedFileTypes([])
   }
 
@@ -1042,7 +1064,7 @@ function DiffPanelContent({
     comparison &&
     files.length === 0 &&
     (changedCount === 0 ? <p className="diff-empty">No changed files</p>
-    : typeFilteredFiles.length === changedCount ?
+    : typeAndRenameFilteredFiles.length === changedCount ?
       <p className="diff-empty flex items-center gap-3">
         {changedCount === 1 ?
           "The only changed file has been viewed"
@@ -1100,9 +1122,12 @@ function DiffPanelContent({
             : null
           }
           excludedTypes={excludedFileTypes}
+          hideUnchangedRenames={hideUnchangedRenames}
           hideViewed={hideViewed}
           onExcludedTypesChange={setPreferredExcludedFileTypes}
+          onHideUnchangedRenamesChange={setPreferredHideUnchangedRenames}
           onHideViewedChange={setPreferredHideViewed}
+          unchangedRenameCount={unchangedRenameCount}
           paths={changedPaths}
           viewedCount={viewedCount}
         />
