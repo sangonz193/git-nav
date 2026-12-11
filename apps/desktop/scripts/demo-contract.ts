@@ -1,0 +1,385 @@
+import assert from "node:assert/strict"
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createDemoBackend, imageUrl } from "../src/demo/backend"
+import { gitObject } from "../src/demo/objects"
+import { seedRepository } from "../src/demo/seed"
+import type { FileDiff } from "../src/lib/generated/FileDiff"
+import type { Command, CommandArgs } from "../src/lib/ipc"
+import { inheritedGitEnvironment, materialize } from "./demo-repository"
+
+if (process.platform === "win32") {
+  throw new Error(
+    "The demo contract requires macOS or Linux to isolate the server profile.",
+  )
+}
+const gitVersion = Bun.spawnSync(["git", "--version"], { stderr: "ignore" })
+const version = gitVersion.stdout.toString().trim()
+const [, major, minor] = /^git version (\d+)\.(\d+)/.exec(version) ?? []
+if (!(Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 45))) {
+  throw new Error(
+    `The demo contract requires Git 2.45 or newer. Found ${version || "no Git installation"}.`,
+  )
+}
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "git-nav-contract-")))
+const home = join(root, "profile")
+const checkoutRoot = join(root, "demo")
+const gitEnv = {
+  LC_ALL: "C",
+  GIT_ADVICE: "1",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: join(root, "gitconfig"),
+}
+let stopServer: (() => Promise<unknown>) | undefined
+
+async function startServer() {
+  const cwd = join(import.meta.dir, "..")
+  const env = inheritedGitEnvironment()
+  const assets = Bun.spawnSync(["bun", "x", "vite", "build"], {
+    cwd,
+    env,
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  assert(
+    assets.success,
+    "Could not build the frontend assets for the demo contract.",
+  )
+  const cargoTarget = Bun.spawnSync(["rustc", "-vV"])
+    .stdout.toString()
+    .match(/^host: (.+)$/m)?.[1]
+  assert(cargoTarget, "Could not determine the Cargo host target.")
+  // Isolate app storage when running the server while sharing Cargo's build cache.
+  const runner = [
+    "env",
+    `HOME=${home}`,
+    `XDG_DATA_HOME=${home}`,
+    `XDG_CACHE_HOME=${home}`,
+    ...Object.entries(gitEnv).map(([key, value]) => `${key}=${value}`),
+  ]
+  const server = Bun.spawn(
+    [
+      "cargo",
+      "run",
+      "--manifest-path",
+      "src-tauri/Cargo.toml",
+      "--target",
+      cargoTarget,
+      "--config",
+      `target.${cargoTarget}.runner=${JSON.stringify(runner)}`,
+      "--",
+      "serve",
+      "--foreground",
+      "--no-token",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "0",
+    ],
+    { cwd, env, stdout: "pipe", stderr: "inherit" },
+  )
+  stopServer = async () => {
+    server.kill()
+    await server.exited
+  }
+  const reader = server.stdout.getReader()
+  const decoder = new TextDecoder()
+  let output = ""
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done)
+      throw new Error(
+        `Git Nav exited before listening (${await server.exited}).`,
+      )
+    output += decoder.decode(value, { stream: true })
+    const url = output.match(
+      /Git Nav is serving at (http:\/\/127\.0\.0\.1:\d+)/,
+    )?.[1]
+    if (url) return url
+  }
+}
+
+function mapPaths(value: unknown, from: string, to: string): unknown {
+  if (typeof value === "string") return value.replaceAll(from, to)
+  if (Array.isArray(value)) return value.map((item) => mapPaths(item, from, to))
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        mapPaths(item, from, to),
+      ]),
+    )
+  }
+  return value
+}
+
+type Args = Record<string, unknown>
+type CaseArgs<C extends Command> =
+  CommandArgs<C> extends { repoPath: string } ?
+    Omit<CommandArgs<C>, "repoPath"> & { repoPath?: string }
+  : CommandArgs<C>
+type Case = {
+  [C in Command]: Record<never, never> extends CaseArgs<C> ?
+    [command: C, args?: CaseArgs<C>]
+  : [command: C, args: CaseArgs<C>]
+}[Command]
+
+try {
+  mkdirSync(home)
+  writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "")
+  const repo = seedRepository()
+  const repoPath = repo.path
+  const project = `${repoPath}/.git`
+  const local = createDemoBackend(repo)
+  const { realPath } = materialize(repo, checkoutRoot, gitEnv)
+  const server = await startServer()
+
+  async function http<T>(command: string, args: Args) {
+    const mapped = mapPaths(args, "/demo", checkoutRoot) as Args
+    if (command === "stream_commit_graph") {
+      const query = new URLSearchParams(
+        Object.entries(mapped).map(([key, value]) => [key, String(value)]),
+      )
+      const response = await fetch(`${server}/api/${command}?${query}`)
+      const raw = await response.text()
+      if (!response.ok) throw new Error(raw)
+      const batches: unknown[] = []
+      let done = null
+      for (const match of raw.matchAll(/^event: (\w+)\ndata: (.+)$/gm)) {
+        const [, event, data] = match
+        const payload = JSON.parse(data)
+        if (event === "failed") throw new Error(payload)
+        if (event === "batch") batches.push(payload)
+        if (event === "done") done = payload
+      }
+      assert(done, "Graph stream did not finish.")
+      return { batches, done } as T
+    }
+    const response = await fetch(`${server}/api/${command}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(mapped),
+    })
+    if (!response.ok) throw new Error(await response.text())
+    return response.json() as Promise<T>
+  }
+
+  async function renderedDiff(
+    diff: FileDiff,
+    urlFor: (token: string) => string,
+  ) {
+    async function renderSide(side: FileDiff["oldBinary"]) {
+      if (!side?.imageToken) return side
+      const response = await fetch(urlFor(side.imageToken))
+      assert(response.ok, "Could not fetch diff_image.")
+      // Compare the image payload because transport tokens are opaque and independently minted.
+      return {
+        ...side,
+        imageToken: {
+          type: response.headers.get("content-type"),
+          bytes: await response.bytes(),
+        },
+      }
+    }
+    return {
+      ...diff,
+      oldBinary: await renderSide(diff.oldBinary),
+      newBinary: await renderSide(diff.newBinary),
+    }
+  }
+
+  let compared = 0
+  async function compare([command, args]: Case) {
+    const input = { repoPath, ...args }
+    try {
+      let fake: unknown = await local(command, input)
+      let real = mapPaths(await http(command, input), checkoutRoot, "/demo")
+      if (command === "diff_file") {
+        fake = await renderedDiff(fake as FileDiff, imageUrl)
+        real = await renderedDiff(
+          real as FileDiff,
+          (token) => `${server}/api/diff_image/${encodeURIComponent(token)}`,
+        )
+      }
+      assert.deepStrictEqual(fake, real)
+      compared++
+    } catch (cause) {
+      throw new Error(`${command} ${JSON.stringify(input)}`, { cause })
+    }
+  }
+
+  const someDiff = {
+    baseRef: "origin/main",
+    headRef: "feature/photos",
+    mergeBase: true,
+  }
+  await local("open_repository", { path: repoPath })
+  await http("open_repository", { path: repoPath })
+  const reads: Case[] = [
+    ["stream_commit_graph"],
+    ["stream_commit_graph", { offset: 2, limit: 5 }],
+    [
+      "stream_commit_graph",
+      { repoPath: "/demo/fieldnotes-photos", offset: 80 },
+    ],
+    ["reference_picker_commits"],
+    ["commit_details", { hash: "HEAD" }],
+    ["tag_details", { tag: "v0.8.0" }],
+    ["tag_details", { tag: "v0.4.0" }],
+    ["stash_list"],
+    ["repository_references"],
+    ...["HEAD", "HEAD~2^2", "v0.8.0", "stash@{0}^1", ":worktree"].map(
+      (revision): Case => ["resolve_revision", { revision }],
+    ),
+    ["select_branch_range", { reference: "refs/heads/feature/photos" }],
+    [
+      "ref_divergence",
+      { reference: "feature/photos", against: "origin/feature/photos" },
+    ],
+    ["branch_sync"],
+    ["repository_fingerprint"],
+    ["repository_fingerprint", { repoPath: "/demo/fieldnotes-photos" }],
+    ["repository_state"],
+    ["repository_state", { repoPath: "/demo/fieldnotes-spring" }],
+    ["branch_operation_state", { branch: "feature/photos" }],
+    ["branch_operation_state", { branch: "nonexistent" }],
+    ["worktree_status"],
+    ["worktree_status", { worktreePaths: ["/demo/fieldnotes-photos"] }],
+    ["working_tree"],
+    ["working_tree", { repoPath: "/demo/fieldnotes-photos" }],
+    ["working_tree", { repoPath: "/demo/fieldnotes-spring" }],
+    ["compare_refs", { ...someDiff, ignoreWhitespace: false }],
+    [
+      "compare_refs",
+      { ...someDiff, headRef: "missing", ignoreWhitespace: false },
+    ],
+    [
+      "compare_refs",
+      {
+        baseRef: "HEAD",
+        headRef: ":worktree",
+        mergeBase: false,
+        ignoreWhitespace: false,
+      },
+    ],
+    [
+      "compare_refs",
+      {
+        baseRef: ":empty-tree",
+        headRef: "HEAD",
+        mergeBase: false,
+        ignoreWhitespace: true,
+      },
+    ],
+    ["merge_base", { left: "main", right: "feature/us-units" }],
+    ["diff_stat", { base: ":empty-tree", head: "HEAD" }],
+    ["diff_stat", { base: "main~1", head: "main" }],
+    [
+      "diff_file",
+      {
+        baseSha: "HEAD",
+        headSha: ":index",
+        oldPath: "docs/guide.md",
+        newPath: "docs/trail-guide.md",
+        isBinary: false,
+      },
+    ],
+    [
+      "diff_file",
+      {
+        baseSha: ":index",
+        headSha: ":worktree",
+        newPath: "notes.md",
+        isBinary: false,
+      },
+    ],
+    [
+      "diff_file",
+      {
+        baseSha: ":index",
+        headSha: ":worktree",
+        oldPath: "assets/badge.png",
+        newPath: "assets/badge.png",
+        isBinary: true,
+      },
+    ],
+    ["viewed_files", someDiff],
+    ["sidebar_projects"],
+    ["project_by_id", { project }],
+    ["project_snapshot", { path: "/demo/fieldnotes-photos" }],
+    ["project_icon"],
+    ["list_directory", { path: repoPath }],
+    ["project_layout", { project, clientId: "contract" }],
+    ["settings"],
+  ]
+  for (const read of reads) await compare(read)
+
+  const compareActions: { action: Case; after: Case[] }[] = [
+    {
+      action: ["set_setting", { key: "theme", value: "dark" }],
+      after: [["settings"]],
+    },
+    {
+      action: [
+        "save_project_layout",
+        { project, clientId: "contract", layout: { path: repoPath } },
+      ],
+      after: [["project_layout", { project, clientId: "contract" }]],
+    },
+    {
+      action: [
+        "set_file_viewed",
+        { ...someDiff, path: "src/photos.ts", identity: "photo", viewed: true },
+      ],
+      after: [["viewed_files", someDiff]],
+    },
+    {
+      action: ["remove_sidebar_project", { project }],
+      after: [["sidebar_projects"]],
+    },
+    {
+      action: ["open_repository", { path: "/demo/fieldnotes-photos" }],
+      after: [["sidebar_projects"]],
+    },
+  ]
+  for (const { action, after } of compareActions) {
+    await compare(action)
+    for (const read of after) await compare(read)
+  }
+
+  // Filesystem timestamps in the Rust fingerprint have no in-memory equivalent.
+  const fingerprint = "working_tree_fingerprint"
+  const beforeReal = await http<string>(fingerprint, { repoPath })
+  const beforeFake = await local(fingerprint, { repoPath })
+  const changed = "Try the ridgeline loop after rain.\n"
+  writeFileSync(join(realPath(repoPath), "notes.md"), changed)
+  repo.worktrees.get(repoPath)!.files.set("notes.md", {
+    mode: "100644",
+    oid: repo.store(gitObject("blob", changed)),
+  })
+  assert.notEqual(
+    await http(fingerprint, { repoPath }),
+    beforeReal,
+    "Real worktree fingerprint did not change.",
+  )
+  assert.notEqual(
+    await local(fingerprint, { repoPath }),
+    beforeFake,
+    "Demo worktree fingerprint did not change.",
+  )
+  await compare(["working_tree"])
+  console.log(
+    `Passed ${compared} response comparisons and both working-tree fingerprint checks.`,
+  )
+} finally {
+  await stopServer?.()
+  rmSync(root, { recursive: true, force: true })
+}
