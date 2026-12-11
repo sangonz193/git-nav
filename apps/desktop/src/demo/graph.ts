@@ -1,7 +1,7 @@
 import type { CommitTuple } from "../lib/generated/CommitTuple"
 import type { DemoHandlers } from "./handlers"
 import type { GraphWindowComplete } from "../lib/generated/GraphWindowComplete"
-import { peel, primaryRef, reachable, tryResolve } from "./history"
+import { newestFirst, peel, primaryRef, reachable, tryResolve } from "./history"
 import { isoDate, subject, worktreeAt, type Repository } from "./repository"
 
 type CommitFields = [
@@ -84,11 +84,7 @@ function rows(repo: Repository, path: string, reserveDefault: boolean) {
       children.set(parent, (children.get(parent) ?? 0) + 1)
     }
   }
-  const ordered = [...pending].sort(
-    (a, b) =>
-      repo.commits.get(b)!.committer.timestamp -
-      repo.commits.get(a)!.committer.timestamp,
-  )
+  const ordered = [...pending].sort(newestFirst(repo))
   const primary = primaryRef(repo)
   const primaryTip =
     reserveDefault ? tryResolve(repo, path, primary) : undefined
