@@ -16,7 +16,7 @@ export type DemoHandlers = {
   ) => DemoResults[C] | Promise<DemoResults[C]>
 }
 
-export const unavailable = (command: string) => {
+const unavailable = (command: string) => {
   throw new Error(`${command} is not available in the demo yet`)
 }
 

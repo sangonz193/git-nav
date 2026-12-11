@@ -1,7 +1,8 @@
 import { gitObject, treeObject, type Identity, type TreeEntry } from "./objects"
 import type { StashEntry } from "../lib/generated/StashEntry"
 
-export type Files = Map<string, Pick<TreeEntry, "mode" | "oid">>
+export type FileEntry = Pick<TreeEntry, "mode" | "oid">
+export type Files = Map<string, FileEntry>
 export type Commit = {
   parents: string[]
   author: Identity

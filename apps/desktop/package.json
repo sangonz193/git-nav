@@ -29,6 +29,7 @@
     "@tauri-apps/plugin-updater": "2.11.0",
     "@workspace/shadcn": "workspace:*",
     "cmdk": "1.1.1",
+    "diff": "9.0.0",
     "dockview-react": "^8.11.1",
     "lucide-react": "^1.33.0",
     "qrcode.react": "^4.2.0",

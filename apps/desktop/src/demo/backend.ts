@@ -1,13 +1,13 @@
-import { createDispatcher, unavailable } from "./handlers"
+import { createDispatcher } from "./handlers"
+import { diffHandlers } from "./diff"
 import { graphHandlers } from "./graph"
 import { historyHandlers } from "./history"
 import { repository } from "./seed"
 
+export { imageUrl } from "./diff"
+
 export const invoke = createDispatcher({
   ...graphHandlers(repository),
   ...historyHandlers(repository),
+  ...diffHandlers(repository),
 })
-
-export function imageUrl(token: string) {
-  return unavailable(`diff_image (${token})`)
-}
