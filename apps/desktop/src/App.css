@@ -927,6 +927,10 @@ body {
   background: var(--muted);
 }
 
+.diff-folder-button .diff-file-stat {
+  opacity: 0.6;
+}
+
 .diff-folder-button svg {
   color: var(--muted-foreground);
   flex: 0 0 auto;

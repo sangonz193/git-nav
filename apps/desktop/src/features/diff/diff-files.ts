@@ -95,6 +95,8 @@ export type FileTreeNode = {
   path: string
   file: ChangedFile | null
   children: FileTreeNode[]
+  additions: number
+  deletions: number
 }
 
 export function statusLetter(file: ChangedFile) {
@@ -221,7 +223,14 @@ export function viewPlaceholderHeight(file: ChangedFile, split: boolean) {
 }
 
 export function fileTree(files: ChangedFile[]) {
-  const root: FileTreeNode = { name: "", path: "", file: null, children: [] }
+  const root: FileTreeNode = {
+    name: "",
+    path: "",
+    file: null,
+    children: [],
+    additions: 0,
+    deletions: 0,
+  }
   for (const file of files) {
     const parts = fileName(file).split("/")
     let node = root
@@ -229,9 +238,18 @@ export function fileTree(files: ChangedFile[]) {
       const path = node.path ? `${node.path}/${name}` : name
       let child = node.children.find((candidate) => candidate.name === name)
       if (!child) {
-        child = { name, path, file: null, children: [] }
+        child = {
+          name,
+          path,
+          file: null,
+          children: [],
+          additions: 0,
+          deletions: 0,
+        }
         node.children.push(child)
       }
+      child.additions += file.additions
+      child.deletions += file.deletions
       if (index === parts.length - 1) {
         child.file = file
       }

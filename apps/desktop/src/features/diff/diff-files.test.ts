@@ -8,6 +8,7 @@ import {
 } from "@pierre/diffs"
 import {
   diffMetadata,
+  fileTree,
   hasUnfoldedGap,
   withListedEntries,
   withLoadedEntry,
@@ -283,5 +284,38 @@ describe("viewPlaceholderHeight", () => {
     expect(
       viewPlaceholderHeight(file({ splitRows: 1, unifiedRows: 2 }), true),
     ).not.toBe(binary)
+  })
+})
+
+describe("fileTree", () => {
+  const changed = (path: string, additions: number, deletions: number) =>
+    ({
+      status: "modified",
+      oldPath: path,
+      newPath: path,
+      oldOid: null,
+      newOid: null,
+      additions,
+      deletions,
+      isBinary: false,
+      splitRows: 0,
+      unifiedRows: 0,
+      hunkRows: 0,
+    }) satisfies ChangedFile
+
+  test("totals the changed lines of every file under a folder", () => {
+    const [src, readme] = fileTree([
+      changed("src/a.ts", 3, 1),
+      changed("src/lib/b.ts", 2, 4),
+      changed("README.md", 5, 0),
+    ])
+    expect([src.path, src.additions, src.deletions]).toEqual(["src", 5, 5])
+    expect([readme.path, readme.additions, readme.deletions]).toEqual([
+      "README.md",
+      5,
+      0,
+    ])
+    const lib = src.children.find((node) => node.path === "src/lib")
+    expect([lib?.additions, lib?.deletions]).toEqual([2, 4])
   })
 })

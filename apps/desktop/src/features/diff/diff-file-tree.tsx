@@ -237,6 +237,7 @@ function FileTreeRow({
         <FolderOpen className="size-3.5" />
       : <Folder className="size-3.5" />}
       <span className="truncate">{node.name}</span>
+      <FileStat additions={node.additions} deletions={node.deletions} />
     </button>
   )
 }
