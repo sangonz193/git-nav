@@ -54,12 +54,14 @@ import {
 import { toast } from "sonner"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
+import { FoldButtons } from "@/components/view-panel"
 import { RepositoryLayoutDraftsContext } from "@/lib/repository-layout-drafts"
 import { useTheme } from "@/components/theme-provider"
 import { PENDING_OPERATION_LABELS } from "../commit-graph/commit-graph"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import type { OperationResult } from "../commit-graph/commit-operations"
 import { FileTree } from "../diff/diff-file-tree"
+import { useFileTreeFolds } from "../diff/use-file-tree-folds"
 import type { FileTreeSection } from "../diff/diff-file-tree-state"
 import { DiffFileRow, DiffWorkerPool } from "../diff/diff-file-row"
 import { FileStat } from "../diff/file-stat"
@@ -900,6 +902,7 @@ function WorkingTreePanelContent({
     unstagedCount,
     unstagedTree,
   ])
+  const folderFolds = useFileTreeFolds(fileSections)
 
   const emptyNotice = tree && files.length === 0 && (
     <p className="diff-empty">
@@ -916,6 +919,16 @@ function WorkingTreePanelContent({
           : `${allFiles.length.toLocaleString()} files`}
         </span>
         <FileStat additions={total.additions} deletions={total.deletions} />
+        <FoldButtons
+          allCollapsed={folderFolds.allCollapsed}
+          allExpanded={folderFolds.allExpanded}
+          collapseHint="Collapse all folders"
+          disabled={!folderFolds.hasFolders}
+          expandHint="Expand all folders"
+          onCollapse={folderFolds.collapseAll}
+          onExpand={folderFolds.expandAll}
+          size="icon-xs"
+        />
       </header>
       <FileTree
         activeKey={activeKey}
@@ -923,6 +936,7 @@ function WorkingTreePanelContent({
         keyOf={keyOf}
         leading={stageCheckbox}
         onSelect={selectFile}
+        folds={folderFolds}
         sections={fileSections}
       >
         {emptyNotice}

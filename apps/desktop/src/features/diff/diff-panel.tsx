@@ -110,6 +110,7 @@ import {
 } from "./diff-panel-state"
 import { DiffFileFilter } from "./diff-file-filter"
 import { FileTree } from "./diff-file-tree"
+import { useFileTreeFolds } from "./use-file-tree-folds"
 import { isExcludedType } from "./diff-file-types"
 import { DiffFileRow, DiffWorkerPool } from "./diff-file-row"
 import {
@@ -976,6 +977,7 @@ function DiffPanelContent({
     }
   }, [activeKey, api, files])
   const fileSections = useMemo(() => [{ key: "changed", files: tree }], [tree])
+  const folderFolds = useFileTreeFolds(fileSections)
 
   function openPicker(side: PickerSide) {
     setPicker(side)
@@ -1078,6 +1080,16 @@ function DiffPanelContent({
             </span>
           </Hinted>
         }
+        <FoldButtons
+          allCollapsed={folderFolds.allCollapsed}
+          allExpanded={folderFolds.allExpanded}
+          collapseHint="Collapse all folders"
+          disabled={!folderFolds.hasFolders}
+          expandHint="Expand all folders"
+          onCollapse={folderFolds.collapseAll}
+          onExpand={folderFolds.expandAll}
+          size="icon-xs"
+        />
         <DiffFileFilter
           allFileTotals={
             files.length < changedCount ?
@@ -1098,6 +1110,7 @@ function DiffPanelContent({
         isDimmed={(file) => isViewedFile(file, refs.head, viewed)}
         keyOf={fileKey}
         onSelect={selectFile}
+        folds={folderFolds}
         sections={fileSections}
       >
         {emptyNotice}

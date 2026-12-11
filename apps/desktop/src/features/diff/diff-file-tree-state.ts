@@ -7,6 +7,35 @@ export type FileTreeSection = { key: string } & (
   { files: FileTreeNode[] } | { content: ReactNode; tabbable?: boolean }
 )
 
+function treeKey(section: string, node: FileTreeNode) {
+  return `tree:${section}:${node.path}`
+}
+
+export function folderKeys(sections: FileTreeSection[]) {
+  const keys = new Set<string>()
+  function append(section: string, nodes: FileTreeNode[]) {
+    for (const node of nodes) {
+      if (node.file) continue
+      keys.add(treeKey(section, node))
+      append(section, node.children)
+    }
+  }
+  for (const section of sections) {
+    if ("files" in section) append(section.key, section.files)
+  }
+  return keys
+}
+
+export function isFolded(key: string, collapsed: ReadonlySet<string>) {
+  let path = key
+  while (!collapsed.has(path)) {
+    const separator = path.lastIndexOf("/")
+    if (separator === -1) return false
+    path = path.slice(0, separator)
+  }
+  return true
+}
+
 export function visibleFileTreeRows(
   sections: FileTreeSection[],
   collapsed: ReadonlySet<string>,
@@ -17,7 +46,7 @@ export function visibleFileTreeRows(
   )[] = []
   function append(section: string, nodes: FileTreeNode[], level: number) {
     for (const node of nodes) {
-      const key = `tree:${section}:${node.path}`
+      const key = treeKey(section, node)
       rows.push({ key, node, level })
       if (!node.file && !collapsed.has(key)) {
         append(section, node.children, level + 1)

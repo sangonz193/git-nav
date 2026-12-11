@@ -5,6 +5,8 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 
 import { FileTree } from "./diff-file-tree"
+import type { FileTreeSection } from "./diff-file-tree-state"
+import { useFileTreeFolds } from "./use-file-tree-folds"
 import { fileTree } from "./diff-files"
 import { fileName } from "./diff-panel-state"
 
@@ -29,6 +31,7 @@ function listedFiles(paths: string[]) {
 async function withFileTree(
   run: (fixture: {
     render: (paths: string[], activeKey?: string) => Promise<void>
+    folds: () => ReturnType<typeof useFileTreeFolds>
     scroller: () => HTMLDivElement
     rootElement: HTMLElement
     resize: (element: HTMLElement, height?: number) => void
@@ -96,6 +99,26 @@ async function withFileTree(
       value,
     })
   }
+  let folds: ReturnType<typeof useFileTreeFolds> | undefined
+  function ListedTree({
+    activeKey,
+    sections,
+  }: {
+    activeKey: string | null
+    sections: FileTreeSection[]
+  }) {
+    folds = useFileTreeFolds(sections)
+    return (
+      <FileTree
+        activeKey={activeKey}
+        api={api}
+        folds={folds}
+        keyOf={fileName}
+        onSelect={() => {}}
+        sections={sections}
+      />
+    )
+  }
   const rootElement = document.body.appendChild(document.createElement("div"))
   const root = createRoot(rootElement)
   const listeners = new Set<(event: { isVisible: boolean }) => void>()
@@ -110,16 +133,14 @@ async function withFileTree(
       render: async (paths, activeKey) => {
         await act(() =>
           root.render(
-            <FileTree
+            <ListedTree
               activeKey={activeKey ?? null}
-              api={api}
-              keyOf={fileName}
-              onSelect={() => {}}
               sections={[{ key: "staged", files: listedFiles(paths) }]}
             />,
           ),
         )
       },
+      folds: () => folds!,
       scroller: () =>
         rootElement.querySelector<HTMLDivElement>(".diff-file-tree")!,
       rootElement,
@@ -227,5 +248,56 @@ test("keeps a listed folder folded and resets it when a worktree switch removes 
     await render([])
     await render(["src/b.ts"])
     expect(folder().getAttribute("aria-expanded")).toBe("true")
+  })
+})
+
+test("collapses every folder at once, and a reopened folder keeps its subfolders folded", async () => {
+  await withFileTree(async ({ folds, render, scroller }) => {
+    await render(["src/lib/a.ts", "src/b.ts"])
+    const folders = () =>
+      [
+        ...scroller().querySelectorAll<HTMLButtonElement>(
+          ".diff-folder-button",
+        ),
+      ].map(
+        (folder) =>
+          `${folder.textContent} ${folder.getAttribute("aria-expanded")}`,
+      )
+    expect(folds().allExpanded).toBe(true)
+
+    await act(() => folds().collapseAll())
+    expect(folders()).toEqual(["src+2−2 false"])
+    expect(folds().allCollapsed).toBe(true)
+
+    await act(() =>
+      scroller()
+        .querySelector<HTMLButtonElement>(".diff-folder-button")!
+        .click(),
+    )
+    expect(folders()).toEqual(["src+2−2 true", "lib+1−1 false"])
+    expect(folds().allCollapsed).toBe(false)
+
+    await act(() => folds().expandAll())
+    expect(folders()).toEqual(["src+2−2 true", "lib+1−1 true"])
+  })
+})
+
+test("counts folders hidden by collapsed parents as collapsed", async () => {
+  await withFileTree(async ({ folds, render }) => {
+    await render(["src/lib/nested/a.ts", "src/b.ts", "src-other/c.ts"])
+    await act(() => folds().toggle("tree:staged:src"))
+    expect(folds().allCollapsed).toBe(false)
+
+    await act(() => folds().toggle("tree:staged:src-other"))
+    expect(folds().allCollapsed).toBe(true)
+  })
+})
+
+test("treats a flat file list without folders as neither expanded nor collapsed", async () => {
+  await withFileTree(async ({ folds, render }) => {
+    await render(["a.ts", "b.ts"])
+    expect(folds().hasFolders).toBe(false)
+    expect(folds().allExpanded).toBe(false)
+    expect(folds().allCollapsed).toBe(false)
   })
 })
