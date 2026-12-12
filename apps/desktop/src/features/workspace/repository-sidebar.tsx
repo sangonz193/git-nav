@@ -268,7 +268,7 @@ export function RepositorySidebar({
       aria-label="Projects"
       className="flex h-full flex-col bg-(--workspace-surface) text-sidebar-foreground"
     >
-      <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-2 md:pr-0">
+      <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-2 md:pr-[3px]">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
