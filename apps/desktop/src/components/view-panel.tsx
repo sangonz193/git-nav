@@ -200,7 +200,7 @@ export function FoldButtons({
 // Counts arrive after the toolbar is laid out, so they sit over the button's corner instead of widening it.
 export function CountBadge({ count }: { count: number }) {
   return (
-    <span className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full border bg-muted px-1 text-center text-[0.625rem] leading-3.5 font-medium text-muted-foreground tabular-nums">
+    <span className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full border bg-muted px-1 text-center text-[0.625rem] leading-3.5 font-medium text-muted-foreground tabular-nums translucent:bg-[color-mix(in_oklab,var(--background),var(--foreground)_3.5%)] translucent:dark:bg-[color-mix(in_oklab,var(--background),var(--foreground)_10.5%)]">
       {count}
     </span>
   )

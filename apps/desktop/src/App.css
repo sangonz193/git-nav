@@ -300,6 +300,8 @@ body {
 :root[data-translucent] {
   --workspace-surface: transparent;
   --accent: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --muted: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --secondary: color-mix(in oklch, var(--foreground) 12%, transparent);
   --sidebar-accent: color-mix(in oklch, var(--foreground) 12%, transparent);
 }
 
@@ -1053,8 +1055,51 @@ body {
   box-shadow: none;
 }
 
+/* The translucent --muted is see-through, and these stick over scrolled lines, so they mix opaque matches. */
+:root[data-translucent] .diff-file-card-header {
+  background: color-mix(in oklab, var(--diff-file-bg), var(--foreground) 2%);
+}
+
+:root[data-translucent].dark .diff-file-card-header {
+  background: color-mix(in oklab, var(--diff-file-bg), var(--foreground) 6%);
+}
+
+:root[data-translucent] .diff-file-view {
+  --diffs-bg-separator-override: color-mix(
+    in oklab,
+    var(--diff-file-bg),
+    var(--foreground) 1%
+  );
+}
+
+:root[data-translucent].dark .diff-file-view {
+  --diffs-bg-separator-override: color-mix(
+    in oklab,
+    var(--diff-file-bg),
+    var(--foreground) 3%
+  );
+}
+
 .diff-file-card-header [data-variant="ghost"]:hover {
   background: color-mix(in oklab, var(--muted), var(--foreground) 8%);
+}
+
+:root[data-translucent] .diff-file-card-header [data-variant="ghost"]:hover {
+  background: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--diff-file-bg), var(--foreground) 2%),
+    var(--foreground) 8%
+  );
+}
+
+:root[data-translucent].dark
+  .diff-file-card-header
+  [data-variant="ghost"]:hover {
+  background: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--diff-file-bg), var(--foreground) 6%),
+    var(--foreground) 8%
+  );
 }
 
 .diff-file-card-mark {
