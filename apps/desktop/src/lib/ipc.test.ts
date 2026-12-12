@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
 
-import { invoke, onUnauthorized, stream } from "./ipc"
+import { UNREACHABLE, invoke, onUnauthorized, stream } from "./ipc"
 
 const originalFetch = globalThis.fetch
 
@@ -36,6 +36,36 @@ test("streams a browser graph window with optional paging", () => {
     events.dispatchEvent(new MessageEvent("done", { data: '{"hasMore":true}' }))
     expect(result).toHaveBeenCalledWith(true)
     expect(close).toHaveBeenCalledTimes(1)
+  } finally {
+    globalThis.EventSource = originalEventSource
+  }
+})
+
+test("reports a browser stream the server refuses", () => {
+  const originalEventSource = globalThis.EventSource
+  const sources: { onerror: () => void }[] = []
+  globalThis.EventSource = class {
+    static CLOSED = 2
+    readyState = 2
+    onerror = () => {}
+    constructor() {
+      sources.push(this)
+    }
+    addEventListener = mock()
+    close = mock()
+  } as unknown as typeof EventSource
+
+  try {
+    const failed = mock()
+    stream(
+      "stream_commit_graph",
+      { repoPath: "/repo", offset: 0, limit: 500 },
+      mock(),
+      failed,
+      mock(),
+    )
+    for (const source of sources) source.onerror()
+    expect(failed).toHaveBeenCalledWith(UNREACHABLE)
   } finally {
     globalThis.EventSource = originalEventSource
   }

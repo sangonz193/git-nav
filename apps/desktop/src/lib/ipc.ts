@@ -143,9 +143,8 @@ export function stream<C extends StreamCommand>(
     source.close()
     onDone(JSON.parse(event.data) as Done<C>)
   })
-  // EventSource retries on its own, which would restart the whole walk after a clean finish.
+  // EventSource reconnects on its own, which would restart the whole walk.
   source.onerror = () => {
-    if (source.readyState === EventSource.CLOSED) return
     source.close()
     onError(UNREACHABLE)
   }
