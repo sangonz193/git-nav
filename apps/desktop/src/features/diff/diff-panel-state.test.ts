@@ -563,21 +563,23 @@ describe("isUnchangedRename", () => {
   const renamed = (overrides: Partial<ChangedFile>) =>
     file({ status: "renamed", oldPath: "src/old.ts", ...overrides })
 
-  test("matches a rename that adds and removes no lines", () => {
-    expect(isUnchangedRename(renamed({ additions: 0, deletions: 0 }))).toBe(
-      true,
-    )
-    expect(isUnchangedRename(renamed({ additions: 1, deletions: 0 }))).toBe(
-      false,
-    )
-    expect(isUnchangedRename(file({ additions: 0, deletions: 0 }))).toBe(false)
+  test("matches a rename whose content is the same", () => {
+    expect(isUnchangedRename(renamed({ newOid: "a".repeat(40) }))).toBe(true)
+    expect(
+      isUnchangedRename(renamed({ isBinary: true, newOid: "a".repeat(40) })),
+    ).toBe(true)
+    expect(isUnchangedRename(file({ newOid: "a".repeat(40) }))).toBe(false)
   })
 
-  test("matches a binary rename only when its content is the same", () => {
-    const binary = { additions: 0, deletions: 0, isBinary: true }
-    expect(isUnchangedRename(renamed(binary))).toBe(false)
-    expect(
-      isUnchangedRename(renamed({ ...binary, newOid: "a".repeat(40) })),
-    ).toBe(true)
+  test("leaves a rename whose content changed, even with no changed lines", () => {
+    expect(isUnchangedRename(renamed({ additions: 0, deletions: 0 }))).toBe(
+      false,
+    )
+  })
+
+  test("leaves a rename whose content is unknown", () => {
+    expect(isUnchangedRename(renamed({ oldOid: null, newOid: null }))).toBe(
+      false,
+    )
   })
 })
