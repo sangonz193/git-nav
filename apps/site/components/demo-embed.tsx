@@ -30,7 +30,7 @@ export function DemoEmbed() {
     <div className="relative h-[min(65svh,34rem)] min-h-72 overflow-hidden rounded-xl border border-border bg-card shadow-2xl shadow-black/40 sm:aspect-[9/4] sm:h-auto">
       {started ?
         <iframe
-          className="size-full"
+          className="size-full scheme-light-dark"
           ref={(frame) => frame?.focus()}
           src="/demo"
           title="Git Nav demo"

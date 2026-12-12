@@ -8,9 +8,13 @@ function loadSplash({
   installed = true,
   standalone = true,
   prefersColorScheme = "light",
+  mode = "production",
+  search = "",
 } = {}) {
+  const params = new URLSearchParams(search)
+  if (installed) params.set("installed", "")
   const window = new Window({
-    url: `https://git-nav.test/${installed ? "?installed" : ""}`,
+    url: `https://git-nav.test/?${params}`,
     settings: {
       enableJavaScriptEvaluation: true,
       disableJavaScriptFileLoading: true,
@@ -27,7 +31,7 @@ function loadSplash({
         : "not all"
       : query,
     )
-  window.document.write(html)
+  window.document.write(html.replaceAll("%MODE%", mode))
   return window
 }
 
@@ -73,3 +77,120 @@ test.each([
     await window.happyDOM.close()
   }
 })
+
+function expectTheme(window: Window, theme: "light" | "dark") {
+  const root = window.document.documentElement
+  expect(root.classList.contains(theme)).toBe(true)
+  expect(root.classList.contains(theme === "dark" ? "light" : "dark")).toBe(
+    false,
+  )
+  expect(window.getComputedStyle(root).colorScheme).toBe(theme)
+}
+
+test.each([
+  ["demo", "translucent", true],
+  ["production", "translucent=false", true],
+  ["demo", "", false],
+])("%s sets translucency from ?%s", async (mode, search, translucent) => {
+  const window = loadSplash({ mode, search })
+  try {
+    expect(
+      window.document.documentElement.hasAttribute("data-translucent"),
+    ).toBe(translucent)
+  } finally {
+    await window.happyDOM.close()
+  }
+})
+
+test.each([
+  ["light", "oklch(1 0 0)", "oklch(0.205 0 0)", "oklch(0.985 0 0)"],
+  ["dark", "oklch(0.185 0 0)", "oklch(0.922 0 0)", "oklch(0.205 0 0)"],
+] as const)(
+  "keeps the %s splash mark readable over a transparent backdrop",
+  async (prefersColorScheme, surface, markColor, glyphColor) => {
+    for (const translucent of [false, true]) {
+      const window = loadSplash({
+        installed: false,
+        mode: "demo",
+        prefersColorScheme,
+        search: translucent ? "translucent" : "",
+      })
+      try {
+        const { document } = window
+        const root = document.documentElement
+        expectTheme(window, prefersColorScheme)
+        const style = window.getComputedStyle(root)
+        expect(style.getPropertyValue("--splash-surface")).toBe(surface)
+        expect(style.getPropertyValue("--splash-mark")).toBe(markColor)
+        expect(style.getPropertyValue("--splash-glyph")).toBe(glyphColor)
+        // Happy DOM reads the OKLCH tokens but does not resolve them on background-color.
+        root.style.setProperty("--splash-surface", "red")
+        const splash = document.getElementById("splash")!
+        expect(window.getComputedStyle(splash).backgroundColor).toBe(
+          translucent ? "transparent" : "red",
+        )
+        if (translucent) {
+          for (const element of [root, document.body]) {
+            expect(window.getComputedStyle(element).backgroundColor).toBe(
+              "transparent",
+            )
+          }
+        }
+        root.classList.toggle("dark", prefersColorScheme === "light")
+        expect(window.getComputedStyle(root).colorScheme).toBe(
+          prefersColorScheme,
+        )
+      } finally {
+        await window.happyDOM.close()
+      }
+    }
+  },
+)
+
+test.each(["light", "dark"])(
+  "defines the selection tint in the %s translucent theme",
+  async (prefersColorScheme) => {
+    const window = loadSplash({ prefersColorScheme, search: "translucent" })
+    try {
+      const { document } = window
+      const style = document.createElement("style")
+      style.textContent = await Bun.file(
+        new URL("./App.css", import.meta.url),
+      ).text()
+      document.head.append(style)
+      const root = document.documentElement
+      const foreground = prefersColorScheme === "dark" ? "white" : "black"
+      root.style.setProperty("--foreground", foreground)
+      for (const token of ["--accent", "--sidebar-accent"]) {
+        expect(window.getComputedStyle(root).getPropertyValue(token)).toBe(
+          `color-mix(in oklch, ${foreground} 12%, transparent)`,
+        )
+      }
+    } finally {
+      await window.happyDOM.close()
+    }
+  },
+)
+
+test.each(["demo", "production"])(
+  "%s updates the theme when the color preference changes",
+  async (mode) => {
+    const window = loadSplash({ mode })
+    try {
+      expectTheme(window, "light")
+      const themeChanges: string[] = []
+      const root = window.document.documentElement
+      window.addEventListener("themechange", () => {
+        themeChanges.push(window.getComputedStyle(root).colorScheme)
+      })
+      for (const theme of ["dark", "light"] as const) {
+        window.happyDOM.settings.device.prefersColorScheme = theme
+        window.dispatchEvent(new window.Event("resize"))
+        expectTheme(window, theme)
+      }
+      expect(themeChanges).toEqual(["dark", "light"])
+    } finally {
+      await window.happyDOM.close()
+    }
+  },
+)

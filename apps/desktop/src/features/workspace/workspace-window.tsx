@@ -183,7 +183,7 @@ export function WorkspaceWindow() {
           <Sheet onOpenChange={sidebar.setMobileOpen} open={sidebar.mobileOpen}>
             <SheetContent
               aria-describedby={undefined}
-              className="gap-0 bg-sidebar p-0 -outline-offset-2 data-[opened-by-swipe]:outline-none"
+              className="gap-0 bg-(--workspace-surface) p-0 -outline-offset-2 data-[opened-by-swipe]:outline-none"
               onEscapeKeyDown={(event) => {
                 const filter = projectFilter.current
                 if (

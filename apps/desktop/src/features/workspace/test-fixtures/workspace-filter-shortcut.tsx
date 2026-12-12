@@ -113,6 +113,7 @@ assert.equal(await shortcut(), true)
 
 const input = filter()!
 const sheet = input.closest('[data-slot="sheet-content"]')!
+assert.ok(sheet.classList.contains("bg-(--workspace-surface)"))
 const hideButton = sheet.querySelector<
   InstanceType<typeof window.HTMLButtonElement>
 >('button[aria-label="Hide sidebar"]')!

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="%MODE%">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -8,14 +8,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       ;(() => {
-        const theme =
-          window.matchMedia("(prefers-color-scheme: dark)").matches ?
-            "dark"
-          : "light"
-        document.documentElement.classList.add(theme)
+        const root = document.documentElement
+        const params = new URLSearchParams(window.location.search)
+        const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
+
+        function applyTheme() {
+          const theme = systemTheme.matches ? "dark" : "light"
+          if (root.classList.contains(theme)) return
+          root.classList.toggle("light", theme === "light")
+          root.classList.toggle("dark", theme === "dark")
+          window.dispatchEvent(new Event("themechange"))
+        }
+
+        applyTheme()
+        root.toggleAttribute("data-translucent", params.has("translucent"))
+        systemTheme.addEventListener("change", applyTheme)
 
         // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.
-        const params = new URLSearchParams(window.location.search)
         if (params.has("installed")) {
           // Safari, the only browser with navigator.standalone, launches on its own screen, not on background_color.
           if (!("standalone" in navigator)) {
@@ -73,12 +82,24 @@
         --splash-glyph: oklch(0.985 0 0);
         --splash-delay: 150ms;
         background-color: var(--splash-surface);
+        color-scheme: light;
       }
 
       html.dark {
         --splash-surface: oklch(0.185 0 0);
         --splash-mark: oklch(0.922 0 0);
         --splash-glyph: oklch(0.205 0 0);
+        color-scheme: dark;
+      }
+
+      html[data-mode="demo"] {
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        html[data-mode="demo"] {
+          color-scheme: dark;
+        }
       }
 
       /* A home screen launch opens behind the system splash, painted from the manifest background_color, so
@@ -89,6 +110,12 @@
         --splash-mark: oklch(0.922 0 0);
         --splash-glyph: oklch(0.205 0 0);
         --splash-delay: 1s;
+      }
+
+      html[data-translucent],
+      html[data-translucent] body,
+      html[data-translucent] #splash {
+        background-color: transparent;
       }
 
       /* The splash carries no class from the app stylesheet: it has to stand on its own to paint before

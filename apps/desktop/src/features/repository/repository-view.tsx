@@ -842,7 +842,7 @@ export const RepositoryView = memo(function RepositoryView({
 
   return (
     <main
-      className={`h-full min-w-0 flex-1 bg-sidebar px-0.75 pb-0.75 max-md:p-0 ${phone ? "flex flex-col" : ""}`}
+      className={`h-full min-w-0 flex-1 bg-(--workspace-surface) px-0.75 pb-0.75 max-md:p-0 ${phone ? "flex flex-col" : ""}`}
     >
       <RepositoryContext.Provider value={params}>
         <ReopenTabContext.Provider value={canReopenTab ? reopenTab : undefined}>

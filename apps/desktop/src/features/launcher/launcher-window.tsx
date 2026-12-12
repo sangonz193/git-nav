@@ -36,7 +36,7 @@ export function Launcher({ hasProjects }: { hasProjects: boolean }) {
   }
 
   return (
-    <main className="h-full bg-sidebar px-0.75 pb-0.75 max-md:p-0">
+    <main className="h-full bg-(--workspace-surface) px-0.75 pb-0.75 max-md:p-0">
       <EmptyTile>
         {hasProjects ?
           <p className="text-sm text-muted-foreground">Select a project</p>

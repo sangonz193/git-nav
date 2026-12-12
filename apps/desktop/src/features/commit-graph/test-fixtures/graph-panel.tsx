@@ -1515,6 +1515,14 @@ async function testRefresh() {
     await act(async () => menus[0]!.dispatchEvent(key("Escape")))
     await act(async () => branchChip.dispatchEvent(pointer("click", "mouse")))
     assert.equal(branchChip.getAttribute("aria-pressed"), "true")
+    for (const utility of [
+      "translucent:bg-accent",
+      "translucent:aria-expanded:bg-accent",
+      "translucent:[&:hover]:[&&]:bg-accent",
+    ]) {
+      assert.ok(branchChip.classList.contains(utility))
+    }
+    assert.ok(row(10)!.classList.contains("translucent:hover:bg-accent"))
     return testMenus(branchChip, [row(0)!, row(1)!, row(2)!], refresh)
   }
   if (filtered) {

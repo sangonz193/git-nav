@@ -1641,7 +1641,7 @@ function CommitGraphPanelContent({
                           commit.hash,
                           selectedRef,
                         )) &&
-                        "bg-accent hover:bg-[color-mix(in_oklch,var(--accent)_85%,var(--foreground))]",
+                        "bg-accent hover:bg-[color-mix(in_oklch,var(--accent)_85%,var(--foreground))] translucent:hover:bg-accent",
                       currentCheckout &&
                         "[box-shadow:inset_2px_0_0_var(--commit-ref-color)]",
                     )}
