@@ -1,85 +1,10 @@
 <!doctype html>
 <html lang="en" data-mode="%MODE%">
   <head>
-    <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script>
-      ;(() => {
-        const root = document.documentElement
-        const params = new URLSearchParams(window.location.search)
-        const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
-
-        function applyTheme() {
-          const theme = systemTheme.matches ? "dark" : "light"
-          if (root.classList.contains(theme)) return
-          root.classList.toggle("light", theme === "light")
-          root.classList.toggle("dark", theme === "dark")
-          window.dispatchEvent(new Event("themechange"))
-        }
-
-        applyTheme()
-        root.toggleAttribute(
-          "data-translucent",
-          params.has("translucent") || window.__GIT_NAV_TRANSLUCENT__ === true,
-        )
-        if ("%MODE%" !== "demo" && window.__GIT_NAV_MACOS_TITLEBAR__ === true) {
-          root.dataset.macosTitlebar = "pending"
-          const titlebarHeight = 32
-          const syncTitlebar = () => {
-            const state = window.__GIT_NAV_TITLEBAR_STATE__
-            if (!state) return
-            const height = state.fullscreen ? 0 : titlebarHeight / state.zoom
-            root.style.setProperty("--titlebar-height", `${height}px`)
-            root.dataset.macosTitlebar =
-              state.fullscreen ? "fullscreen" : "visible"
-          }
-          window.addEventListener("macos-titlebar-change", syncTitlebar)
-          syncTitlebar()
-        }
-        systemTheme.addEventListener("change", applyTheme)
-
-        // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.
-        if (params.has("installed")) {
-          // Safari, the only browser with navigator.standalone, launches on its own screen, not on background_color.
-          if (!("standalone" in navigator)) {
-            document.documentElement.classList.add("installed")
-            if (
-              /Android/.test(navigator.userAgent) &&
-              window.matchMedia("(display-mode: standalone)").matches
-            ) {
-              const splashTheme = document.createElement("meta")
-              splashTheme.name = "theme-color"
-              splashTheme.content = "#131313"
-              document.head.append(splashTheme)
-
-              const observer = new MutationObserver((mutations) => {
-                const splashRemoved = mutations.some(({ removedNodes }) =>
-                  Array.from(removedNodes).some((node) => node.id === "splash"),
-                )
-                if (splashRemoved) {
-                  observer.disconnect()
-                  splashTheme.remove()
-                }
-              })
-              observer.observe(document.documentElement, {
-                childList: true,
-                subtree: true,
-              })
-            }
-          }
-          params.delete("installed")
-          const search = params.size ? `?${params}` : ""
-          window.history.replaceState(
-            null,
-            "",
-            window.location.pathname + search + window.location.hash,
-          )
-        }
-      })()
-    </script>
     <!-- Matches the sidebar color of the tab bar below, so the status bar reads as part of it. -->
     <meta
       name="theme-color"
@@ -203,18 +128,6 @@
     </style>
   </head>
   <body>
-    <script>
-      if (document.documentElement.hasAttribute("data-macos-titlebar")) {
-        const strip = document.createElement("div")
-        strip.id = "macos-titlebar"
-        strip.setAttribute("data-tauri-drag-region", "")
-        // Radix handles outside pointerdown, while Tauri starts the drag on mousedown.
-        strip.addEventListener("pointerdown", (event) =>
-          event.stopPropagation(),
-        )
-        document.body.prepend(strip)
-      }
-    </script>
     <div id="splash">
       <div id="splash-mark">
         <svg

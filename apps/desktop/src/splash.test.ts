@@ -1,7 +1,31 @@
 import { expect, test } from "bun:test"
 import { Window } from "happy-dom"
+import { fileURLToPath } from "node:url"
+import { createServer } from "vite"
 
-const html = await Bun.file(new URL("../index.html", import.meta.url)).text()
+import type { MacosTitlebarState } from "./lib/appearance"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+const index = await Bun.file(new URL("../index.html", import.meta.url)).text()
+
+async function transformHtml(mode: string) {
+  const server = await createServer({
+    root,
+    mode,
+    logLevel: "silent",
+    server: { middlewareMode: true, ws: false, watch: null },
+  })
+  try {
+    return await server.transformIndexHtml("/index.html", index)
+  } finally {
+    await server.close()
+  }
+}
+
+const html = {
+  production: await transformHtml("production"),
+  demo: await transformHtml("demo"),
+}
 
 function loadSplash({
   android = true,
@@ -33,9 +57,28 @@ function loadSplash({
       : query,
     )
   window.eval(initializationScript)
-  window.document.write(html.replaceAll("%MODE%", mode))
+  window.document.write(mode === "demo" ? html.demo : html.production)
   return window
 }
+
+test.each(["production", "demo"])(
+  "%s starts with an inline classic script in the head",
+  async (mode) => {
+    const window = loadSplash({ mode })
+    try {
+      const { head } = window.document
+      expect(head.firstElementChild?.getAttribute("charset")).toBe("UTF-8")
+      const bootstrap = head.firstElementChild?.nextElementSibling
+      expect(bootstrap?.localName).toBe("script")
+      expect(bootstrap?.textContent).toContain("prefers-color-scheme")
+      for (const attribute of ["type", "src", "async", "defer"]) {
+        expect(bootstrap?.hasAttribute(attribute)).toBe(false)
+      }
+    } finally {
+      await window.happyDOM.close()
+    }
+  },
+)
 
 function themeColor(window: Window) {
   return [...window.document.querySelectorAll("meta")].find((meta) => {
@@ -190,7 +233,8 @@ test("native windows can set translucency before the splash", async () => {
 const macosWindow = "window.__GIT_NAV_MACOS_TITLEBAR__ = true"
 
 function nativeTitlebarState(zoom: number, fullscreen: boolean) {
-  return `window.__GIT_NAV_TITLEBAR_STATE__ = ${JSON.stringify({ zoom, fullscreen })}`
+  const state = { zoom, fullscreen } satisfies MacosTitlebarState
+  return `window.__GIT_NAV_TITLEBAR_STATE__ = ${JSON.stringify(state)}`
 }
 
 test.each([

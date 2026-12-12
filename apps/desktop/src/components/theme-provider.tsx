@@ -1,9 +1,11 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as React from "react"
 
-type Theme = "dark" | "light"
+import type { ColorScheme } from "@/lib/appearance"
 
-const ThemeProviderContext = React.createContext<Theme | undefined>(undefined)
+const ThemeProviderContext = React.createContext<ColorScheme | undefined>(
+  undefined,
+)
 
 function getTheme() {
   return document.documentElement.classList.contains("dark") ? "dark" : "light"
