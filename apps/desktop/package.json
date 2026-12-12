@@ -11,6 +11,7 @@
     "build:demo": "tsc -b && vite build --mode demo",
     "demo:contract": "bun scripts/demo-contract.ts",
     "build:app": "bun scripts/build-app.ts",
+    "icons": "bun scripts/icons.ts",
     "tauri": "tauri",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
