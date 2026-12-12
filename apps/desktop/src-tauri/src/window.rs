@@ -230,6 +230,20 @@ fn theme_background(theme: Theme) -> Color {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn windows_build_supports_mica(build: u32, is_server: bool) -> bool {
+    // window-vibrancy uses the original Mica attribute starting at build 22000.
+    !is_server && build >= 22_000
+}
+
+#[cfg(target_os = "windows")]
+fn windows_mica_supported() -> bool {
+    windows_build_supports_mica(
+        windows_version::OsVersion::current().build,
+        windows_version::is_server(),
+    )
+}
+
 fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     window
@@ -237,9 +251,18 @@ fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
         .set_activation_policy(tauri::ActivationPolicy::Regular)
         .map_err(|error| error.to_string())?;
     #[cfg(not(target_os = "macos"))]
-    window
-        .set_background_color(Some(theme_background(window.theme().unwrap_or(Theme::Light))))
-        .map_err(|error| error.to_string())?;
+    {
+        #[cfg(target_os = "windows")]
+        let use_theme_background = !windows_mica_supported();
+        #[cfg(not(target_os = "windows"))]
+        let use_theme_background = true;
+        if use_theme_background {
+            let theme = window.theme().unwrap_or(Theme::Light);
+            window
+                .set_background_color(Some(theme_background(theme)))
+                .map_err(|error| error.to_string())?;
+        }
+    }
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
     if let Err(error) = disable_browser_accelerator_keys(window) {
         log::error!("Could not disable browser accelerator keys: {error}");
@@ -529,6 +552,20 @@ fn create_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> 
     config.label = label.to_string();
     let builder = WebviewWindowBuilder::from_config(app, &config)
         .map_err(|error| error.to_string())?;
+    #[cfg(target_os = "windows")]
+    let builder = if windows_mica_supported() {
+        use tauri::{utils::config::WindowEffectsConfig, window::Effect};
+
+        builder
+            .transparent(true)
+            .effects(WindowEffectsConfig {
+                effects: vec![Effect::Mica],
+                ..Default::default()
+            })
+            .initialization_script("window.__GIT_NAV_TRANSLUCENT__ = true")
+    } else {
+        builder
+    };
     #[cfg(target_os = "macos")]
     let builder = builder
         .transparent(true)
@@ -1264,6 +1301,15 @@ mod tests {
             .collect::<HashSet<_>>();
         assert_eq!(free_window_label(&taken), "window-3");
         assert_eq!(free_window_label(&HashSet::new()), "window-2");
+    }
+
+    #[test]
+    fn windows_mica_requires_client_build_22000_or_later() {
+        assert!(!windows_build_supports_mica(0, false));
+        assert!(!windows_build_supports_mica(21_999, false));
+        assert!(windows_build_supports_mica(22_000, false));
+        assert!(windows_build_supports_mica(26_100, false));
+        assert!(!windows_build_supports_mica(26_100, true));
     }
 
     #[test]
