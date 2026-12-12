@@ -109,7 +109,7 @@ export function chipClassName(
     (more || kind === "worktree") && "flex-none",
     !more &&
       !inMenu &&
-      "shrink-0 last:shrink has-[+button[aria-haspopup=menu]]:shrink",
+      "shrink-0 last:shrink has-[+button[aria-haspopup]]:shrink",
     kind === "worktree" ? WORKTREE_MARKER : "items-baseline gap-[3px]",
     kind === "worktree" ? MUTED_REF_COLOR
     : kind === "remote" || more ? "text-muted-foreground"
