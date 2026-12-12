@@ -4,6 +4,7 @@ use crate::worktrees::idle_worktree;
 use crate::operations::run_worktree_operation;
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StashEntry {
     pub(crate) name: String,

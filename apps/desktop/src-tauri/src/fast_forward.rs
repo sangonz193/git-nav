@@ -12,6 +12,7 @@ use serde::Serialize;
 use std::{collections::HashSet, path::PathBuf};
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FastForwardCandidate {
     pub(crate) branch: String,
@@ -24,6 +25,7 @@ pub(crate) struct FastForwardCandidate {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FailedFastForward {
     branch: String,
@@ -31,6 +33,7 @@ pub(crate) struct FailedFastForward {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchFastForward {
     target: String,
@@ -40,6 +43,7 @@ pub(crate) struct BranchFastForward {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct FastForwardPreview {
     target: String,
     candidates: Vec<FastForwardCandidate>,

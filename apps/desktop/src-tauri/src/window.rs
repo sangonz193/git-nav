@@ -125,6 +125,7 @@ fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 #[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum ZoomDirection {
     In,
@@ -188,6 +189,7 @@ fn set_app_zoom(app: &AppHandle, direction: ZoomDirection) -> Result<(), String>
     }
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn zoom(app: AppHandle, direction: ZoomDirection) -> Result<(), String> {
     set_app_zoom(&app, direction)
@@ -669,11 +671,13 @@ pub(crate) fn watch_sharing_close(window: &WebviewWindow) {
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) fn watch_sharing_close(_: &WebviewWindow) {}
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn new_window(app: AppHandle) -> Result<(), String> {
     reveal_window(&create_new_window(&app)?)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) async fn choose_repository(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let window_label = window.label().to_string();
@@ -692,7 +696,7 @@ pub(crate) async fn choose_repository(app: AppHandle, window: WebviewWindow) -> 
         return Ok(());
     };
     let path = path.into_path().map_err(|error| error.to_string())?;
-    open_repository_window(&app, &path.to_string_lossy(), Some(window_label.as_str()))
+    open_repository_window(&app, &path.to_string_lossy(), Some(window_label.as_str())).map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
@@ -866,7 +870,7 @@ pub(crate) fn open_repository_window(
     app: &AppHandle,
     path: &str,
     preferred: Option<&str>,
-) -> Result<(), String> {
+) -> Result<OpenedRepository, String> {
     let opened = resolve_opened(app, path)?;
     let window = match window_showing(app, &opened.project, None).or_else(|| target_window(app, preferred)) {
         Some(window) => window,
@@ -876,7 +880,8 @@ pub(crate) fn open_repository_window(
             window_showing(app, &opened.project, None).unwrap_or(restored)
         }
     };
-    deliver_repository(app, &window, opened)
+    deliver_repository(app, &window, opened.clone())?;
+    Ok(opened)
 }
 
 pub(crate) fn repository_path_from_args(args: &[String], cwd: &str) -> Option<String> {
@@ -893,11 +898,13 @@ pub(crate) fn repository_path_from_args(args: &[String], cwd: &str) -> Option<St
     )
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
-pub(crate) fn open_repository(app: AppHandle, window: WebviewWindow, path: String) -> Result<(), String> {
+pub(crate) fn open_repository(app: AppHandle, window: WebviewWindow, path: String) -> Result<OpenedRepository, String> {
     open_repository_window(&app, &path, Some(window.label()))
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn open_repository_in_new_window(app: AppHandle, window: WebviewWindow, path: String) -> Result<(), String> {
     let opened = resolve_opened(&app, &path)?;
@@ -914,6 +921,7 @@ fn restored_window_project(active: ActiveProject) -> Option<ActiveProject> {
     })
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn window_session(window: WebviewWindow) -> Result<WindowSession, String> {
     let label = window.label();
@@ -928,6 +936,7 @@ pub(crate) fn window_session(window: WebviewWindow) -> Result<WindowSession, Str
     })
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn save_window_project(
     window: WebviewWindow,
@@ -944,6 +953,7 @@ pub(crate) fn save_window_project(
     sessions.save_project(&window_projects, session, save_window_session)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn clear_window_project(
     window: WebviewWindow,
@@ -955,6 +965,7 @@ pub(crate) fn clear_window_project(
     sessions.clear_project(&window_projects, window.label(), &project)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn take_opened_repositories(
     window: WebviewWindow,

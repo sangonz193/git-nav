@@ -184,6 +184,7 @@ fn parse_project_layouts(contents: &str) -> Result<ProjectLayouts, serde_json::E
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProjectLayout {
     path: String,
@@ -306,11 +307,13 @@ fn migrate_repository_layouts_in(directory: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn settings() -> Result<BTreeMap<String, serde_json::Value>, String> {
     load_settings()
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
     save_setting_at_then(&settings_path()?, key.clone(), value.clone(), || {
@@ -319,11 +322,13 @@ pub(crate) fn set_setting(app: AppHandle, key: String, value: serde_json::Value)
     })
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn project_layout(project: String, client_id: String) -> Result<ProjectLayout, String> {
     load_project_layout(project, client_id)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn save_project_layout(
     project: String,

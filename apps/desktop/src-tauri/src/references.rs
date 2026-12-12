@@ -3,14 +3,24 @@ use std::collections::{HashMap, HashSet};
 use crate::git::{
     WORKTREE_REF, git_display_text, git_output_bytes_allow_empty, git_result_with_stdin, ref_label, resolve_commit, worktree_path,
 };
-use crate::graph::{graph_revisions, parse_commit};
+use crate::graph::{graph_revisions, parse_commit, CommitTuple};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+enum RefKind {
+    Branch,
+    Remote,
+    Tag,
+}
 
 const REFERENCE_FORMAT: &str = "%(refname)%00%(objectname)%00%(*objectname)%00%(contents:subject)%00%(*contents:subject)%00%(creatordate:iso-strict)";
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Reference {
-    kind: String,
+    kind: RefKind,
     name: String,
     revision: String,
     sha: String,
@@ -19,13 +29,14 @@ pub(crate) struct Reference {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ResolvedRevision {
     sha: String,
     subject: String,
 }
 
-fn picker_commits(repo_path: &str) -> Result<Vec<Vec<serde_json::Value>>, String> {
+fn picker_commits(repo_path: &str) -> Result<Vec<CommitTuple>, String> {
     let revisions = graph_revisions(repo_path);
     let arguments: Vec<&str> = ["log"]
         .into_iter()
@@ -53,7 +64,7 @@ fn picker_commits(repo_path: &str) -> Result<Vec<Vec<serde_json::Value>>, String
 
 #[git_nav_macros::http_command]
 #[tauri::command(async)]
-pub(crate) fn reference_picker_commits(repo_path: String) -> Result<Vec<Vec<serde_json::Value>>, String> {
+pub(crate) fn reference_picker_commits(repo_path: String) -> Result<Vec<CommitTuple>, String> {
     picker_commits(&repo_path)
 }
 
@@ -66,14 +77,14 @@ fn parse_references(output: &[u8]) -> Vec<Reference> {
             };
             let full_name = std::str::from_utf8(full_name).ok()?;
             let kind = if full_name.starts_with("refs/heads/") {
-                "branch"
+                RefKind::Branch
             } else if full_name.starts_with("refs/remotes/") {
-                "remote"
+                RefKind::Remote
             } else {
-                "tag"
+                RefKind::Tag
             };
             // A remote's HEAD only points at one of its branches, which is already listed on its own.
-            if kind == "remote" && full_name.ends_with("/HEAD") {
+            if kind == RefKind::Remote && full_name.ends_with("/HEAD") {
                 return None;
             }
             // An annotated tag names the tag object, and the commit it carries is behind the dereference.
@@ -83,7 +94,7 @@ fn parse_references(output: &[u8]) -> Vec<Reference> {
                 (dereferenced, tagged_subject)
             };
             Some(Reference {
-                kind: kind.to_string(),
+                kind,
                 name: ref_label(full_name).to_string(),
                 revision: full_name.to_string(),
                 sha: std::str::from_utf8(sha).ok()?.to_string(),
@@ -205,11 +216,11 @@ mod tests {
         let commits = commits.unwrap();
 
         assert_eq!(commits.len(), 3);
-        assert_eq!(commits[0][5], "newer");
-        assert_eq!(commits[1][0], hash);
-        assert_eq!(commits[1][2], "Invalid \u{fffd}");
-        assert_eq!(commits[1][5], "subject \u{fffd}");
-        assert_eq!(commits[2][5], "older café");
+        assert_eq!(serde_json::to_value(&commits[0]).unwrap()[5], "newer");
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[0], hash);
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[2], "Invalid \u{fffd}");
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[5], "subject \u{fffd}");
+        assert_eq!(serde_json::to_value(&commits[2]).unwrap()[5], "older café");
 
         let references = references.unwrap();
         assert_eq!(references.len(), 5);
@@ -240,14 +251,15 @@ mod tests {
 
         let described: Vec<_> = references
             .iter()
-            .map(|reference| (reference.kind.as_str(), reference.name.as_str(), reference.revision.as_str(), reference.sha.as_str(), reference.subject.as_str()))
+            .map(|reference| (reference.kind, reference.name.as_str(), reference.revision.as_str(), reference.sha.as_str(), reference.subject.as_str()))
             .collect();
+        assert_eq!(serde_json::to_value(&references[1]).unwrap()["kind"], "remote");
         assert_eq!(
             described,
             vec![
-                ("branch", "v1", "refs/heads/v1", "branch-sha", "Ship it"),
-                ("remote", "origin/main", "refs/remotes/origin/main", "branch-sha", "Ship it"),
-                ("tag", "v1", "refs/tags/v1", "commit-sha", "Tagged commit"),
+                (RefKind::Branch, "v1", "refs/heads/v1", "branch-sha", "Ship it"),
+                (RefKind::Remote, "origin/main", "refs/remotes/origin/main", "branch-sha", "Ship it"),
+                (RefKind::Tag, "v1", "refs/tags/v1", "commit-sha", "Tagged commit"),
             ]
         );
     }

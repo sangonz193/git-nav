@@ -10,6 +10,7 @@ use crate::diff::{ChangedFile, changed_files, image_source, worktree_changed_fil
 use crate::images::ImageSource;
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Comparison {
     base_sha: String,
@@ -18,6 +19,7 @@ pub(crate) struct Comparison {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(untagged)]
 pub(crate) enum ComparisonResult {
     Compared(Comparison),
@@ -40,6 +42,7 @@ impl From<String> for ComparisonError {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchSelection {
     base_ref: String,
@@ -138,6 +141,7 @@ pub(crate) fn compare_refs(repo_path: String, base_ref: String, head_ref: String
 const VIEWED_COMPARISON_LIMIT: i64 = 50;
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ViewedFile {
     path: String,

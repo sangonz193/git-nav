@@ -11,6 +11,7 @@ use crate::process::CREATE_NO_WINDOW;
 #[cfg(target_os = "macos")]
 use crate::process::external_command;
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn update_command() -> Option<String> {
     env::var("GIT_NAV_UPDATE_COMMAND").ok()
@@ -21,28 +22,40 @@ pub(crate) fn update_command() -> Option<String> {
 #[cfg(target_os = "macos")]
 const COMMAND_LINE_LINK: &str = "/usr/local/bin/git-nav";
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+enum CommandLineLinkState {
+    Elsewhere,
+    Installed,
+    Missing,
+    Unsupported,
+}
+
 #[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CommandLineLink {
     path: Option<String>,
-    state: &'static str,
+    state: CommandLineLinkState,
 }
 
 #[cfg(not(target_os = "macos"))]
 fn read_command_line_link() -> CommandLineLink {
     // Every other installer puts the executable on the path itself.
-    CommandLineLink { path: None, state: "unsupported" }
+    CommandLineLink { path: None, state: CommandLineLinkState::Unsupported }
 }
 
 /// A link that points anywhere but here is reported as its own state, because an app that moved
 /// leaves one behind and the menu has to offer to write it again rather than call it installed.
 #[cfg(any(target_os = "macos", all(unix, test)))]
 fn command_line_link_at(link: &Path, executable: &Path) -> CommandLineLink {
-    let found = CommandLineLink { path: Some(link.to_string_lossy().into_owned()), state: "missing" };
+    let found = CommandLineLink { path: Some(link.to_string_lossy().into_owned()), state: CommandLineLinkState::Missing };
     match fs::read_link(link) {
-        Ok(target) if target == executable => CommandLineLink { state: "installed", ..found },
-        Ok(_) => CommandLineLink { state: "elsewhere", ..found },
-        Err(_) if link.exists() => CommandLineLink { state: "elsewhere", ..found },
+        Ok(target) if target == executable => CommandLineLink { state: CommandLineLinkState::Installed, ..found },
+        Ok(_) => CommandLineLink { state: CommandLineLinkState::Elsewhere, ..found },
+        Err(_) if link.exists() => CommandLineLink { state: CommandLineLinkState::Elsewhere, ..found },
         Err(_) => found,
     }
 }
@@ -52,18 +65,20 @@ fn read_command_line_link() -> CommandLineLink {
     let Ok(executable) = env::current_exe() else {
         return CommandLineLink {
             path: Some(COMMAND_LINE_LINK.to_string()),
-            state: "missing",
+            state: CommandLineLinkState::Missing,
         };
     };
     command_line_link_at(Path::new(COMMAND_LINE_LINK), &executable)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn command_line_link() -> CommandLineLink {
     read_command_line_link()
 }
 
 #[cfg(not(target_os = "macos"))]
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn install_command_line_link() -> Result<CommandLineLink, String> {
     Err("Git Nav is already on the path on this platform.".to_string())
@@ -72,6 +87,7 @@ pub(crate) fn install_command_line_link() -> Result<CommandLineLink, String> {
 /// Links without asking first, because a path a user can write needs no administrator, and only
 /// falls back to the prompt when the link is refused.
 #[cfg(target_os = "macos")]
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn install_command_line_link() -> Result<CommandLineLink, String> {
     let executable = env::current_exe().map_err(|error| error.to_string())?;
@@ -265,6 +281,7 @@ pub(crate) fn launch_worktree(path: &str, target: &str) -> Result<(), String> {
     }
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn open_url(url: String) -> Result<(), String> {
     if !is_https_url(&url) {
@@ -295,9 +312,17 @@ fn is_https_url(url: &str) -> bool {
     url.starts_with("https://")
 }
 
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OpenedWorktree {
+    path: String,
+}
+
+#[git_nav_macros::http_command]
 #[tauri::command(async)]
-pub(crate) fn open_worktree(path: String, target: String) -> Result<(), String> {
-    launch_worktree(&path, &target)
+pub(crate) fn open_worktree(path: String, target: String) -> Result<OpenedWorktree, String> {
+    launch_worktree(&path, &target)?;
+    Ok(OpenedWorktree { path })
 }
 
 #[cfg(test)]
@@ -326,7 +351,7 @@ mod tests {
         let directory = command_line_test_directory("reports_a_command_line_link_that_is_not_there");
         let link = directory.join("git-nav");
 
-        assert_eq!(command_line_link_at(&link, Path::new("/apps/git-nav")).state, "missing");
+        assert_eq!(command_line_link_at(&link, Path::new("/apps/git-nav")).state, CommandLineLinkState::Missing);
     }
 
     #[test]
@@ -337,7 +362,7 @@ mod tests {
         let executable = directory.join("Git Nav.app/Contents/MacOS/git-nav");
         std::os::unix::fs::symlink(&executable, &link).unwrap();
 
-        assert_eq!(command_line_link_at(&link, &executable).state, "installed");
+        assert_eq!(command_line_link_at(&link, &executable).state, CommandLineLinkState::Installed);
     }
 
     // An app that moved leaves the old link behind, and installing again is what repairs it.
@@ -350,7 +375,7 @@ mod tests {
 
         assert_eq!(
             command_line_link_at(&link, &directory.join("Git Nav.app/Contents/MacOS/git-nav")).state,
-            "elsewhere"
+            CommandLineLinkState::Elsewhere
         );
     }
 

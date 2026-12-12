@@ -16,6 +16,7 @@ use crate::worktrees::{PendingOperation, pending_operation};
 const HEAD_MESSAGE: [&str; 4] = ["log", "-1", "--encoding=UTF-8", "--format=%B"];
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkingTree {
     branch: Option<String>,

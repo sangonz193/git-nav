@@ -11,6 +11,8 @@ mod fast_forward;
 mod git;
 mod graph;
 mod images;
+#[cfg(test)]
+mod ipc;
 mod previews;
 mod operations;
 mod pairing;
@@ -49,10 +51,21 @@ use window::install_app_menu;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use sharing::handle_sharing_tray_menu_event;
 
-/// The one list of IPC commands. It emits both the Tauri handler and the `Command` enum the HTTP
-/// server matches on, so a new command cannot reach one surface without the other refusing to build.
+/// The one list of IPC commands. It emits the Tauri handler, the `Command` enum the HTTP server
+/// matches on and the TypeScript command map, so a new command cannot reach one surface without the
+/// others refusing to build.
 macro_rules! commands {
-    ($($module:ident :: $name:ident),* $(,)?) => {
+    ($($module:ident :: $name:ident),* $(,)?; $http_module:ident :: $http_only:ident) => {
+        #[cfg(test)]
+        #[derive(ts_rs::TS)]
+        #[ts(export)]
+        #[allow(dead_code)]
+        struct CommandMap {
+            $(#[ts(inline)] $name: $module::$name::Contract,)*
+            #[ts(inline)]
+            $http_only: $http_module::$http_only::Contract,
+        }
+
         #[allow(non_camel_case_types)]
         pub enum IpcCommand { $($name),* }
 
@@ -157,7 +170,8 @@ commands![
     sharing::create_pairing_code,
     sharing::update_sharing_setting,
     autostart::set_autostart,
-    autostart::autostart_enabled,
+    autostart::autostart_enabled;
+    server::list_directory
 ];
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -256,7 +270,7 @@ pub fn run() {
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     let result = match repository_path_from_args(&args, &cwd) {
-                        Some(path) => open_repository_window(&app, &path, None),
+                        Some(path) => open_repository_window(&app, &path, None).map(|_| ()),
                         // A serve-started app has no visible window, so a plain launch must bring one back.
                         None => show_windows(&app),
                     };

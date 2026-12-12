@@ -29,7 +29,7 @@ jobs:
       - id: filter
         run: |
           git fetch --quiet --depth=1 origin "${{ github.base_ref }}"
-          if git diff --quiet "origin/${{ github.base_ref }}" HEAD -- apps/desktop/src-tauri; then
+          if git diff --quiet "origin/${{ github.base_ref }}" HEAD -- apps/desktop/src-tauri apps/desktop/src/lib/generated; then
             echo "tauri=false" >> "$GITHUB_OUTPUT"
           else
             echo "tauri=true" >> "$GITHUB_OUTPUT"
@@ -76,6 +76,10 @@ jobs:
 
       - run: cargo test
         working-directory: apps/desktop/src-tauri
+        env:
+          TS_RS_EXPORT_DIR: ${{ runner.temp }}/ipc-types
+
+      - run: diff -ru apps/desktop/src/lib/generated "${RUNNER_TEMP}/ipc-types"
 
   linux-check:
     needs: changes
@@ -123,3 +127,8 @@ jobs:
 
       - run: cargo test --target x86_64-pc-windows-msvc
         working-directory: apps/desktop/src-tauri
+
+      - shell: pwsh
+        run: |
+          $changes = git status --porcelain --untracked-files=all -- apps/desktop/src/lib/generated
+          if ($changes) { throw "Stale IPC bindings: $changes" }

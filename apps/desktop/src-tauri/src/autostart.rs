@@ -194,6 +194,7 @@ fn autostart_entry_enabled() -> Result<bool, String> {
     Err(AUTOSTART_UNSUPPORTED.to_string())
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn set_autostart(enabled: bool) -> Result<(), String> {
     if enabled {
@@ -203,6 +204,7 @@ pub(crate) fn set_autostart(enabled: bool) -> Result<(), String> {
     }
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn autostart_enabled() -> Result<bool, String> {
     autostart_entry_enabled()
