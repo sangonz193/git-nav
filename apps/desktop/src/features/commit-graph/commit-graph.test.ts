@@ -604,6 +604,17 @@ describe("detachedWorktrees", () => {
     ])
   })
 
+  test("orders the graph's own detached worktree ahead of branches checked out elsewhere", () => {
+    const current = worktree({ isCurrent: true, name: "here", path: "/here" })
+    const elsewhere = worktree({ branch: "main", name: "main", path: "/main" })
+    const chips = rowChips(
+      displayRefs(["refs/heads/main"], { worktrees: [elsewhere] }),
+      [],
+      [current],
+    )
+    expect(chips.map((chip) => chip.kind)).toEqual(["worktree", "branch"])
+  })
+
   test("keeps a worktree ahead of the remotes and tags it outranks", () => {
     const parked = worktree({ name: "wt-rebase", path: "/wt-rebase" })
     const chips = rowChips(

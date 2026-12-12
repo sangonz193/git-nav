@@ -674,9 +674,10 @@ function chipPriority(chip: RowChip) {
   if (chip.kind === "stash") {
     return CHIP_PRIORITY.stash
   }
-  return chip.kind === "worktree" ?
-      CHIP_PRIORITY.worktree
-    : refPriority(chip.ref)
+  if (chip.kind === "worktree") {
+    return chip.worktree.isCurrent ? 0 : CHIP_PRIORITY.worktree
+  }
+  return refPriority(chip.ref)
 }
 
 // A local branch, a checkout and a stash are what the graph is navigated by, so the last of them on a row is
