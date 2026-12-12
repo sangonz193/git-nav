@@ -268,7 +268,7 @@ export function RepositorySidebar({
       aria-label="Projects"
       className="flex h-full flex-col bg-(--workspace-surface) text-sidebar-foreground"
     >
-      <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-2">
+      <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-2 md:pr-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -324,7 +324,7 @@ export function RepositorySidebar({
         value={highlighted}
         vimBindings={false}
       >
-        <InputGroup className="mx-2 mb-1.5 h-9 w-auto shrink-0 md:h-7">
+        <InputGroup className="mx-2 mb-1.5 h-9 w-auto shrink-0 md:mr-[3px] md:h-7">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
@@ -361,7 +361,7 @@ export function RepositorySidebar({
           )}
         </InputGroup>
         <CommandList
-          className="max-h-none flex-1 px-1.5 pb-2 [scrollbar-width:thin]! [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5 [&::-webkit-scrollbar]:block!"
+          className="max-h-none flex-1 px-1.5 pb-2 [scrollbar-width:thin]! md:pr-0 [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-0.5 [&::-webkit-scrollbar]:block!"
           label="Projects"
         >
           {matches.map(({ project, index }) => {
