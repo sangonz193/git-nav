@@ -1561,6 +1561,7 @@ function CommitGraphPanelContent({
                   .map((chip) => rowChip(menus, chip, commit.hash))}
                 {overflowChips.length > 0 && mobile && (
                   <button
+                    aria-haspopup="dialog"
                     aria-label={`Show ${overflowChips.length} more ref${overflowChips.length === 1 ? "" : "s"}`}
                     className={chipClassName("more", {
                       selected: overflowSelected,

@@ -206,7 +206,12 @@ test.each(["light", "dark"])(
       const root = document.documentElement
       const foreground = prefersColorScheme === "dark" ? "white" : "black"
       root.style.setProperty("--foreground", foreground)
-      for (const token of ["--accent", "--sidebar-accent"]) {
+      for (const token of [
+        "--accent",
+        "--muted",
+        "--secondary",
+        "--sidebar-accent",
+      ]) {
         expect(window.getComputedStyle(root).getPropertyValue(token)).toBe(
           `color-mix(in oklch, ${foreground} 12%, transparent)`,
         )
