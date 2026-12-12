@@ -928,7 +928,7 @@ body {
 }
 
 .diff-folder-button .diff-file-stat {
-  opacity: 0.6;
+  opacity: 0.8;
 }
 
 .diff-folder-button svg {
