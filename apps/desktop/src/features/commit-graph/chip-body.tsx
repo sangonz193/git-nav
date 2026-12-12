@@ -130,7 +130,8 @@ export function chipClassName(
     : kind === "remote" ?
       "border-l-[color-mix(in_srgb,var(--commit-ref-color)_55%,transparent)]"
     : "border-l-(--commit-ref-color)",
-    selected ? "bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)]"
+    selected ?
+      "bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)] translucent:bg-accent translucent:aria-expanded:bg-accent"
     : current ?
       "bg-[color-mix(in_srgb,var(--commit-ref-color)_12%,transparent)]"
     : more || kind === "remote" || kind === "tag" ? "bg-transparent"
@@ -141,7 +142,7 @@ export function chipClassName(
     !inMenu &&
       (selected ?
         // Not media-gated: a touch tap can leave :hover stuck on the overflow trigger whose menu it opened.
-        "[&:hover]:[&&]:bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)]"
+        "[&:hover]:[&&]:bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)] translucent:[&:hover]:[&&]:bg-accent"
       : current ?
         "hover:[&&]:bg-[color-mix(in_srgb,var(--commit-ref-color)_20%,transparent)]"
       : "hover:[&&]:bg-[color-mix(in_srgb,var(--foreground)_12%,transparent)]"),

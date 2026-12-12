@@ -141,9 +141,15 @@ assert.equal((await press("Escape")).defaultPrevented, false)
 const list = container.querySelector("[cmdk-list]")!
 assert.equal(list.getAttribute("aria-label"), "Projects")
 function highlightShown() {
-  return container
-    .querySelector('[cmdk-item][data-selected="true"]')!
-    .className.includes("data-selected:bg-sidebar-accent/60")
+  const item = container.querySelector('[cmdk-item][data-selected="true"]')!
+  const highlighted = item.classList.contains(
+    "data-selected:bg-sidebar-accent/60",
+  )
+  assert.equal(
+    item.classList.contains("translucent:data-selected:bg-sidebar-accent"),
+    highlighted,
+  )
+  return highlighted
 }
 await act(async () => input.blur())
 assert.equal(highlightShown(), false)

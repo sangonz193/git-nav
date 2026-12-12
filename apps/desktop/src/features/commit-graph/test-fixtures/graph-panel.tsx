@@ -1207,6 +1207,16 @@ async function testMenus(
   const dialog = () => window.document.querySelector('[role="alertdialog"]')
   await waitUntil(() => Boolean(dialog()))
   assert.ok(dialog()!.textContent.includes("Revert 3 commits on release"))
+  assert.ok(
+    dialog()!.classList.contains(
+      "max-md:top-[calc(var(--titlebar-height)+1rem)]",
+    ),
+  )
+  assert.ok(
+    dialog()!.classList.contains(
+      "max-md:max-h-[calc(100%-var(--titlebar-height)-2rem)]",
+    ),
+  )
 }
 
 async function testRefresh() {
@@ -1515,6 +1525,14 @@ async function testRefresh() {
     await act(async () => menus[0]!.dispatchEvent(key("Escape")))
     await act(async () => branchChip.dispatchEvent(pointer("click", "mouse")))
     assert.equal(branchChip.getAttribute("aria-pressed"), "true")
+    for (const utility of [
+      "translucent:bg-accent",
+      "translucent:aria-expanded:bg-accent",
+      "translucent:[&:hover]:[&&]:bg-accent",
+    ]) {
+      assert.ok(branchChip.classList.contains(utility))
+    }
+    assert.ok(row(10)!.classList.contains("translucent:hover:bg-accent"))
     return testMenus(branchChip, [row(0)!, row(1)!, row(2)!], refresh)
   }
   if (filtered) {

@@ -1,7 +1,8 @@
 /* Panels sit as rounded cards on the strip's fill, so their gaps stand in for the dividers. */
 .git-nav-dockview-theme {
-  --dv-group-view-background-color: var(--sidebar);
-  --dv-tabs-and-actions-container-background-color: var(--sidebar);
+  --dv-group-view-background-color: var(--workspace-surface);
+  --dv-tabs-and-actions-container-background-color: var(--workspace-surface);
+  --dv-context-menu-background-color: var(--sidebar);
   --dv-activegroup-visiblepanel-tab-background-color: var(--accent);
   --dv-activegroup-hiddenpanel-tab-background-color: transparent;
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--accent);
@@ -263,9 +264,9 @@
 }
 
 :root {
+  --workspace-surface: var(--sidebar);
   --diff-file-bg: var(--sidebar);
   --dv-tabs-and-actions-container-height: 36px;
-  color-scheme: light;
   font-size: 16px;
   /* Overscrolling the viewport would pull-to-refresh and discard the loaded graph. */
   overscroll-behavior: none;
@@ -294,7 +295,12 @@ body {
 
 .dark {
   --diff-file-bg: var(--card);
-  color-scheme: dark;
+}
+
+:root[data-translucent] {
+  --workspace-surface: transparent;
+  --accent: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --sidebar-accent: color-mix(in oklch, var(--foreground) 12%, transparent);
 }
 
 ::-webkit-scrollbar {

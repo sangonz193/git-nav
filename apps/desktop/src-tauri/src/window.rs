@@ -1,14 +1,13 @@
 use serde::Deserialize;
 use std::{collections::HashMap, collections::HashSet, path::PathBuf, sync::Mutex};
-use tauri::{
-    AppHandle, Emitter, Manager, Theme, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent, window::Color,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+#[cfg(not(target_os = "macos"))]
+use tauri::{Theme, window::Color};
 use tauri_plugin_dialog::DialogExt;
 #[cfg(target_os = "macos")]
 use tauri::{
     menu::IsMenuItem, menu::Menu, menu::MenuItem, menu::MenuItemKind, menu::PredefinedMenuItem,
-    menu::Submenu,
+    menu::Submenu, utils::config::WindowEffectsConfig, window::Effect,
 };
 use crate::storage::{
     SETTING_CHANGED_EVENT, SettingChanged, load_settings, save_setting_at_then, settings_path,
@@ -159,11 +158,37 @@ fn next_zoom_factor(factor: f64, direction: ZoomDirection) -> f64 {
     (clamp_zoom_factor(next) * 10.0).round() / 10.0
 }
 
+#[cfg(target_os = "macos")]
+fn sync_macos_titlebar(window: &WebviewWindow) {
+    let target = window.clone();
+    if let Err(error) = window.with_webview(move |webview| {
+        let view = unsafe { &*webview.inner().cast::<objc2_web_kit::WKWebView>() };
+        let zoom = unsafe { view.pageZoom() };
+        let result = target.is_fullscreen().and_then(|fullscreen| {
+            target.eval(format!(
+                "window.__GIT_NAV_TITLEBAR_STATE__ = {{ zoom: {zoom}, fullscreen: {fullscreen} }}; window.dispatchEvent(new Event('macos-titlebar-change'))"
+            ))
+        });
+        if let Err(error) = result {
+            log::error!("Could not update the macOS title bar: {error}");
+        }
+    }) {
+        log::error!("Could not read the macOS webview zoom: {error}");
+    }
+}
+
+fn apply_window_zoom(window: &WebviewWindow, factor: f64) -> tauri::Result<()> {
+    window.set_zoom(factor)?;
+    #[cfg(target_os = "macos")]
+    sync_macos_titlebar(window);
+    Ok(())
+}
+
 fn set_app_zoom(app: &AppHandle, direction: ZoomDirection) -> Result<(), String> {
     let factor = next_zoom_factor(saved_zoom_factor()?, direction);
     let mut zoom_error = None;
     for window in app.webview_windows().values() {
-        if let Err(error) = window.set_zoom(factor) {
+        if let Err(error) = apply_window_zoom(window, factor) {
             zoom_error.get_or_insert_with(|| error.to_string());
         }
     }
@@ -197,6 +222,7 @@ pub(crate) fn zoom(app: AppHandle, direction: ZoomDirection) -> Result<(), Strin
 
 /// The two `html` background colours from index.html, so a window carries the page's own surface from the
 /// moment it appears rather than the platform default.
+#[cfg(not(target_os = "macos"))]
 fn theme_background(theme: Theme) -> Color {
     match theme {
         Theme::Dark => Color(19, 19, 19, 255),
@@ -204,10 +230,18 @@ fn theme_background(theme: Theme) -> Color {
     }
 }
 
-fn set_theme_background(window: &WebviewWindow, theme: Theme) -> Result<(), String> {
-    window
-        .set_background_color(Some(theme_background(theme)))
-        .map_err(|error| error.to_string())
+#[cfg(any(target_os = "windows", test))]
+fn windows_build_supports_mica(build: u32, is_server: bool) -> bool {
+    // window-vibrancy uses the original Mica attribute starting at build 22000.
+    !is_server && build >= 22_000
+}
+
+#[cfg(target_os = "windows")]
+fn windows_mica_supported() -> bool {
+    windows_build_supports_mica(
+        windows_version::OsVersion::current().build,
+        windows_version::is_server(),
+    )
 }
 
 fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
@@ -216,14 +250,25 @@ fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
         .app_handle()
         .set_activation_policy(tauri::ActivationPolicy::Regular)
         .map_err(|error| error.to_string())?;
-    let theme = window.theme().unwrap_or(Theme::Light);
-    set_theme_background(window, theme)?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        #[cfg(target_os = "windows")]
+        let use_theme_background = !windows_mica_supported();
+        #[cfg(not(target_os = "windows"))]
+        let use_theme_background = true;
+        if use_theme_background {
+            let theme = window.theme().unwrap_or(Theme::Light);
+            window
+                .set_background_color(Some(theme_background(theme)))
+                .map_err(|error| error.to_string())?;
+        }
+    }
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
     if let Err(error) = disable_browser_accelerator_keys(window) {
         log::error!("Could not disable browser accelerator keys: {error}");
     }
     if let Err(error) = saved_zoom_factor()
-        .and_then(|factor| window.set_zoom(factor).map_err(|error| error.to_string()))
+        .and_then(|factor| apply_window_zoom(window, factor).map_err(|error| error.to_string()))
     {
         log::error!("Could not apply the saved zoom factor: {error}");
     }
@@ -233,21 +278,6 @@ fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
     }
     window.set_focus().map_err(|error| error.to_string())
 }
-
-#[cfg(target_os = "macos")]
-fn watch_window_theme(window: &WebviewWindow) {
-    let window = window.clone();
-    window.clone().on_window_event(move |event| {
-        if let WindowEvent::ThemeChanged(theme) = event {
-            if let Err(error) = set_theme_background(&window, theme.clone()) {
-                log::error!("Could not update the window background for the system theme: {error}");
-            }
-        }
-    });
-}
-
-#[cfg(not(target_os = "macos"))]
-fn watch_window_theme(_: &WebviewWindow) {}
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn reload_window(window: &WebviewWindow) {
@@ -520,11 +550,42 @@ fn create_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> 
         .cloned()
         .ok_or_else(|| "Could not find the window configuration.".to_string())?;
     config.label = label.to_string();
-    let window = WebviewWindowBuilder::from_config(app, &config)
-        .map_err(|error| error.to_string())?
-        .build()
+    let builder = WebviewWindowBuilder::from_config(app, &config)
         .map_err(|error| error.to_string())?;
-    watch_window_theme(&window);
+    #[cfg(target_os = "windows")]
+    let builder = if windows_mica_supported() {
+        use tauri::{utils::config::WindowEffectsConfig, window::Effect};
+
+        builder
+            .transparent(true)
+            .effects(WindowEffectsConfig {
+                effects: vec![Effect::Mica],
+                ..Default::default()
+            })
+            .initialization_script("window.__GIT_NAV_TRANSLUCENT__ = true")
+    } else {
+        builder
+    };
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .transparent(true)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .effects(WindowEffectsConfig {
+            effects: vec![Effect::UnderWindowBackground],
+            ..Default::default()
+        })
+        .initialization_script("window.__GIT_NAV_TRANSLUCENT__ = true; window.__GIT_NAV_MACOS_TITLEBAR__ = true")
+        .on_page_load(|window, _| sync_macos_titlebar(&window));
+    let window = builder.build().map_err(|error| error.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        let target = window.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Resized(_)) {
+                sync_macos_titlebar(&target);
+            }
+        });
+    }
     watch_sharing_close(&window);
     watch_window_session(&window);
     #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -1240,6 +1301,15 @@ mod tests {
             .collect::<HashSet<_>>();
         assert_eq!(free_window_label(&taken), "window-3");
         assert_eq!(free_window_label(&HashSet::new()), "window-2");
+    }
+
+    #[test]
+    fn windows_mica_requires_client_build_22000_or_later() {
+        assert!(!windows_build_supports_mica(0, false));
+        assert!(!windows_build_supports_mica(21_999, false));
+        assert!(windows_build_supports_mica(22_000, false));
+        assert!(windows_build_supports_mica(26_100, false));
+        assert!(!windows_build_supports_mica(26_100, true));
     }
 
     #[test]

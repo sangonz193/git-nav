@@ -1556,6 +1556,7 @@ dependencies = [
  "libc",
  "log",
  "mime_guess",
+ "objc2-web-kit",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1576,6 +1577,7 @@ dependencies = [
  "webview2-com",
  "windows",
  "windows-registry",
+ "windows-version",
 ]
 
 [[package]]

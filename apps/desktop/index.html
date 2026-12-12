@@ -1,59 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="%MODE%">
   <head>
-    <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script>
-      ;(() => {
-        const theme =
-          window.matchMedia("(prefers-color-scheme: dark)").matches ?
-            "dark"
-          : "light"
-        document.documentElement.classList.add(theme)
-
-        // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.
-        const params = new URLSearchParams(window.location.search)
-        if (params.has("installed")) {
-          // Safari, the only browser with navigator.standalone, launches on its own screen, not on background_color.
-          if (!("standalone" in navigator)) {
-            document.documentElement.classList.add("installed")
-            if (
-              /Android/.test(navigator.userAgent) &&
-              window.matchMedia("(display-mode: standalone)").matches
-            ) {
-              const splashTheme = document.createElement("meta")
-              splashTheme.name = "theme-color"
-              splashTheme.content = "#131313"
-              document.head.append(splashTheme)
-
-              const observer = new MutationObserver((mutations) => {
-                const splashRemoved = mutations.some(({ removedNodes }) =>
-                  Array.from(removedNodes).some((node) => node.id === "splash"),
-                )
-                if (splashRemoved) {
-                  observer.disconnect()
-                  splashTheme.remove()
-                }
-              })
-              observer.observe(document.documentElement, {
-                childList: true,
-                subtree: true,
-              })
-            }
-          }
-          params.delete("installed")
-          const search = params.size ? `?${params}` : ""
-          window.history.replaceState(
-            null,
-            "",
-            window.location.pathname + search + window.location.hash,
-          )
-        }
-      })()
-    </script>
     <!-- Matches the sidebar color of the tab bar below, so the status bar reads as part of it. -->
     <meta
       name="theme-color"
@@ -68,17 +19,30 @@
     <title>Git Nav</title>
     <style>
       html {
+        --titlebar-height: 0px;
         --splash-surface: oklch(1 0 0);
         --splash-mark: oklch(0.205 0 0);
         --splash-glyph: oklch(0.985 0 0);
         --splash-delay: 150ms;
         background-color: var(--splash-surface);
+        color-scheme: light;
       }
 
       html.dark {
         --splash-surface: oklch(0.185 0 0);
         --splash-mark: oklch(0.922 0 0);
         --splash-glyph: oklch(0.205 0 0);
+        color-scheme: dark;
+      }
+
+      html[data-mode="demo"] {
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        html[data-mode="demo"] {
+          color-scheme: dark;
+        }
       }
 
       /* A home screen launch opens behind the system splash, painted from the manifest background_color, so
@@ -91,13 +55,38 @@
         --splash-delay: 1s;
       }
 
+      html[data-translucent],
+      html[data-translucent] body,
+      html[data-translucent] #splash {
+        background-color: transparent;
+      }
+
+      html[data-macos-titlebar="pending"] body {
+        visibility: hidden;
+      }
+
+      #macos-titlebar {
+        display: none;
+        height: var(--titlebar-height);
+        inset: 0 0 auto;
+        pointer-events: auto;
+        position: fixed;
+        user-select: none;
+        -webkit-user-select: none;
+        z-index: 2147483647;
+      }
+
+      html[data-macos-titlebar="visible"] #macos-titlebar {
+        display: block;
+      }
+
       /* The splash carries no class from the app stylesheet: it has to stand on its own to paint before
          the bundle it is covering for has loaded. */
       #splash {
         align-items: center;
         background-color: var(--splash-surface);
         display: flex;
-        inset: 0;
+        inset: var(--titlebar-height) 0 0;
         justify-content: center;
         position: fixed;
       }
@@ -159,7 +148,7 @@
         </svg>
       </div>
     </div>
-    <div id="root"></div>
+    <div id="root" class="h-svh pt-(--titlebar-height)"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
