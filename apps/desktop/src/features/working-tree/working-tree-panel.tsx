@@ -18,6 +18,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react"
 import {
+  type MouseEvent,
   useCallback,
   useContext,
   useEffect,
@@ -54,12 +55,14 @@ import {
 import { toast } from "sonner"
 import { cn } from "@workspace/shadcn/lib/utils"
 import { Hinted } from "@/components/hinted"
+import { FoldButtons } from "@/components/view-panel"
 import { RepositoryLayoutDraftsContext } from "@/lib/repository-layout-drafts"
 import { useTheme } from "@/components/theme-provider"
 import { PENDING_OPERATION_LABELS } from "../commit-graph/commit-graph"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import type { OperationResult } from "../commit-graph/commit-operations"
 import { FileTree } from "../diff/diff-file-tree"
+import { useFileTreeFolds } from "../diff/use-file-tree-folds"
 import type { FileTreeSection } from "../diff/diff-file-tree-state"
 import { DiffFileRow, DiffWorkerPool } from "../diff/diff-file-row"
 import { FileStat } from "../diff/file-stat"
@@ -450,6 +453,13 @@ function WorkingTreePanelContent({
   const [isSidebarOpen, setIsSidebarOpen] = useState(
     userPreferences.fileTreeOpen ?? true,
   )
+  const restoreFileTreeToggleFocus = useRef(false)
+  const fileTreeToggleRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button && restoreFileTreeToggleFocus.current) {
+      restoreFileTreeToggleFocus.current = false
+      button.focus({ preventScroll: true })
+    }
+  }, [])
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(
     params.selectedFilePath ?? null,
   )
@@ -659,7 +669,10 @@ function WorkingTreePanelContent({
     setWrap(wrap)
   }
 
-  function toggleFileTree() {
+  function toggleFileTree({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+    restoreFileTreeToggleFocus.current =
+      !isDrawerLayout &&
+      currentTarget.ownerDocument.activeElement === currentTarget
     const next = toggledDiffFileTree(
       isSidebarOpen,
       isDrawerLayout,
@@ -900,6 +913,7 @@ function WorkingTreePanelContent({
     unstagedCount,
     unstagedTree,
   ])
+  const folderFolds = useFileTreeFolds(fileSections)
 
   const emptyNotice = tree && files.length === 0 && (
     <p className="diff-empty">
@@ -907,14 +921,40 @@ function WorkingTreePanelContent({
     </p>
   )
 
+  const fileTreeToggle = (
+    <Hinted hint={isSidebarOpen ? "Hide changed files" : "Show changed files"}>
+      <Button
+        aria-expanded={isSidebarOpen}
+        aria-label="Toggle changed files"
+        onClick={toggleFileTree}
+        ref={fileTreeToggleRef}
+        size="icon-sm"
+        type="button"
+        variant="outline"
+      >
+        <PanelLeft />
+      </Button>
+    </Hinted>
+  )
   const sidebar = (
     <nav aria-label="Working tree" className="diff-file-list">
       <header className="diff-file-total">
-        <span>
+        {!isDrawerLayout && fileTreeToggle}
+        <span className="min-w-0 flex-1 truncate">
           {allFiles.length === 1 ?
             "1 file"
           : `${allFiles.length.toLocaleString()} files`}
         </span>
+        <FoldButtons
+          allCollapsed={folderFolds.allCollapsed}
+          allExpanded={folderFolds.allExpanded}
+          collapseHint="Collapse all folders"
+          disabled={!folderFolds.hasFolders}
+          expandHint="Expand all folders"
+          onCollapse={folderFolds.collapseAll}
+          onExpand={folderFolds.expandAll}
+          size="icon-xs"
+        />
         <FileStat additions={total.additions} deletions={total.deletions} />
       </header>
       <FileTree
@@ -923,6 +963,7 @@ function WorkingTreePanelContent({
         keyOf={keyOf}
         leading={stageCheckbox}
         onSelect={selectFile}
+        folds={folderFolds}
         sections={fileSections}
       >
         {emptyNotice}
@@ -997,20 +1038,7 @@ function WorkingTreePanelContent({
 
   const toolbar = (
     <div className="diff-toolbar" ref={setToolbarElement}>
-      <Hinted
-        hint={isSidebarOpen ? "Hide changed files" : "Show changed files"}
-      >
-        <Button
-          aria-expanded={isSidebarOpen}
-          aria-label="Toggle changed files"
-          onClick={toggleFileTree}
-          size="icon-sm"
-          type="button"
-          variant="outline"
-        >
-          <PanelLeft />
-        </Button>
-      </Hinted>
+      {(isDrawerLayout || !isSidebarOpen) && fileTreeToggle}
       <DropdownMenu onOpenChange={setPickerOpen} open={pickerOpen}>
         <DropdownMenuTrigger asChild>
           <Button

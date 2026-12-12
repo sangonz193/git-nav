@@ -24,6 +24,7 @@ import {
 import { statusLetter, type FileTreeNode } from "./diff-files"
 import type { ChangedFile } from "./diff-panel-state"
 import { FileStat, FileStatusLetter } from "./file-stat"
+import type { useFileTreeFolds } from "./use-file-tree-folds"
 
 const TREE_PADDING = 8
 const ROW_HEIGHT = 30
@@ -40,6 +41,7 @@ export function FileTree({
   activeKey,
   api,
   children,
+  folds: { collapsed, toggle },
   isDimmed,
   keyOf,
   leading,
@@ -48,11 +50,11 @@ export function FileTree({
 }: FileTreeActions & {
   api: DockviewPanelApi
   children?: ReactNode
+  folds: ReturnType<typeof useFileTreeFolds>
   sections: FileTreeSection[]
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const savedScrollTop = useTabScrollTop(api, scroller)
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [focusedKey, setFocusedKey] = useState<string | null>(null)
   const rows = useMemo(
     () => visibleFileTreeRows(sections, collapsed),
@@ -69,10 +71,6 @@ export function FileTree({
     }
     return { indexes, tabStops }
   }, [rows])
-  const listedFolds = [...collapsed].filter((key) => indexes.has(key))
-  if (listedFolds.length !== collapsed.size) {
-    setCollapsed(new Set(listedFolds))
-  }
   const focusedIndex =
     focusedKey === null ? -1 : (indexes.get(focusedKey) ?? -1)
   // eslint-disable-next-line react-hooks/incompatible-library -- The virtualizer exposes mutable measurements.
@@ -118,21 +116,6 @@ export function FileTree({
     return () => visibility.dispose()
   }, [api, virtualizer])
 
-  function toggleFolder(key: string) {
-    setCollapsed((current) => {
-      const next = new Set(current)
-      if (!next.delete(key)) {
-        next.add(key)
-        for (const child of next) {
-          if (child.startsWith(`${key}/`)) {
-            next.delete(child)
-          }
-        }
-      }
-      return next
-    })
-  }
-
   return (
     <div
       className="diff-file-tree"
@@ -165,7 +148,7 @@ export function FileTree({
                   node={row.node}
                   onSelect={onSelect}
                   open={!collapsed.has(row.key)}
-                  onToggle={() => toggleFolder(row.key)}
+                  onToggle={() => toggle(row.key)}
                 />
               : row.content}
             </div>

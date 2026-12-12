@@ -8,6 +8,7 @@ export type RepositoryPanelParams = {
 export type DiffPanelUserPreferences = {
   excludedFileTypes?: string[]
   fileTreeOpen?: boolean
+  hideUnchangedRenames?: boolean
   hideViewed?: boolean
   ignoreWhitespace?: boolean
   mode?: "split" | "unified"

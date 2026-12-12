@@ -24,25 +24,33 @@ import {
 import {
   fileTypeOptions,
   hasExcludedBroaderType,
+  hasExcludedNarrowerType,
   shownTypeOptions,
+  withoutTypeAndNarrower,
 } from "./diff-file-types"
 import { FileStat } from "./file-stat"
 
 export function DiffFileFilter({
   allFileTotals,
   excludedTypes,
+  hideUnchangedRenames,
   hideViewed,
   onExcludedTypesChange,
+  onHideUnchangedRenamesChange,
   onHideViewedChange,
   paths,
+  unchangedRenameCount,
   viewedCount,
 }: {
   allFileTotals: { count: number; additions: number; deletions: number } | null
   excludedTypes: readonly string[]
+  hideUnchangedRenames: boolean
   hideViewed: boolean
   onExcludedTypesChange: (types: string[]) => void
+  onHideUnchangedRenamesChange: (hidden: boolean) => void
   onHideViewedChange: (hidden: boolean) => void
   paths: readonly string[]
+  unchangedRenameCount: number
   viewedCount: number
 }) {
   const options = useMemo(
@@ -58,7 +66,8 @@ export function DiffFileFilter({
       ),
     [options],
   )
-  const activeCount = excludedTypes.length + (hideViewed ? 1 : 0)
+  const activeCount =
+    excludedTypes.length + (hideViewed ? 1 : 0) + (hideUnchangedRenames ? 1 : 0)
 
   function toggleCollapsed(type: string) {
     setCollapsed((current) => {
@@ -66,14 +75,6 @@ export function DiffFileFilter({
       if (!next.delete(type)) next.add(type)
       return next
     })
-  }
-
-  function toggleType(type: string, shown: boolean) {
-    onExcludedTypesChange(
-      shown ?
-        excludedTypes.filter((excludedType) => excludedType !== type)
-      : [...excludedTypes, type],
-    )
   }
 
   return (
@@ -84,9 +85,9 @@ export function DiffFileFilter({
             <Button
               aria-label="Filter changed files"
               className="relative"
-              size="icon-xs"
+              size="icon-sm"
               type="button"
-              variant="ghost"
+              variant="outline"
             >
               <ListFilter />
               {activeCount > 0 && <CountBadge count={activeCount} />}
@@ -95,7 +96,7 @@ export function DiffFileFilter({
         </PopoverTrigger>
         <TooltipContent>Choose which changed files are listed</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="w-64 gap-0 p-0">
+      <PopoverContent align="start" className="gap-0 p-0">
         {allFileTotals && (
           <PanelSection>
             <div className="flex items-center gap-2 px-1.5 text-xs">
@@ -117,6 +118,17 @@ export function DiffFileFilter({
             id="diff-filter-viewed-files"
             label="Viewed files"
             onCheckedChange={(shown) => onHideViewedChange(!shown)}
+          />
+          <SwitchRow
+            checked={!hideUnchangedRenames}
+            detail={
+              unchangedRenameCount > 0 ?
+                unchangedRenameCount.toLocaleString()
+              : undefined
+            }
+            id="diff-filter-unchanged-renames"
+            label="Unchanged renames"
+            onCheckedChange={(shown) => onHideUnchangedRenamesChange(!shown)}
           />
         </PanelSection>
         <PanelSection>
@@ -191,11 +203,20 @@ export function DiffFileFilter({
                         htmlFor={id}
                       >
                         <Checkbox
-                          checked={!isCovered && !excluded.has(type)}
+                          checked={
+                            isCovered || excluded.has(type) ? false
+                            : hasExcludedNarrowerType(type, excludedTypes) ?
+                              "indeterminate"
+                            : true
+                          }
                           disabled={isCovered}
                           id={id}
                           onCheckedChange={(checked) =>
-                            toggleType(type, checked === true)
+                            onExcludedTypesChange(
+                              checked === true ?
+                                withoutTypeAndNarrower(excludedTypes, type)
+                              : [...excludedTypes, type],
+                            )
                           }
                         />
                         <code className="flex-1 truncate text-xs">{type}</code>

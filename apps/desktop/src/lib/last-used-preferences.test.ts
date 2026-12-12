@@ -17,6 +17,7 @@ describe("last used preferences", () => {
           "git-nav.clients.desktop.diff.view.mode": "unified",
           "git-nav.clients.desktop.diff.view.ignore-whitespace": true,
           "git-nav.clients.desktop.diff.view.excluded-file-types": [".test.ts"],
+          "git-nav.clients.desktop.diff.view.hide-unchanged-renames": true,
           "git-nav.clients.desktop.working-tree.view.wrap": true,
           "git-nav.clients.desktop.commit-graph.view.collapse-unmarked": false,
           "git-nav.clients.desktop.commit-graph.view.chip-kinds.tag": false,
@@ -27,6 +28,7 @@ describe("last used preferences", () => {
     ).toEqual({
       diff: {
         excludedFileTypes: [".test.ts"],
+        hideUnchangedRenames: true,
         ignoreWhitespace: true,
         mode: "unified",
       },

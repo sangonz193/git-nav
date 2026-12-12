@@ -11,15 +11,24 @@ import { createRoot } from "react-dom/client"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import * as preferences from "@/lib/last-used-preferences"
+import { WorkingTreePanel } from "../working-tree/working-tree-panel"
 import { DiffPanel } from "./diff-panel"
 
-test("clears files only when a comparison ref is missing and can load again", async () => {
+const headRef = "refs/heads/pwa-dark-splash"
+
+async function withPanel(
+  panel: "diff" | "working tree",
+  run: (fixture: {
+    container: HTMLElement
+    compare: () => Response
+    refresh: (response: Response) => Promise<void>
+  }) => Promise<void>,
+) {
   const window = new Window({ url: "http://localhost" })
   Object.defineProperties(window.HTMLElement.prototype, {
     offsetHeight: { get: () => 400 },
     offsetWidth: { get: () => 900 },
   })
-  const headRef = "refs/heads/pwa-dark-splash"
   const file = {
     oldOid: null,
     newOid: null,
@@ -40,6 +49,7 @@ test("clears files only when a comparison ref is missing and can load again", as
     window,
     document: window.document,
     navigator: window.navigator,
+    CustomEvent: window.CustomEvent,
     Document: window.Document,
     DOMRect: window.DOMRect,
     Node: window.Node,
@@ -55,7 +65,19 @@ test("clears files only when a comparison ref is missing and can load again", as
         case "/api/compare_refs":
           return comparison
         case "/api/repository_fingerprint":
+        case "/api/working_tree_fingerprint":
           return Response.json("fingerprint")
+        case "/api/working_tree":
+          return Response.json({
+            branch: null,
+            headSha: null,
+            headMessage: null,
+            indexFingerprint: "index",
+            pendingOperation: null,
+            conflicted: [],
+            staged: [],
+            unstaged: [],
+          })
         case "/api/viewed_files":
           return Response.json([])
         default:
@@ -81,8 +103,6 @@ test("clears files only when a comparison ref is missing and can load again", as
     onDidVisibilityChange: () => ({ dispose() {} }),
     updateParameters() {},
   } as unknown as DockviewPanelApi
-  const sidebar = () => container.querySelector(".diff-file-list")
-  const card = () => container.querySelector(".diff-file-slot")
   const refresh = async (response: Response) => {
     comparison = response
     await act(() => {
@@ -108,24 +128,55 @@ test("clears files only when a comparison ref is missing and can load again", as
       },
       highlighterOptions: {},
     })
+    const containerApi = {} as DockviewApi
     await act(() => {
       root.render(
         <ThemeProvider>
           <TooltipProvider>
-            <DiffPanel
-              api={api}
-              containerApi={{} as DockviewApi}
-              params={{
-                name: "app",
-                path: "/app",
-                baseRef: "origin/main",
-                headRef,
-              }}
-            />
+            {panel === "diff" ?
+              <DiffPanel
+                api={api}
+                containerApi={containerApi}
+                params={{
+                  name: "app",
+                  path: "/app",
+                  baseRef: "origin/main",
+                  headRef,
+                }}
+              />
+            : <WorkingTreePanel
+                api={api}
+                containerApi={containerApi}
+                params={{ name: "app", path: "/app" }}
+              />
+            }
           </TooltipProvider>
         </ThemeProvider>,
       )
     })
+    await run({ container, compare, refresh })
+  } finally {
+    try {
+      await act(() => root.unmount())
+    } finally {
+      terminateWorkerPoolSingleton()
+      preferencesMock.mockRestore()
+      await window.close()
+      for (const [name, descriptor] of previous) {
+        if (descriptor) {
+          Object.defineProperty(globalThis, name, descriptor)
+        } else {
+          Reflect.deleteProperty(globalThis, name)
+        }
+      }
+    }
+  }
+}
+
+test("clears files only when a comparison ref is missing and can load again", async () => {
+  await withPanel("diff", async ({ container, compare, refresh }) => {
+    const sidebar = () => container.querySelector(".diff-file-list")
+    const card = () => container.querySelector(".diff-file-slot")
     expect(sidebar()?.textContent).toContain("splash.css")
     expect(card()?.textContent).toContain("splash.css")
 
@@ -153,20 +204,27 @@ test("clears files only when a comparison ref is missing and can load again", as
     expect(container.textContent).not.toContain("no longer exists")
     expect(sidebar()?.textContent).toContain("splash.css")
     expect(card()?.textContent).toContain("splash.css")
-  } finally {
-    try {
-      await act(() => root.unmount())
-    } finally {
-      terminateWorkerPoolSingleton()
-      preferencesMock.mockRestore()
-      await window.close()
-      for (const [name, descriptor] of previous) {
-        if (descriptor) {
-          Object.defineProperty(globalThis, name, descriptor)
-        } else {
-          Reflect.deleteProperty(globalThis, name)
-        }
-      }
-    }
-  }
+  })
 })
+
+test.each(["diff", "working tree"] as const)(
+  "keeps focus on the changed files toggle in the %s panel",
+  async (panel) => {
+    await withPanel(panel, async ({ container }) => {
+      const toggle = () =>
+        container.querySelector<HTMLButtonElement>(
+          '[aria-label="Toggle changed files"]',
+        )!
+      expect(toggle().getAttribute("aria-expanded")).toBe("true")
+      expect(container.querySelector(".diff-drawer")).toBeNull()
+      await act(() => toggle().focus())
+      for (const expanded of ["false", "true"]) {
+        const focused = document.activeElement as HTMLButtonElement
+        expect(focused).toBe(toggle())
+        await act(() => focused.click())
+        expect(toggle().getAttribute("aria-expanded")).toBe(expanded)
+        expect(document.activeElement).toBe(toggle())
+      }
+    })
+  },
+)

@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import {
   type ComponentType,
+  type MouseEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -98,6 +99,7 @@ import {
   initialDiffLayout,
   isFoldedFile,
   isSameComparison,
+  isUnchangedRename,
   isViewedFile,
   NARROW_DIFF_PANEL_WIDTH,
   persistedDiffPanelParams,
@@ -110,6 +112,7 @@ import {
 } from "./diff-panel-state"
 import { DiffFileFilter } from "./diff-file-filter"
 import { FileTree } from "./diff-file-tree"
+import { useFileTreeFolds } from "./use-file-tree-folds"
 import { isExcludedType } from "./diff-file-types"
 import { DiffFileRow, DiffWorkerPool } from "./diff-file-row"
 import {
@@ -301,6 +304,9 @@ function DiffPanelContent({
   const [hideViewed, setHideViewed] = useState(
     userPreferences.hideViewed ?? false,
   )
+  const [hideUnchangedRenames, setHideUnchangedRenames] = useState(
+    userPreferences.hideUnchangedRenames ?? false,
+  )
   const [excludedFileTypes, setExcludedFileTypes] = useState(
     userPreferences.excludedFileTypes ?? [],
   )
@@ -320,6 +326,13 @@ function DiffPanelContent({
     userPreferences.fileTreeOpen ?? true,
   )
   const showSidebar = isSidebarOpen && missingRef === null
+  const restoreFileTreeToggleFocus = useRef(false)
+  const fileTreeToggleRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button && restoreFileTreeToggleFocus.current) {
+      restoreFileTreeToggleFocus.current = false
+      button.focus({ preventScroll: true })
+    }
+  }, [])
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(
     params.selectedFilePath ?? null,
   )
@@ -384,20 +397,22 @@ function DiffPanelContent({
     () => (comparison?.files ?? []).map(fileName),
     [comparison],
   )
-  const typeFilteredFiles = useMemo(() => {
+  const typeAndRenameFilteredFiles = useMemo(() => {
     const excluded = new Set(excludedFileTypes)
     return (comparison?.files ?? []).filter(
-      (file) => !isExcludedType(fileName(file), excluded),
+      (file) =>
+        !isExcludedType(fileName(file), excluded) &&
+        !(hideUnchangedRenames && isUnchangedRename(file)),
     )
-  }, [comparison, excludedFileTypes])
+  }, [comparison, excludedFileTypes, hideUnchangedRenames])
   const shownFiles = useMemo(
     () =>
       hideViewed ?
-        typeFilteredFiles.filter(
+        typeAndRenameFilteredFiles.filter(
           (file) => !isViewedFile(file, refs.head, viewed),
         )
-      : typeFilteredFiles,
-    [hideViewed, refs.head, typeFilteredFiles, viewed],
+      : typeAndRenameFilteredFiles,
+    [hideViewed, refs.head, typeAndRenameFilteredFiles, viewed],
   )
   const tree = useMemo(() => fileTree(shownFiles), [shownFiles])
   const files = useMemo(() => flattenTree(tree), [tree])
@@ -413,8 +428,15 @@ function DiffPanelContent({
       ).length,
     [comparison, refs.head, viewed],
   )
+  const unchangedRenameCount = useMemo(
+    () => (comparison?.files ?? []).filter(isUnchangedRename).length,
+    [comparison],
+  )
   const changedCount = comparison?.files.length ?? 0
-  const activeFilterCount = excludedFileTypes.length + (hideViewed ? 1 : 0)
+  const activeFilterCount =
+    excludedFileTypes.length +
+    (hideViewed ? 1 : 0) +
+    (hideUnchangedRenames ? 1 : 0)
 
   const isFolded = useCallback(
     (file: ChangedFile) =>
@@ -438,7 +460,10 @@ function DiffPanelContent({
   const isComparisonStale =
     loadedComparison !== null && loadedComparison.refs !== refs
 
-  function toggleFileTree() {
+  function toggleFileTree({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+    restoreFileTreeToggleFocus.current =
+      !isDrawerLayout &&
+      currentTarget.ownerDocument.activeElement === currentTarget
     const next = toggledDiffFileTree(
       isSidebarOpen,
       isDrawerLayout,
@@ -478,6 +503,14 @@ function DiffPanelContent({
     setHideViewed(hidden)
   }
 
+  function setPreferredHideUnchangedRenames(hidden: boolean) {
+    const next = { ...userPreferencesRef.current, hideUnchangedRenames: hidden }
+    userPreferencesRef.current = next
+    setUserPreferences(next)
+    rememberPreferences({ diff: { hideUnchangedRenames: hidden } })
+    setHideUnchangedRenames(hidden)
+  }
+
   function setPreferredExcludedFileTypes(excludedFileTypes: string[]) {
     const next = { ...userPreferencesRef.current, excludedFileTypes }
     userPreferencesRef.current = next
@@ -488,6 +521,7 @@ function DiffPanelContent({
 
   function clearFileFilters() {
     setPreferredHideViewed(false)
+    setPreferredHideUnchangedRenames(false)
     setPreferredExcludedFileTypes([])
   }
 
@@ -976,6 +1010,7 @@ function DiffPanelContent({
     }
   }, [activeKey, api, files])
   const fileSections = useMemo(() => [{ key: "changed", files: tree }], [tree])
+  const folderFolds = useFileTreeFolds(fileSections)
 
   function openPicker(side: PickerSide) {
     setPicker(side)
@@ -1029,7 +1064,7 @@ function DiffPanelContent({
     comparison &&
     files.length === 0 &&
     (changedCount === 0 ? <p className="diff-empty">No changed files</p>
-    : typeFilteredFiles.length === changedCount ?
+    : typeAndRenameFilteredFiles.length === changedCount ?
       <p className="diff-empty flex items-center gap-3">
         {changedCount === 1 ?
           "The only changed file has been viewed"
@@ -1056,12 +1091,59 @@ function DiffPanelContent({
           Clear filters
         </Button>
       </p>)
+  const fileTreeToggle = (
+    <Hinted hint={showSidebar ? "Hide changed files" : "Show changed files"}>
+      <Button
+        aria-expanded={showSidebar}
+        aria-label="Toggle changed files"
+        className="relative"
+        disabled={missingRef !== null}
+        onClick={toggleFileTree}
+        ref={fileTreeToggleRef}
+        size="icon-sm"
+        type="button"
+        variant="outline"
+      >
+        <PanelLeft />
+        {!showSidebar && activeFilterCount > 0 && (
+          <CountBadge count={activeFilterCount} />
+        )}
+      </Button>
+    </Hinted>
+  )
   const sidebar = (
     <nav aria-label="Changed files" className="diff-file-list">
       <header className="diff-file-total">
-        <span className="min-w-0 truncate">
+        {!isDrawerLayout && fileTreeToggle}
+        <DiffFileFilter
+          allFileTotals={
+            files.length < changedCount ?
+              { count: changedCount, ...allLines }
+            : null
+          }
+          excludedTypes={excludedFileTypes}
+          hideUnchangedRenames={hideUnchangedRenames}
+          hideViewed={hideViewed}
+          onExcludedTypesChange={setPreferredExcludedFileTypes}
+          onHideUnchangedRenamesChange={setPreferredHideUnchangedRenames}
+          onHideViewedChange={setPreferredHideViewed}
+          unchangedRenameCount={unchangedRenameCount}
+          paths={changedPaths}
+          viewedCount={viewedCount}
+        />
+        <span className="ml-1 min-w-0 flex-1 truncate">
           {changedFilesLabel(files.length, changedCount)}
         </span>
+        <FoldButtons
+          allCollapsed={folderFolds.allCollapsed}
+          allExpanded={folderFolds.allExpanded}
+          collapseHint="Collapse all folders"
+          disabled={!folderFolds.hasFolders}
+          expandHint="Expand all folders"
+          onCollapse={folderFolds.collapseAll}
+          onExpand={folderFolds.expandAll}
+          size="icon-xs"
+        />
         {files.length === changedCount ?
           <FileStat
             additions={shownLines.additions}
@@ -1078,19 +1160,6 @@ function DiffPanelContent({
             </span>
           </Hinted>
         }
-        <DiffFileFilter
-          allFileTotals={
-            files.length < changedCount ?
-              { count: changedCount, ...allLines }
-            : null
-          }
-          excludedTypes={excludedFileTypes}
-          hideViewed={hideViewed}
-          onExcludedTypesChange={setPreferredExcludedFileTypes}
-          onHideViewedChange={setPreferredHideViewed}
-          paths={changedPaths}
-          viewedCount={viewedCount}
-        />
       </header>
       <FileTree
         activeKey={activeKey}
@@ -1098,6 +1167,7 @@ function DiffPanelContent({
         isDimmed={(file) => isViewedFile(file, refs.head, viewed)}
         keyOf={fileKey}
         onSelect={selectFile}
+        folds={folderFolds}
         sections={fileSections}
       >
         {emptyNotice}
@@ -1203,25 +1273,7 @@ function DiffPanelContent({
 
   const toolbar = (
     <div className="diff-toolbar" ref={setToolbarElement}>
-      <Hinted hint={showSidebar ? "Hide changed files" : "Show changed files"}>
-        <Button
-          aria-expanded={showSidebar}
-          aria-label="Toggle changed files"
-          className="relative"
-          disabled={missingRef !== null}
-          onClick={() => {
-            toggleFileTree()
-          }}
-          size="icon-sm"
-          type="button"
-          variant="outline"
-        >
-          <PanelLeft />
-          {!showSidebar && activeFilterCount > 0 && (
-            <CountBadge count={activeFilterCount} />
-          )}
-        </Button>
-      </Hinted>
+      {(isDrawerLayout || !showSidebar) && fileTreeToggle}
       <Popover
         onOpenChange={(open) => (open ? openPicker("base") : setPicker(null))}
         open={picker === "base"}

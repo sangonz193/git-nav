@@ -37,10 +37,13 @@ const render = (
         <DiffFileFilter
           allFileTotals={allFileTotals}
           excludedTypes={[".ts"]}
+          hideUnchangedRenames={false}
           hideViewed={false}
           onExcludedTypesChange={() => {}}
+          onHideUnchangedRenamesChange={() => {}}
           onHideViewedChange={() => {}}
           paths={paths}
+          unchangedRenameCount={0}
           viewedCount={0}
         />
       </TooltipProvider>,
@@ -56,7 +59,8 @@ try {
   await act(() => trigger.click())
   const popover = document.querySelector('[data-slot="popover-content"]')
   assert.ok(popover)
-  assert.equal(popover.firstElementChild?.textContent, "StatusViewed files")
+  const statusText = "StatusViewed filesUnchanged renames"
+  assert.equal(popover.firstElementChild?.textContent, statusText)
 
   await render(["splash.css", "app.ts"], {
     count: 2,
@@ -73,10 +77,10 @@ try {
     ),
     [`+${(1494).toLocaleString()}`, `−${(753).toLocaleString()}`],
   )
-  assert.equal(summary.nextElementSibling?.textContent, "StatusViewed files")
+  assert.equal(summary.nextElementSibling?.textContent, statusText)
 
   await render(["splash.css"], null)
-  assert.equal(popover.firstElementChild?.textContent, "StatusViewed files")
+  assert.equal(popover.firstElementChild?.textContent, statusText)
 } finally {
   await act(() => root.unmount())
   await window.close()
