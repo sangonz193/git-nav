@@ -49,6 +49,7 @@ export function PanelHeading({
 export function SwitchRow({
   checked,
   className,
+  detail,
   disabled = false,
   icon: Icon,
   id,
@@ -57,6 +58,7 @@ export function SwitchRow({
 }: {
   checked: boolean
   className?: string
+  detail?: string
   disabled?: boolean
   icon?: LucideIcon
   id: string
@@ -73,6 +75,11 @@ export function SwitchRow({
     >
       {Icon && <Icon className="size-3.5 text-muted-foreground" />}
       <span className="flex-1">{label}</span>
+      {detail && (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {detail}
+        </span>
+      )}
       <Switch
         checked={checked}
         disabled={disabled}
@@ -187,5 +194,14 @@ export function FoldButtons({
         </Button>
       </Hinted>
     </ButtonGroup>
+  )
+}
+
+// Counts arrive after the toolbar is laid out, so they sit over the button's corner instead of widening it.
+export function CountBadge({ count }: { count: number }) {
+  return (
+    <span className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full border bg-muted px-1 text-center text-[0.625rem] leading-3.5 font-medium text-muted-foreground tabular-nums">
+      {count}
+    </span>
   )
 }

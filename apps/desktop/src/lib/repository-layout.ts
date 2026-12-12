@@ -98,6 +98,9 @@ const isDiffMode = (value: unknown): value is keyof typeof DIFF_MODES =>
   typeof value === "string" && Object.hasOwn(DIFF_MODES, value)
 
 export const DIFF_PREFERENCE_CHECKS = {
+  excludedFileTypes: (value): value is string[] =>
+    Array.isArray(value) &&
+    value.every((type) => isString(type) && type.length > 0),
   fileTreeOpen: isBoolean,
   hideViewed: isBoolean,
   ignoreWhitespace: isBoolean,

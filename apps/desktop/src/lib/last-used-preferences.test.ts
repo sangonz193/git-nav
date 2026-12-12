@@ -16,6 +16,7 @@ describe("last used preferences", () => {
         {
           "git-nav.clients.desktop.diff.view.mode": "unified",
           "git-nav.clients.desktop.diff.view.ignore-whitespace": true,
+          "git-nav.clients.desktop.diff.view.excluded-file-types": [".test.ts"],
           "git-nav.clients.desktop.working-tree.view.wrap": true,
           "git-nav.clients.desktop.commit-graph.view.collapse-unmarked": false,
           "git-nav.clients.desktop.commit-graph.view.chip-kinds.tag": false,
@@ -24,7 +25,11 @@ describe("last used preferences", () => {
         "desktop",
       ),
     ).toEqual({
-      diff: { ignoreWhitespace: true, mode: "unified" },
+      diff: {
+        excludedFileTypes: [".test.ts"],
+        ignoreWhitespace: true,
+        mode: "unified",
+      },
       graph: { collapseUnmarked: false },
       workingTree: { wrap: true },
     })
@@ -35,6 +40,7 @@ describe("last used preferences", () => {
       lastUsedPreferencesFromSettings(
         {
           "git-nav.clients.desktop.diff.view.mode": "sideways",
+          "git-nav.clients.desktop.diff.view.excluded-file-types": [""],
           "git-nav.clients.desktop.working-tree.view.hide-viewed": true,
           "git-nav.clients.desktop.commit-graph.view.details-expanded": "yes",
         },
