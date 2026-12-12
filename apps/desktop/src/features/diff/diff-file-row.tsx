@@ -1,3 +1,4 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import type {
   FileDiffMetadata,
   FileDiff as PierreFileDiff,
@@ -30,7 +31,6 @@ import {
   viewPlaceholderHeight,
   type DiffEntry,
 } from "./diff-files"
-import type { ChangedFile } from "./diff-panel-state"
 
 const WORKER_POOL_OPTIONS = {
   workerFactory: () =>

@@ -1,3 +1,4 @@
+import type { ConflictPrediction } from "@/lib/generated/ConflictPrediction"
 import {
   InputGroup,
   InputGroupAddon,
@@ -22,7 +23,6 @@ import {
   predictedFailure,
   predictionKey,
   predictsFailure,
-  type ConflictPrediction,
   type OperationRequest,
   type PredictionRequest,
   type RefMenuComponents,

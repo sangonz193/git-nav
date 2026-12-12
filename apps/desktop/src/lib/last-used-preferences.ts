@@ -1,3 +1,4 @@
+import type { JsonValue } from "@/lib/generated/serde_json/JsonValue"
 import type {
   DiffPanelUserPreferences,
   GraphPanelUserPreferences,
@@ -93,7 +94,7 @@ export function lastUsedPreferenceSettings(
   return GROUP_NAMES.flatMap((group) =>
     Object.entries(change[group] ?? {})
       .filter(([, value]) => value !== undefined)
-      .map<[string, unknown]>(([field, value]) => [
+      .map<[string, JsonValue]>(([field, value]) => [
         settingKey(clientId, group, field),
         value,
       ]),

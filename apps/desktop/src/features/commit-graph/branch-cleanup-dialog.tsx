@@ -1,3 +1,4 @@
+import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -10,7 +11,7 @@ import {
 import { Button } from "@workspace/shadcn/components/button"
 import { Checkbox } from "@workspace/shadcn/components/checkbox"
 
-import type { CleanOptions, ViewConfigChange } from "./commit-graph-view"
+import type { ViewConfigChange } from "./commit-graph-view"
 import { cleanupSections } from "./cleanup-sections"
 import type { useBranchCleanup } from "./use-branch-cleanup"
 
@@ -19,7 +20,7 @@ export function BranchCleanupDialog({
   cleanup,
   updateConfig,
 }: {
-  cleanOptions: CleanOptions
+  cleanOptions: CleanupOptions
   cleanup: ReturnType<typeof useBranchCleanup>
   updateConfig: (change: ViewConfigChange) => void
 }) {

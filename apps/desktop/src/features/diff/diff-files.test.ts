@@ -1,3 +1,4 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import { describe, expect, test } from "bun:test"
 
 import {
@@ -15,7 +16,6 @@ import {
   viewPlaceholderHeight,
   type DiffEntry,
 } from "./diff-files"
-import type { ChangedFile } from "./diff-panel-state"
 
 const loaded = (
   oldContent: string | null,

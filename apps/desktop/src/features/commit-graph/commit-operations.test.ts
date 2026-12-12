@@ -1,10 +1,11 @@
+import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { RepositoryState } from "@/lib/generated/RepositoryState"
 import { describe, expect, test } from "bun:test"
 
 import {
   commitSelection,
   displayRefs,
   refSelection,
-  type BranchSync,
   type Commit,
   type Selection,
 } from "./commit-graph"
@@ -19,7 +20,6 @@ import {
   type IntoBranch,
   type Operand,
   type OperationState,
-  type RepositoryState,
 } from "./commit-operations"
 import { blockedReason } from "./ref-picker-branches"
 
@@ -895,7 +895,10 @@ describe("outcome prediction", () => {
       "--message",
       "one commit",
     ])
-    expect(plan.args.options).toEqual({ mode: "squash", message: "one commit" })
+    expect("options" in plan.args && plan.args.options).toEqual({
+      mode: "squash",
+      message: "one commit",
+    })
   })
 
   test("keeps a message typed for a squash out of a merge that is no longer squashing", () => {
@@ -911,13 +914,15 @@ describe("outcome prediction", () => {
     expect(
       resolveFields(operation, request, { ...typed, mode: "default" }).values,
     ).toEqual({ mode: "default" })
-    expect(
-      operation.plan(
-        request,
-        resolveFields(operation, request, { ...typed, mode: "default" }).values,
-        IDLE,
-      ).args.options,
-    ).toEqual({ mode: "default", message: null })
+    const { args } = operation.plan(
+      request,
+      resolveFields(operation, request, { ...typed, mode: "default" }).values,
+      IDLE,
+    )
+    expect("options" in args && args.options).toEqual({
+      mode: "default",
+      message: null,
+    })
   })
 
   test("warns that a fast-forward only merge has no fast-forward to make", () => {

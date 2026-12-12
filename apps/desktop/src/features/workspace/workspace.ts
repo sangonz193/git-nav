@@ -1,16 +1,7 @@
-import type { Project } from "../repository/project"
+import type { Project } from "@/lib/generated/Project"
+import type { WindowSession } from "@/lib/generated/WindowSession"
 
-export type ActiveProject = {
-  project: string
-}
-
-export type OpenedRepository = ActiveProject & {
-  worktree: string | null
-}
-
-export type WorkspaceState = {
-  active: ActiveProject | null
-}
+export type WorkspaceState = Pick<WindowSession, "active">
 
 export const EMPTY_WORKSPACE: WorkspaceState = { active: null }
 

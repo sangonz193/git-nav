@@ -1,3 +1,11 @@
+import type { PullRequestState } from "@/lib/generated/PullRequestState"
+import type { RefKind } from "@/lib/generated/RefKind"
+import type { CommandResult } from "@/lib/ipc"
+import type { CommitTuple } from "@/lib/generated/CommitTuple"
+import type { PendingOperation } from "@/lib/generated/PendingOperation"
+import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
+import type { StashEntry } from "@/lib/generated/StashEntry"
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 
 export type Commit = {
@@ -14,20 +22,8 @@ export type Commit = {
   activeLanes: boolean[]
 }
 
-export type CommitBatch = [
-  string,
-  string[],
-  string,
-  string,
-  string[],
-  string,
-  number,
-  number[],
-  number,
-  number[],
-  boolean[],
-][]
-export type SquashMergeInference = [branchHash: string, targetHash: string]
+export type SquashMergeInference =
+  CommandResult<"inferred_squash_merge_edges">[number]
 
 export const PENDING_OPERATION_LABELS = {
   bisect: "bisecting",
@@ -35,7 +31,6 @@ export const PENDING_OPERATION_LABELS = {
   merge: "merging",
   rebase: "rebasing",
 }
-export type PendingOperation = keyof typeof PENDING_OPERATION_LABELS
 
 // A worktree's identity and its state are one thing: which commit it sits on, whether it is mid-operation and
 // how much uncommitted work it holds all belong to the same checkout.
@@ -50,36 +45,6 @@ export type RowWorktree = {
   untrackedFiles: number
 }
 
-export type BranchSync = {
-  branch: string
-  upstream: string | null
-  ahead: number
-  behind: number
-  isGone: boolean
-}
-
-export type PullRequestState = "open" | "draft" | "merged" | "closed"
-
-export type BranchPullRequest = {
-  branch: string
-  remote: string
-  host: string
-  repository: string
-  number: number
-  state: PullRequestState
-  title: string
-  url: string
-}
-
-export type StashEntry = {
-  base: string | null
-  branch: string | null
-  date: string
-  message: string
-  name: string
-  sha: string
-}
-
 export type DisplayRef = {
   branch: string | null
   label: string
@@ -91,8 +56,6 @@ export type DisplayRef = {
   sync: BranchSync | null
   worktrees: RowWorktree[]
 }
-
-export type RefKind = "branch" | "remote" | "tag"
 
 export const REF_LABELS = {
   branch: "Branch",
@@ -352,7 +315,7 @@ export function commitFromTuple([
   laneCount,
   incomingLanes,
   activeLanes,
-]: CommitBatch[number]): Commit {
+]: CommitTuple): Commit {
   return {
     hash,
     parents,

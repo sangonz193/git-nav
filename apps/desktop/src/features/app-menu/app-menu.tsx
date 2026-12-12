@@ -20,11 +20,9 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
 import { toast } from "sonner"
+import type { CommandLineLinkState } from "@/lib/generated/CommandLineLinkState"
 import { invoke, isDesktop } from "@/lib/ipc"
-import {
-  commandLineLinkOptions,
-  type CommandLineLink,
-} from "./command-line-link"
+import { commandLineLinkOptions } from "./command-line-link"
 import { NetworkSharingDialog } from "../sharing/sharing-controls"
 import {
   checkForUpdateNow,
@@ -38,6 +36,15 @@ import {
   type DesktopAppCommand,
 } from "./app-menu-shortcuts"
 
+const COMMAND_LINE_LINK_LABELS: Record<
+  Exclude<CommandLineLinkState, "unsupported">,
+  string
+> = {
+  elsewhere: "Install Command Line Tool",
+  installed: "Command Line Tool Installed",
+  missing: "Install Command Line Tool",
+}
+
 function reportCommandError(error: unknown) {
   toast.error("Could not run the command.", { description: String(error) })
 }
@@ -45,15 +52,15 @@ function reportCommandError(error: unknown) {
 function runDesktopCommand(command: DesktopAppCommand) {
   switch (command) {
     case "new-window":
-      return invoke<void>("new_window")
+      return invoke("new_window")
     case "choose-repository":
-      return invoke<void>("choose_repository")
+      return invoke("choose_repository")
     case "zoom-in":
-      return invoke<void>("zoom", { direction: "in" })
+      return invoke("zoom", { direction: "in" })
     case "zoom-out":
-      return invoke<void>("zoom", { direction: "out" })
+      return invoke("zoom", { direction: "out" })
     case "actual-size":
-      return invoke<void>("zoom", { direction: "actual-size" })
+      return invoke("zoom", { direction: "actual-size" })
   }
 }
 
@@ -113,7 +120,7 @@ export function AppMenuButton() {
   const shortcutPrefix = usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
 
   const installCommandLineTool = useMutation({
-    mutationFn: () => invoke<CommandLineLink>("install_command_line_link"),
+    mutationFn: () => invoke("install_command_line_link"),
     onSuccess: async (link) => {
       await client.cancelQueries(commandLineLinkOptions)
       client.setQueryData(commandLineLinkOptions.queryKey, link)
@@ -186,9 +193,7 @@ export function AppMenuButton() {
               onSelect={() => installCommandLineTool.mutate()}
             >
               <SquareTerminal />
-              {commandLine.state === "installed" ?
-                "Command Line Tool Installed"
-              : "Install Command Line Tool"}
+              {COMMAND_LINE_LINK_LABELS[commandLine.state]}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={() => checkForUpdate()}>

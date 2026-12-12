@@ -1,3 +1,6 @@
+import type { PullRequestState } from "@/lib/generated/PullRequestState"
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { SyncStatus } from "@/lib/generated/SyncStatus"
 import { Hinted } from "@/components/hinted"
 import { SearchMenu } from "@/components/search-menu"
 import {
@@ -68,9 +71,7 @@ import {
   PULL_REQUEST_STATE_LABELS,
   relativeDate,
   stashChips,
-  type PullRequestState,
   type RowWorktree,
-  type StashEntry,
 } from "./commit-graph"
 import {
   activeFilterCount,
@@ -97,7 +98,6 @@ import type { ChipMenuContext } from "./row-chips"
 import { RepositoryDefaultBranch } from "./repository-default-branch"
 import type { useBranchCleanup } from "./use-branch-cleanup"
 import type { useBranchFastForward } from "./use-branch-fast-forward"
-import type { SyncStatus } from "./repository-sync"
 import { BROWSER_GRAPH_WINDOW_SIZE } from "./use-graph-data"
 import type { useGraphSearch } from "./use-graph-search"
 

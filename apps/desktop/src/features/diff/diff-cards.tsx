@@ -1,3 +1,4 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import {
   CheckIcon,
   ChevronDown,
@@ -27,7 +28,6 @@ import {
   markLineBreaks,
   movedPath,
   svgContent,
-  type ChangedFile,
 } from "./diff-panel-state"
 import { FileStat, FileStatusLetter } from "./file-stat"
 import {

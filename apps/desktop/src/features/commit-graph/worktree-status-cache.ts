@@ -1,19 +1,11 @@
+import type { Worktree } from "@/lib/generated/Worktree"
+import type { WorktreeStatus } from "@/lib/generated/WorktreeStatus"
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { RepositoryState } from "@/lib/generated/RepositoryState"
 import { invoke } from "@/lib/ipc"
 
-import type { Project, Worktree } from "../repository/project"
 import { worktreeBranch } from "../working-tree/working-tree-state"
-import type { PendingOperation, StashEntry } from "./commit-graph"
-import type { RepositoryState } from "./commit-operations"
 
-type WorktreeStatus = {
-  path: string
-  branch: string
-  head: string
-  isDetached: boolean
-  changedFiles: number
-  untrackedFiles: number
-  pendingOperation: PendingOperation | null
-}
 export type WorktreeStatusScope = "all" | "current"
 type RefreshScope = WorktreeStatusScope | "project" | "repository"
 type Snapshot = {
@@ -107,7 +99,7 @@ function createWorktreeStatusCache(repoPath: string) {
   }
 
   function loadProject() {
-    return invoke<Project>("project_snapshot", { path: repoPath })
+    return invoke("project_snapshot", { path: repoPath })
       .then((project) => {
         publish({
           projectHomePath: project.path,
@@ -121,7 +113,7 @@ function createWorktreeStatusCache(repoPath: string) {
   }
 
   function loadRepository() {
-    return invoke<RepositoryState>("repository_state", { repoPath })
+    return invoke("repository_state", { repoPath })
       .then((repository) => publish({ repository }))
       .catch(() => undefined)
   }
@@ -134,7 +126,7 @@ function createWorktreeStatusCache(repoPath: string) {
     }
     const [error] = await Promise.all([
       loadProject(),
-      invoke<WorktreeStatus[]>("worktree_status", {
+      invoke("worktree_status", {
         repoPath,
         worktreePaths: scope === "current" ? [repoPath] : undefined,
       })
@@ -153,7 +145,7 @@ function createWorktreeStatusCache(repoPath: string) {
         })
         .catch(() => undefined),
       loadRepository(),
-      invoke<StashEntry[]>("stash_list", { repoPath })
+      invoke("stash_list", { repoPath })
         .then((stashes) => publish({ stashes }))
         .catch(() => undefined),
     ])

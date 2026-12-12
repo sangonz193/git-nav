@@ -1,9 +1,8 @@
-import {
-  refRevision,
-  type Commit,
-  type RefKind,
-  type StashEntry,
-} from "../commit-graph/commit-graph"
+import type { RefKind } from "@/lib/generated/RefKind"
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { Reference } from "@/lib/generated/Reference"
+import type { ResolvedRevision } from "@/lib/generated/ResolvedRevision"
+import { refRevision, type Commit } from "../commit-graph/commit-graph"
 import { searchGraph } from "../commit-graph/commit-graph-view"
 import {
   worktreeBranch,
@@ -17,16 +16,6 @@ const HIT_LIMIT = 50
 // Anything that reads as a revision expression rather than a name to complete: `HEAD~1`, `main^2`,
 // `origin/main@{1}` or a raw hash. A half-typed branch name never reaches git.
 const REVISION_EXPRESSION = /[~^:@]|^[0-9a-f]{4,40}$/i
-
-export type Reference = {
-  date: string
-  kind: RefKind
-  name: string
-  revision: string
-  sha: string
-  subject: string
-}
-export type ResolvedRevision = { sha: string; subject: string }
 
 export type HitKind = RefKind | "commit" | "revision" | "stash" | "worktree"
 

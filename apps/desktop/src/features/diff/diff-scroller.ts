@@ -1,3 +1,4 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import { Virtualizer } from "@pierre/diffs"
 import { useStableCallback } from "@pierre/diffs/react"
 import {
@@ -19,7 +20,7 @@ import {
 import { observeAttachedElementRect, useTabScrollTop } from "@/lib/tab-scroll"
 import type { DiffExpansionMemory } from "./diff-file-row"
 import { isLargeDiff, viewPlaceholderHeight } from "./diff-files"
-import { fileName, type ChangedFile } from "./diff-panel-state"
+import { fileName } from "./diff-panel-state"
 
 const FILE_HEADER_HEIGHT = 34
 

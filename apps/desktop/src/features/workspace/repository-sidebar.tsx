@@ -1,3 +1,5 @@
+import type { Project } from "@/lib/generated/Project"
+import type { ActiveProject } from "@/lib/generated/ActiveProject"
 import { useMutation } from "@tanstack/react-query"
 import { Command as CommandPrimitive } from "cmdk"
 import {
@@ -58,10 +60,8 @@ import {
 } from "../app-menu/app-menu-shortcuts"
 import { FolderPicker } from "../launcher/folder-picker"
 import { SharingIndicator } from "../sharing/sharing-controls"
-import type { Project } from "../repository/project"
 import { worktreeBranch } from "../working-tree/working-tree-state"
 import { ProjectIcon } from "./project-icon"
-import type { ActiveProject } from "./workspace"
 
 type ProjectActions = {
   onOpenInNewWindow: (project: Project) => void
@@ -243,7 +243,7 @@ export function RepositorySidebar({
     isDesktop && usesNativeMenu(navigator.userAgent) ? "⌘" : "Ctrl+"
 
   const { mutate: chooseDesktopRepository } = useMutation({
-    mutationFn: () => invoke<void>("choose_repository"),
+    mutationFn: () => invoke("choose_repository"),
     onError: reportOpenError,
   })
   const { mutate: openFolder } = useMutation({

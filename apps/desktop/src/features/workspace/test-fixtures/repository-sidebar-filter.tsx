@@ -1,10 +1,10 @@
+import type { Project } from "@/lib/generated/Project"
 import assert from "node:assert/strict"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Window } from "happy-dom"
 import { act } from "react"
 
 import { TooltipProvider } from "@workspace/shadcn/components/tooltip"
-import type { Project } from "../../repository/project"
 
 const window = new Window({ url: "http://localhost" })
 Object.assign(globalThis, {

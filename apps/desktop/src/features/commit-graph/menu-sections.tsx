@@ -1,3 +1,4 @@
+import type { StashEntry } from "@/lib/generated/StashEntry"
 import {
   ChevronRight,
   CodeXml,
@@ -56,7 +57,6 @@ import {
   type RowChip,
   type RowWorktree,
   type Selection,
-  type StashEntry,
 } from "./commit-graph"
 import { pullRequestIcon } from "./chip-body"
 import { ChipMenuTrigger } from "./chip-menu-trigger"

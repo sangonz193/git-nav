@@ -1,3 +1,6 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { WorkingTree } from "@/lib/generated/WorkingTree"
+import type { WorktreeStatus } from "@/lib/generated/WorktreeStatus"
 import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
 import {
@@ -60,7 +63,6 @@ import { RepositoryLayoutDraftsContext } from "@/lib/repository-layout-drafts"
 import { useTheme } from "@/components/theme-provider"
 import { PENDING_OPERATION_LABELS } from "../commit-graph/commit-graph"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
-import type { OperationResult } from "../commit-graph/commit-operations"
 import { FileTree } from "../diff/diff-file-tree"
 import { useFileTreeFolds } from "../diff/use-file-tree-folds"
 import type { FileTreeSection } from "../diff/diff-file-tree-state"
@@ -72,7 +74,6 @@ import {
   flattenTree,
   isLargeDiff,
   useDiffLoader,
-  type FileDiff,
 } from "../diff/diff-files"
 import { useDiffScroller } from "../diff/diff-scroller"
 import {
@@ -81,7 +82,6 @@ import {
   NARROW_DIFF_PANEL_WIDTH,
   savedDiffFilePath,
   toggledDiffFileTree,
-  type ChangedFile,
 } from "../diff/diff-panel-state"
 import type {
   WorkingTreePanelParams,
@@ -104,9 +104,7 @@ import {
   worktreeName,
   type Area,
   type AmendingHead,
-  type WorkingTree,
   type WorkingTreeFile,
-  type WorktreeStatus,
 } from "./working-tree-state"
 
 const FINGERPRINT_INTERVAL = 2_000
@@ -117,10 +115,10 @@ type Snapshot = { fingerprint: string; tree: WorkingTree }
 
 // Reading the fingerprint before the tree ensures a later change is detected by the next poll.
 async function readSnapshot(path: string): Promise<Snapshot> {
-  const fingerprint = await invoke<string>("working_tree_fingerprint", {
+  const fingerprint = await invoke("working_tree_fingerprint", {
     repoPath: path,
   })
-  const tree = await invoke<WorkingTree>("working_tree", { repoPath: path })
+  const tree = await invoke("working_tree", { repoPath: path })
   return { fingerprint, tree }
 }
 
@@ -188,7 +186,7 @@ function useWorkingTree(
         return
       }
       inFlight = true
-      invoke<string>("working_tree_fingerprint", { repoPath: path })
+      invoke("working_tree_fingerprint", { repoPath: path })
         .then((fingerprint) => {
           if (disposed) {
             return
@@ -232,7 +230,7 @@ function useWorktrees(path: string, enabled: boolean) {
       return
     }
     let cancelled = false
-    invoke<WorktreeStatus[]>("worktree_status", { repoPath: path })
+    invoke("worktree_status", { repoPath: path })
       .then((list) => !cancelled && setWorktrees(list))
       .catch(() => undefined)
     return () => {
@@ -500,7 +498,7 @@ function WorkingTreePanelContent({
     () =>
       tree &&
       ((file: ChangedFile) =>
-        invoke<FileDiff>("diff_file", {
+        invoke("diff_file", {
           repoPath: params.path,
           baseSha: areaOf(file) === "staged" ? "HEAD" : INDEX_REF,
           headSha: isWorktreeHead(file) ? WORKTREE_REF : INDEX_REF,
@@ -743,7 +741,7 @@ function WorkingTreePanelContent({
       return
     }
     setBusy(true)
-    invoke<void>(to === "staged" ? "stage_files" : "unstage_files", {
+    invoke(to === "staged" ? "stage_files" : "unstage_files", {
       repoPath: params.path,
       paths: filePaths(files),
     })
@@ -770,17 +768,18 @@ function WorkingTreePanelContent({
 
   function commit() {
     const message = draft.getSnapshot()
-    if (!canCommit(tree, message, amend) || busy) {
+    if (!tree || !canCommit(tree, message, amend) || busy) {
       return
     }
+    const { headSha, branch, indexFingerprint } = tree
     setBusy(true)
-    invoke<OperationResult>("commit_changes", {
+    invoke("commit_changes", {
       repoPath: params.path,
       message,
       amend,
-      headSha: tree?.headSha,
-      branch: tree?.branch,
-      indexFingerprint: tree?.indexFingerprint,
+      headSha,
+      branch,
+      indexFingerprint,
     })
       .then((result) => {
         if (result.outcome === "failed") {

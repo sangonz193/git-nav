@@ -1,3 +1,6 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { BinaryContent as ServedBinary } from "@/lib/generated/BinaryContent"
+import type { FileDiff } from "@/lib/generated/FileDiff"
 import {
   DEFAULT_COLLAPSED_CONTEXT_THRESHOLD,
   DEFAULT_VIRTUAL_FILE_METRICS,
@@ -10,12 +13,7 @@ import {
 import { useCallback, useRef, useState } from "react"
 
 import { imageUrl } from "@/lib/ipc"
-import {
-  fileName,
-  isImagePath,
-  isSvgPath,
-  type ChangedFile,
-} from "./diff-panel-state"
+import { fileName, isImagePath, isSvgPath } from "./diff-panel-state"
 
 const MAX_CONCURRENT_DIFF_LOADS = 4
 const LARGE_DIFF_LINES = 1200
@@ -29,23 +27,6 @@ export type BinaryContent = {
   size: number
   image: string | null
   dimensions: string | null
-}
-
-type ServedBinary = {
-  size: number
-  imageToken: string | null
-  width: number | null
-  height: number | null
-}
-
-export type FileDiff = {
-  oldFileName: string | null
-  newFileName: string | null
-  oldContent: string | null
-  newContent: string | null
-  isBinary: boolean
-  oldBinary: ServedBinary | null
-  newBinary: ServedBinary | null
 }
 
 function binaryContent(served: ServedBinary | null): BinaryContent | null {

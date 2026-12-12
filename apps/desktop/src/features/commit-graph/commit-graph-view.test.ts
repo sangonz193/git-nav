@@ -1,3 +1,6 @@
+import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
+import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { StashEntry } from "@/lib/generated/StashEntry"
 import { describe, expect, test } from "bun:test"
 
 import {
@@ -5,13 +8,7 @@ import {
   displayRefs,
   indexPullRequests,
 } from "./commit-graph"
-import type {
-  BranchPullRequest,
-  BranchSync,
-  Commit,
-  RowWorktree,
-  StashEntry,
-} from "./commit-graph"
+import type { Commit, RowWorktree } from "./commit-graph"
 import {
   activeFilterCount,
   applyViewConfigSetting,

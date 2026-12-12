@@ -1,24 +1,10 @@
+import type { CompletedOperation } from "@/lib/generated/CompletedOperation"
+import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
 import { toast } from "sonner"
 import { useEffect, useId, useState } from "react"
-
-import type { CompletedOperation } from "./commit-operations"
-import type { CleanOptions } from "./commit-graph-view"
-
-export type FastForwardCandidate = {
-  branch: string
-  worktree: string | null
-  blocker: string | null
-}
-type FastForwardPreview = { target: string; candidates: FastForwardCandidate[] }
-type BranchFastForward = {
-  target: string
-  moved: string[]
-  failed: { branch: string; message: string }[]
-  updates: CompletedOperation["updates"]
-}
 
 export function useBranchFastForward({
   cleanOptions,
@@ -28,7 +14,7 @@ export function useBranchFastForward({
   repoPath,
   worktreeState,
 }: {
-  cleanOptions: CleanOptions
+  cleanOptions: CleanupOptions
   graphVersion: number
   pullRequestVersion: number
   onCompleted: (result: CompletedOperation) => void
@@ -39,7 +25,7 @@ export function useBranchFastForward({
   const panel = useId()
   const fastForwardMutation = useMutation({
     mutationFn: (confirmed: { target: string; branches: string[] }) =>
-      invoke<BranchFastForward>("fast_forward_merged_branches", {
+      invoke("fast_forward_merged_branches", {
         repoPath,
         options: cleanOptions,
         ...confirmed,
@@ -79,7 +65,7 @@ export function useBranchFastForward({
     queryKey: ["fastForwardCandidates", repoPath, panel, cleanOptions],
     queryFn: () => {
       setReadState(repositoryState)
-      return invoke<FastForwardPreview>("preview_fast_forward_candidates", {
+      return invoke("preview_fast_forward_candidates", {
         repoPath,
         options: cleanOptions,
       })

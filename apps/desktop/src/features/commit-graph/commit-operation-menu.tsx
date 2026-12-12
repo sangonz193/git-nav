@@ -1,3 +1,4 @@
+import type { CompletedOperation } from "@/lib/generated/CompletedOperation"
 import { useMutation } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
@@ -30,14 +31,11 @@ import {
   operationTitle,
   predictConflicts,
   resolveFields,
-  type BranchOperationState,
-  type CompletedOperation,
   type DialogRequest,
   type Label,
   type NameKind,
   type Operation,
   type OperationRequest,
-  type OperationResult,
   type OperationState,
   type Plan,
   type Values,
@@ -141,7 +139,7 @@ function OperationForm<Request extends OperationRequest>({
     blocks.length === 0 ? operation.plan(request, values, state) : null
   const { isPending, mutate } = useMutation({
     mutationFn: (plan: Plan) =>
-      invoke<OperationResult>(plan.command, { repoPath, ...plan.args }),
+      invoke(plan.command, { repoPath, ...plan.args }),
     onSuccess: (result) => {
       if (result.outcome === "failed") {
         fail(
@@ -161,7 +159,7 @@ function OperationForm<Request extends OperationRequest>({
       return
     }
     let disposed = false
-    invoke<BranchOperationState>("branch_operation_state", {
+    invoke("branch_operation_state", {
       repoPath,
       branch: needs.branch,
     })
@@ -181,7 +179,7 @@ function OperationForm<Request extends OperationRequest>({
       return
     }
     let disposed = false
-    invoke<string>("merge_base", { repoPath, left, right })
+    invoke("merge_base", { repoPath, left, right })
       .then(
         (mergeBase) =>
           !disposed && setState((current) => ({ ...current, mergeBase })),

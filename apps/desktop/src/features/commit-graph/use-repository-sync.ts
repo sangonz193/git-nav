@@ -1,3 +1,7 @@
+import type { SyncKind } from "@/lib/generated/SyncKind"
+import type { SyncReason } from "@/lib/generated/SyncReason"
+import type { SyncStatus } from "@/lib/generated/SyncStatus"
+import type { SyncedEvent } from "@/lib/generated/SyncedEvent"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { saveSetting } from "@/lib/settings"
 import { listen } from "@tauri-apps/api/event"
@@ -10,12 +14,7 @@ import {
   FOCUS_DEBOUNCE,
   SYNCED_EVENT,
   WATCH_INTERVAL,
-  type SyncKind,
-  type SyncReason,
-  type SyncStatus,
 } from "./repository-sync"
-
-type SyncedEvent = { projectId: string; kind: SyncKind; status: SyncStatus }
 
 /**
  * Registers this window as a watcher of its repository so the backend keeps the remotes and GitHub
@@ -46,12 +45,10 @@ export function useRepositorySync({
 
   const refresh = useCallback(
     (reason: SyncReason) =>
-      invoke<SyncStatus>("refresh_repository", { repoPath, reason }).then(
-        (next) => {
-          applyStatus(next)
-          return next
-        },
-      ),
+      invoke("refresh_repository", { repoPath, reason }).then((next) => {
+        applyStatus(next)
+        return next
+      }),
     [applyStatus, repoPath],
   )
 
@@ -63,7 +60,7 @@ export function useRepositorySync({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus(null)
     const watch = () =>
-      invoke<SyncStatus>("watch_repository", {
+      invoke("watch_repository", {
         clientId,
         isVisible: !document.hidden,
         repoPath,

@@ -1,3 +1,6 @@
+import type { CommitTuple } from "@/lib/generated/CommitTuple"
+import type { ConflictPrediction } from "@/lib/generated/ConflictPrediction"
+import type { FastForwardCandidate } from "@/lib/generated/FastForwardCandidate"
 import { jest, spyOn } from "bun:test"
 import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
@@ -8,10 +11,7 @@ import { act, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
-import type { CommitBatch } from "../commit-graph"
-import type { ConflictPrediction } from "../commit-operations"
 import type { PickerCandidate } from "../ref-picker-search"
-import type { FastForwardCandidate } from "../use-branch-fast-forward"
 
 const mode = process.argv[2]
 const linked = mode === "linked"
@@ -613,7 +613,7 @@ function refs(n: number) {
 
 function batch(start: number, count: number) {
   return {
-    batch: Array.from({ length: count }, (_, index): CommitBatch[number] => {
+    batch: Array.from({ length: count }, (_, index): CommitTuple => {
       const n = start + index
       return [
         `commit-${n}`,

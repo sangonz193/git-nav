@@ -1,9 +1,9 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { Window } from "happy-dom"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 
-import type { ChangedFile } from "./diff-panel-state"
 import {
   loadOrder,
   restoreDiffFileOnVisibility,

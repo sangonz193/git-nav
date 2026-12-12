@@ -13,14 +13,6 @@ import {
 } from "@workspace/shadcn/components/dialog"
 import { invoke } from "@/lib/ipc"
 
-type DirectoryEntry = { name: string; path: string; isRepository: boolean }
-type DirectoryListing = {
-  path: string
-  parent: string | null
-  isRepository: boolean
-  entries: DirectoryEntry[]
-}
-
 export function FolderPicker({
   onCancel,
   onChoose,
@@ -33,7 +25,7 @@ export function FolderPicker({
   const [path, setPath] = useState<string | null>(null)
   const { data: listing, error } = useQuery({
     queryKey: ["list-directory", path],
-    queryFn: () => invoke<DirectoryListing>("list_directory", { path }),
+    queryFn: () => invoke("list_directory", { path }),
     enabled: open,
     retry: false,
     refetchOnWindowFocus: false,

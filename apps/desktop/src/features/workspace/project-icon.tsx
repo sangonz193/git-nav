@@ -1,14 +1,13 @@
+import type { Project } from "@/lib/generated/Project"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { imageUrl, invoke } from "@/lib/ipc"
-import type { Project } from "../repository/project"
 import { projectHue, projectInitial } from "./project-monogram"
 
 export function ProjectIcon({ project }: { project: Project }) {
   const icon = useQuery({
-    queryFn: () =>
-      invoke<string | null>("project_icon", { repoPath: project.path }),
+    queryFn: () => invoke("project_icon", { repoPath: project.path }),
     queryKey: [
       "project-icon",
       project.path,

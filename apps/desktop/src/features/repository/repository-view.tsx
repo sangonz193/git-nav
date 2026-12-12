@@ -1,3 +1,5 @@
+import type { JsonValue } from "@/lib/generated/serde_json/JsonValue"
+import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
 import { useMutation } from "@tanstack/react-query"
 import {
   DockviewReact,
@@ -58,7 +60,7 @@ import {
   type TabCloseScope,
 } from "../../lib/tab-closing"
 import { useTabShortcuts } from "../../lib/tab-shortcuts"
-import { invoke, isDesktop } from "../../lib/ipc"
+import { invoke, isDesktop, type CommandArgs } from "../../lib/ipc"
 import {
   listenForRepositoryLayoutPageHide,
   repositoryLayoutRestoreController,
@@ -84,9 +86,7 @@ import {
   worktreeTooltip,
 } from "../working-tree/working-tree-state"
 import { PhoneTabStrip } from "./phone-tab-strip"
-import type { Project } from "./project"
 import { fallbackGraphParams, worktreeGraphPanelId } from "./worktree-graph-tab"
-import type { OpenedRepository } from "../workspace/workspace"
 
 // The icon names the panel, not what it is pointed at, which the selectors and the title already say.
 // It leaves the title free to be only the thing itself: a comparison, a worktree or a stash.
@@ -583,7 +583,8 @@ export const RepositoryView = memo(function RepositoryView({
   registerLayoutFlush: (flush: () => Promise<void>) => () => void
 }) {
   const { mutateAsync: saveLayout } = useMutation({
-    mutationFn: (args: Record<string, unknown>) => saveProjectLayout(args),
+    mutationFn: (args: CommandArgs<"save_project_layout">) =>
+      saveProjectLayout(args),
   })
   const [repositoryPath, setRepositoryPath] = useState<string | null>(null)
   const [layoutDrafts] = useState(repositoryLayoutDrafts)
@@ -685,7 +686,12 @@ export const RepositoryView = memo(function RepositoryView({
           }
         : null,
       (snapshot, keepalive) => {
-        const args = { clientId, ...snapshot }
+        // The save scheduler has already round-tripped the snapshot through JSON.
+        const args = {
+          clientId,
+          ...snapshot,
+          layout: snapshot.layout as unknown as JsonValue,
+        }
         return keepalive ? saveProjectLayout(args, true) : saveLayout(args)
       },
       (error) => {
@@ -747,10 +753,7 @@ export const RepositoryView = memo(function RepositoryView({
     }
     void (async () => {
       try {
-        const stored = await invoke<{
-          path: string
-          layout: unknown
-        }>("project_layout", {
+        const stored = await invoke("project_layout", {
           clientId,
           project,
         })
@@ -797,7 +800,7 @@ export const RepositoryView = memo(function RepositoryView({
       } catch (error) {
         if (cancelled) return
         if (!repositoryParams) {
-          const home = await invoke<Project>("project_by_id", {
+          const home = await invoke("project_by_id", {
             project,
           }).catch(() => null)
           if (cancelled) return

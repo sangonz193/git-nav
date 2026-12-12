@@ -1,15 +1,8 @@
+import type { SharingState } from "@/lib/generated/SharingState"
 import { listen } from "@tauri-apps/api/event"
 import { useEffect, useState } from "react"
 
 import { invoke, isDesktop } from "@/lib/ipc"
-
-export type SharingState = {
-  entryUrls: string[]
-  host: string | null
-  pairing: boolean
-  port: number | null
-  sharing: boolean
-}
 
 export type SharingSettings = {
   host: "0.0.0.0" | "127.0.0.1"
@@ -120,7 +113,7 @@ export function useSharingState() {
           return
         }
         unlisten = dispose
-        const initial = await invoke<SharingState>("sharing_state")
+        const initial = await invoke("sharing_state")
         if (!disposed && !receivedChange) setState(initial)
       })
       .catch(() => {

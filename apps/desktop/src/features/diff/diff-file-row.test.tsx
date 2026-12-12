@@ -1,3 +1,4 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { Window } from "happy-dom"
 import { act, useCallback, type ComponentProps } from "react"
@@ -9,7 +10,6 @@ import { TooltipProvider } from "@workspace/shadcn/components/tooltip"
 import { DiffFileRow } from "./diff-file-row"
 import type { DiffEntry } from "./diff-files"
 import { useDiffScroller } from "./diff-scroller"
-import type { ChangedFile } from "./diff-panel-state"
 
 const file = (overrides: Partial<ChangedFile> = {}) =>
   ({

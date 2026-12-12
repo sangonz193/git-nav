@@ -4,14 +4,12 @@ import { useEffect, useState } from "react"
 
 import { invoke } from "@/lib/ipc"
 
-type PairingCode = { code: string; expiresInSeconds: number }
-
 export function usePairingCode() {
   const [announcedSinceCreation, setAnnouncedSinceCreation] = useState<{
     code: string | null
   }>()
   const pairing = useMutation({
-    mutationFn: () => invoke<PairingCode>("create_pairing_code"),
+    mutationFn: () => invoke("create_pairing_code"),
     onMutate: () => setAnnouncedSinceCreation(undefined),
   })
   const { data, reset } = pairing

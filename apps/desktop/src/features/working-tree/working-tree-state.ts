@@ -1,25 +1,15 @@
+import type { PendingOperation } from "@/lib/generated/PendingOperation"
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { WorkingTree } from "@/lib/generated/WorkingTree"
 import type {
   RepositoryPanelParams,
   WorkingTreePanelParams,
   WorkingTreePanelUserPreferences,
 } from "@/lib/panel-params"
-import type { PendingOperation } from "../commit-graph/commit-graph"
-import type { ChangedFile } from "../diff/diff-panel-state"
 
 export type Area = "staged" | "unstaged"
 
 export type WorkingTreeFile = ChangedFile & { area: Area }
-
-export type WorkingTree = {
-  branch: string | null
-  headSha: string | null
-  headMessage: string | null
-  indexFingerprint: string
-  pendingOperation: PendingOperation | null
-  conflicted: string[]
-  staged: ChangedFile[]
-  unstaged: ChangedFile[]
-}
 
 export type AmendingHead = Pick<
   WorkingTree,
@@ -43,16 +33,6 @@ export function restoredAmendingHead(params: WorkingTreePanelParams) {
 
 export function amendHeadChanged(head: AmendingHead, tree: WorkingTree) {
   return head.headSha !== tree.headSha || head.branch !== tree.branch
-}
-
-export type WorktreeStatus = {
-  path: string
-  branch: string
-  head: string
-  isDetached: boolean
-  changedFiles: number
-  untrackedFiles: number
-  pendingOperation: PendingOperation | null
 }
 
 export function worktreeName(path: string) {

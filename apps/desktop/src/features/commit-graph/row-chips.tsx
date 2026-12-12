@@ -1,3 +1,5 @@
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { RepositoryState } from "@/lib/generated/RepositoryState"
 import { type WorktreeTarget } from "@/lib/navigation"
 import type { ReactNode } from "react"
 import {
@@ -36,13 +38,8 @@ import {
   type RowChip,
   type RowWorktree,
   type Selection,
-  type StashEntry,
 } from "./commit-graph"
-import {
-  CHIP_ICONS,
-  type DialogRequest,
-  type RepositoryState,
-} from "./commit-operations"
+import { CHIP_ICONS, type DialogRequest } from "./commit-operations"
 import { consumeLongPress, startLongPress } from "./long-press"
 import { chipMenuSections, listMenuComponents } from "./menu-sections"
 import { ChipMenuBody } from "./row-context-menu"

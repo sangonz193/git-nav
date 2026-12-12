@@ -1,3 +1,4 @@
+import type { SharingState } from "@/lib/generated/SharingState"
 import {
   Copy,
   LoaderCircle,
@@ -45,7 +46,6 @@ import {
   sharingPublicUrl,
   sharingSettings,
   type SharingSettings,
-  type SharingState,
   useSharingState,
 } from "./sharing-state"
 import { usePairingCode } from "./pairing-code"
@@ -122,7 +122,7 @@ function SharingSettingsDialog({
         if (repairedPort !== null) repairPort(repairedPort)
       })
       .catch((message: unknown) => setLoadError(String(message)))
-    void invoke<boolean>("autostart_enabled")
+    void invoke("autostart_enabled")
       .then(setStartsAtLogin)
       .catch((message: unknown) => setLoadError(String(message)))
   }, [open, state, repairPort])
@@ -151,7 +151,7 @@ function SharingSettingsDialog({
       if (sharing && key !== "startSharing") {
         // The backend restarts from the running configuration with only this
         // setting replaced, so command-line overrides for the others survive.
-        await invoke<SharingState>("update_sharing_setting", {
+        await invoke("update_sharing_setting", {
           key: settingKey,
           value,
         })
@@ -332,10 +332,10 @@ function SharingQrDialog({
   }
 
   const rotation = useMutation({
-    mutationFn: () => invoke<SharingState>("rotate_sharing_token"),
+    mutationFn: () => invoke("rotate_sharing_token"),
   })
   const stop = useMutation({
-    mutationFn: () => invoke<SharingState>("stop_sharing"),
+    mutationFn: () => invoke("stop_sharing"),
     onSuccess: () => changeOpen(false),
   })
   const error = latestMutationError(pairing, rotation, stop)
@@ -486,8 +486,7 @@ export function NetworkSharingRow() {
   const [qrOpen, setQrOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const sharingChange = useMutation({
-    mutationFn: (command: "start_sharing" | "stop_sharing") =>
-      invoke<SharingState>(command),
+    mutationFn: (command: "start_sharing" | "stop_sharing") => invoke(command),
   })
   const linkCopy = useMutation({
     mutationFn: copyToClipboard,

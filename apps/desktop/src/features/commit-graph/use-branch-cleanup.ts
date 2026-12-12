@@ -1,27 +1,12 @@
+import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
+import type { BranchCleanup } from "@/lib/generated/BranchCleanup"
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
 import { toast } from "sonner"
 import { useEffect, useState } from "react"
 
-import type { CleanOptions } from "./commit-graph-view"
-
-type BranchCleanup = {
-  candidates: string[]
-  deleted: string[]
-  failed: string[]
-}
 type CleanResult = { report: string } | { result: BranchCleanup }
-export type CleanupCandidate = {
-  branch: string
-  missingWorktrees: string[]
-  reasons: CleanupReason[]
-  reference: string
-}
-export type CleanupReason =
-  | "squashMergedPullRequest"
-  | "mergedIntoDefaultBranch"
-  | "squashedIntoDefaultBranch"
 
 export function useBranchCleanup({
   cleanOptions,
@@ -31,7 +16,7 @@ export function useBranchCleanup({
   repoPath,
   worktreeState,
 }: {
-  cleanOptions: CleanOptions
+  cleanOptions: CleanupOptions
   graphVersion: number
   pullRequestVersion: number
   refreshGraph: () => void
@@ -56,7 +41,7 @@ export function useBranchCleanup({
         return { report: "Select at least one cleanup option." }
       }
       return {
-        result: await invoke<BranchCleanup>("delete_squashed_branches", {
+        result: await invoke("delete_squashed_branches", {
           repoPath,
           options: cleanOptions,
           references,
@@ -94,7 +79,7 @@ export function useBranchCleanup({
     queryKey: ["cleanupCandidates", repoPath, cleanOptions],
     queryFn: () => {
       setReadState(repositoryState)
-      return invoke<CleanupCandidate[]>("preview_cleanup_candidates", {
+      return invoke("preview_cleanup_candidates", {
         repoPath,
         options: cleanOptions,
       })

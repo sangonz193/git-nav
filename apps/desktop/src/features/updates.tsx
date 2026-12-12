@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getVersion } from "@tauri-apps/api/app"
-import { invoke } from "@tauri-apps/api/core"
+import { invoke, isDesktop } from "@/lib/ipc"
 import { relaunch } from "@tauri-apps/plugin-process"
 import { check, type Update } from "@tauri-apps/plugin-updater"
 import { useSyncExternalStore } from "react"
@@ -142,7 +142,7 @@ async function updateCommandToast(command: string) {
 /** Runs the check the menu asks for, which answers even when there is nothing to install. */
 export async function checkForUpdateNow() {
   try {
-    const command = await invoke<string | null>("update_command")
+    const command = await invoke("update_command")
     if (command) {
       const answered = await updateCommandToast(command)
       writeStored(LAST_CHECK_KEY, String(Date.now()))
@@ -169,7 +169,7 @@ export async function checkForUpdateNow() {
 /** Installs whatever a check finds, for the menu entry that already knows one is waiting. */
 export async function installAvailableUpdate() {
   try {
-    const command = await invoke<string | null>("update_command")
+    const command = await invoke("update_command")
     if (command) {
       await updateCommandToast(command)
       return
@@ -188,13 +188,13 @@ export async function installAvailableUpdate() {
 }
 
 export async function checkForUpdate() {
-  if (import.meta.env.DEV) return
+  if (!isDesktop || import.meta.env.DEV) return
 
   const lastCheck = Number(readStored(LAST_CHECK_KEY)) || undefined
   if (lastCheck && Date.now() - lastCheck < CHECK_INTERVAL_MS) return
 
   try {
-    const command = await invoke<string | null>("update_command")
+    const command = await invoke("update_command")
     if (command) {
       const answered = await updateCommandToast(command)
       // Only a conclusive answer opens the interval, so a check that could not reach the registry

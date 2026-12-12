@@ -1,3 +1,5 @@
+import type { CompletedOperation } from "@/lib/generated/CompletedOperation"
+import type { RefUpdate } from "@/lib/generated/RefUpdate"
 import {
   columnResizingFeature,
   columnSizingFeature,
@@ -114,9 +116,7 @@ import { CommitGraphLanes } from "./commit-graph-lanes"
 import { OperationDialog } from "./commit-operation-menu"
 import {
   clearConflictPredictions,
-  type CompletedOperation,
   type DialogRequest,
-  type RefUpdate,
 } from "./commit-operations"
 import type { GraphPanelParams } from "@/lib/panel-params"
 import { observeAttachedElementRect, useTabScrollTop } from "@/lib/tab-scroll"

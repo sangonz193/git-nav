@@ -1,8 +1,9 @@
+import type { StashEntry } from "@/lib/generated/StashEntry"
 import { GitCompareArrows } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { SearchMenuItem } from "@/components/search-menu"
-import type { Commit, StashEntry } from "./commit-graph"
+import type { Commit } from "./commit-graph"
 import { searchGraph } from "./commit-graph-view"
 import { CHIP_ICONS } from "./commit-operations"
 
