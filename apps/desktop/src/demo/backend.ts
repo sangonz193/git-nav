@@ -1,3 +1,4 @@
+import type { Command } from "../lib/ipc"
 import { createDispatcher } from "./handlers"
 import { cleanupHandlers } from "./cleanup"
 import { branchHistoryHandlers } from "./branch-history"
@@ -18,9 +19,34 @@ import { worktreeHandlers } from "./worktrees"
 
 export { imageUrl } from "./diff"
 
+type DesktopOnly =
+  | "autostart_enabled"
+  | "choose_repository"
+  | "command_line_link"
+  | "create_pairing_code"
+  | "install_command_line_link"
+  | "new_window"
+  | "open_repository_in_new_window"
+  | "open_url"
+  | "rotate_sharing_token"
+  | "set_autostart"
+  | "sharing_state"
+  | "start_sharing"
+  | "stop_sharing"
+  | "update_command"
+  | "update_sharing_setting"
+  | "zoom"
+
+type CommandCoverage<Handlers> = Record<
+  | Exclude<Command, keyof Handlers | DesktopOnly>
+  | Exclude<keyof Handlers | DesktopOnly, Command>
+  | Extract<keyof Handlers, DesktopOnly>,
+  never
+>
+
 export function createDemoBackend(repo: Repository) {
   const session = sessionHandlers(repo)
-  return createDispatcher({
+  const handlers = {
     ...graphHandlers(repo),
     ...historyHandlers(repo),
     ...diffHandlers(repo),
@@ -37,5 +63,6 @@ export function createDemoBackend(repo: Repository) {
     ...stashHandlers(repo),
     ...watchHandlers(repo, (key) => session.settings()[key]),
     ...inertHandlers,
-  })
+  }
+  return createDispatcher(handlers satisfies CommandCoverage<typeof handlers>)
 }
