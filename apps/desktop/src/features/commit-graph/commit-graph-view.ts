@@ -1,3 +1,8 @@
+import type { PullRequestState } from "@/lib/generated/PullRequestState"
+import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
+import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
 import { createSettingsStore, loadSettings, saveSetting } from "@/lib/settings"
 
 import {
@@ -7,30 +12,20 @@ import {
   parseRef,
   rowChips,
   startsLane,
-  type BranchPullRequest,
-  type BranchSync,
   type Commit,
   type DisplayRef,
-  type PullRequestState,
   type RowChip,
   type RowWorktree,
-  type StashEntry,
 } from "./commit-graph"
 
 export type ChipKind = "branch" | "remote" | "stash" | "tag"
-export type CleanOptions = {
-  deleteMergedPullRequestBranches: boolean
-  deleteMergedBranches: boolean
-  deleteSquashMergedBranches: boolean
-  includeRemoteBranches: boolean
-}
 export type ViewConfig = {
   chipKinds: Record<ChipKind, boolean>
-  cleanOptions: CleanOptions
+  cleanOptions: CleanupOptions
 }
 export type ViewConfigChange = {
   chipKinds?: Partial<Record<ChipKind, boolean>>
-  cleanOptions?: Partial<CleanOptions>
+  cleanOptions?: Partial<CleanupOptions>
 }
 
 export const CHIP_KINDS: ChipKind[] = ["branch", "remote", "tag", "stash"]
@@ -391,7 +386,7 @@ function viewConfigChanges(change: ViewConfigChange, clientId: string) {
   for (const [option, value] of Object.entries(change.cleanOptions ?? {})) {
     if (typeof value === "boolean") {
       changedSettings.push([
-        keys.cleanOptions[option as keyof CleanOptions],
+        keys.cleanOptions[option as keyof CleanupOptions],
         value,
       ])
     }

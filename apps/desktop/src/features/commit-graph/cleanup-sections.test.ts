@@ -1,7 +1,8 @@
+import type { CleanupCandidate } from "@/lib/generated/CleanupCandidate"
+import type { CleanupReason } from "@/lib/generated/CleanupReason"
 import { describe, expect, test } from "bun:test"
 
 import { cleanupSections } from "./cleanup-sections"
-import type { CleanupCandidate, CleanupReason } from "./use-branch-cleanup"
 
 const candidate = (
   branch: string,

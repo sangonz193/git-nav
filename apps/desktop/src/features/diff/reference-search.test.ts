@@ -1,13 +1,14 @@
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { Reference } from "@/lib/generated/Reference"
 import { describe, expect, test } from "bun:test"
 
-import type { Commit, StashEntry } from "../commit-graph/commit-graph"
+import type { Commit } from "../commit-graph/commit-graph"
 import { persistedDiffPanelParams } from "./diff-panel-state"
 import { isDefaultBranch, selectedRefs } from "./diff-title"
 import {
   isRevisionExpression,
   searchReferences,
   worktreeRefLabels,
-  type Reference,
   type ReferenceSources,
 } from "./reference-search"
 import { WORKTREE_REF } from "@/lib/repository-constants"

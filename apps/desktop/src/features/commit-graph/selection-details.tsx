@@ -1,4 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
+import type { DiffStatFile } from "@/lib/generated/DiffStatFile"
+import type { CommitSummary } from "@/lib/generated/CommitSummary"
+import { skipToken, useQuery } from "@tanstack/react-query"
 import { Hinted } from "@/components/hinted"
 import { FileStat, FileStatusLetter } from "@/features/diff/file-stat"
 import { invoke } from "@/lib/ipc"
@@ -22,46 +24,6 @@ import {
 import { divergenceTargets, rangeBaseHash } from "./selection-diff"
 import { listMenuComponents, selectionSections } from "./menu-sections"
 import type { ChipMenuContext } from "./row-chips"
-
-type CommitDetails = {
-  authorName: string
-  authorEmail: string
-  authorDate: string
-  committerName: string
-  committerEmail: string
-  committerDate: string
-  body: string
-}
-
-type DiffStatFile = {
-  path: string
-  oldPath: string | null
-  status: string
-  additions: number | null
-  deletions: number | null
-}
-
-type CommitSummary = {
-  hash: string
-  subject: string
-  author: string
-  date: string
-}
-
-type RefDivergence = {
-  ahead: CommitSummary[]
-  behind: CommitSummary[]
-  aheadTotal: number
-  behindTotal: number
-}
-
-type TagDetails = {
-  tagger: string
-  taggerEmail: string
-  date: string
-  subject: string
-  body: string
-}
 
 function absoluteDate(value: string) {
   const milliseconds = Date.parse(value)
@@ -151,9 +113,10 @@ function FileList({
 
 function useDiffStat(repoPath: string, base: string | null, head: string) {
   return useQuery({
-    enabled: base !== null,
-    queryFn: () =>
-      invoke<DiffStatFile[]>("diff_stat", { repoPath, base, head }),
+    queryFn:
+      base === null ? skipToken : (
+        () => invoke("diff_stat", { repoPath, base, head })
+      ),
     queryKey: ["diff-stat", repoPath, base, head],
     retry: false,
     staleTime: Infinity,
@@ -177,8 +140,7 @@ function CommitBody({
 }) {
   const details = useQuery({
     enabled: true,
-    queryFn: () =>
-      invoke<CommitDetails>("commit_details", { repoPath, hash: commit.hash }),
+    queryFn: () => invoke("commit_details", { repoPath, hash: commit.hash }),
     queryKey: ["commit-details", repoPath, commit.hash],
     retry: false,
     staleTime: Infinity,
@@ -386,7 +348,7 @@ function DivergenceSections({
 }) {
   const divergence = useQuery({
     queryFn: () =>
-      invoke<RefDivergence>("ref_divergence", {
+      invoke("ref_divergence", {
         repoPath,
         reference: sha,
         against: against.reference,
@@ -458,8 +420,7 @@ function RefBody({
   const divergence = divergenceTargets(ref, menus.repository?.defaultBranch)
   const tagDetails = useQuery({
     enabled: ref.kind === "tag",
-    queryFn: () =>
-      invoke<TagDetails | null>("tag_details", { repoPath, tag: refName(ref) }),
+    queryFn: () => invoke("tag_details", { repoPath, tag: refName(ref) }),
     queryKey: [
       "tag-details",
       repoPath,

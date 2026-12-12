@@ -1,3 +1,5 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { Comparison } from "@/lib/generated/Comparison"
 import { describe, expect, test } from "bun:test"
 
 import { WORKTREE_REF } from "@/lib/repository-constants"
@@ -25,8 +27,6 @@ import {
   savedDiffFilePath,
   svgContent,
   toggledDiffFileTree,
-  type ChangedFile,
-  type Comparison,
 } from "./diff-panel-state"
 
 const file = (overrides: Partial<ChangedFile> = {}) => ({

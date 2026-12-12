@@ -1,3 +1,9 @@
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { Reference } from "@/lib/generated/Reference"
+import type { ResolvedRevision } from "@/lib/generated/ResolvedRevision"
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { Comparison } from "@/lib/generated/Comparison"
+import type { ComparisonResult } from "@/lib/generated/ComparisonResult"
 import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
 import {
@@ -63,21 +69,14 @@ import {
 } from "@/components/view-panel"
 import { SearchMenu, type SearchMenuItem } from "@/components/search-menu"
 import { useTheme } from "@/components/theme-provider"
-import {
-  commitFromTuple,
-  type Commit,
-  type CommitBatch,
-  type StashEntry,
-} from "../commit-graph/commit-graph"
+import { commitFromTuple, type Commit } from "../commit-graph/commit-graph"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import {
   isRevisionExpression,
   searchReferences,
   worktreeRefLabels,
   type HitKind,
-  type Reference,
   type ReferenceHit,
-  type ResolvedRevision,
 } from "./reference-search"
 import {
   branchRangeTitle,
@@ -107,8 +106,6 @@ import {
   savedDiffFilePath,
   toggledDiffFileTree,
   WIDE_DIFF_PANEL_WIDTH,
-  type ChangedFile,
-  type Comparison,
 } from "./diff-panel-state"
 import { DiffFileFilter } from "./diff-file-filter"
 import { FileTree } from "./diff-file-tree"
@@ -121,7 +118,6 @@ import {
   flattenTree,
   isLargeDiff,
   useDiffLoader,
-  type FileDiff,
 } from "./diff-files"
 import { restoreDiffFileOnVisibility, useDiffScroller } from "./diff-scroller"
 import { FileStat } from "./file-stat"
@@ -152,22 +148,11 @@ const HIT_ICONS: Record<HitKind, ComponentType<{ className?: string }>> = {
   worktree: FilePen,
 }
 
-type ViewedFile = {
-  path: string
-  identity: string
-}
-
 type LoadedComparison = {
   comparison: Comparison
   ignoreWhitespace: boolean
   path: string
   refs: SelectedRefs
-}
-type MissingComparison = { missingRef: string }
-
-type BranchSelection = {
-  baseRef: string
-  headRef: string
 }
 
 type PickerSide = "base" | "head"
@@ -197,9 +182,9 @@ function HeadPickerLabel({
 // Branches move on commit or fetch, and the working tree on any edit.
 function comparisonFingerprint(path: string, head: string) {
   return Promise.all([
-    invoke<string>("repository_fingerprint", { repoPath: path }),
+    invoke("repository_fingerprint", { repoPath: path }),
     head === WORKTREE_REF ?
-      invoke<string>("working_tree_fingerprint", { repoPath: path })
+      invoke("working_tree_fingerprint", { repoPath: path })
     : null,
   ]).then((parts) => parts.join(":"))
 }
@@ -220,13 +205,13 @@ function useReferenceSources(path: string, enabled: boolean, version: number) {
     let cancelled = false
     const settle = <T,>(value: T, apply: (value: T) => void) =>
       !cancelled && apply(value)
-    invoke<Reference[]>("repository_references", { repoPath: path })
+    invoke("repository_references", { repoPath: path })
       .then((value) => settle(value, setReferences))
       .catch(() => undefined)
-    invoke<StashEntry[]>("stash_list", { repoPath: path })
+    invoke("stash_list", { repoPath: path })
       .then((value) => settle(value, setStashes))
       .catch(() => undefined)
-    invoke<CommitBatch>("reference_picker_commits", { repoPath: path })
+    invoke("reference_picker_commits", { repoPath: path })
       .then((batch) => settle(batch.map(commitFromTuple), setCommits))
       .catch(() => undefined)
     return () => {
@@ -278,7 +263,11 @@ function DiffPanelContent({
     useState<LoadedComparison | null>(null)
   const comparison = loadedComparison?.comparison ?? null
   const [notice, setNotice] = useState<
-    string | (MissingComparison & { refs: SelectedRefs }) | null
+    | string
+    | (Extract<ComparisonResult, { missingRef: string }> & {
+        refs: SelectedRefs
+      })
+    | null
   >(null)
   const missingRef =
     typeof notice !== "string" && notice?.refs === refs ?
@@ -352,7 +341,7 @@ function DiffPanelContent({
     () =>
       loadedComparison &&
       ((file: ChangedFile) =>
-        invoke<FileDiff>("diff_file", {
+        invoke("diff_file", {
           repoPath: loadedComparison.path,
           baseSha: loadedComparison.comparison.baseSha,
           headSha: loadedComparison.comparison.headSha,
@@ -589,7 +578,7 @@ function DiffPanelContent({
     let cancelled = false
     const marked = new Map<string, string | null>()
     marksDuringLoad.current = marked
-    invoke<ViewedFile[]>("viewed_files", {
+    invoke("viewed_files", {
       repoPath: worktreePath,
       baseRef: refs.base,
       headRef: refs.head,
@@ -632,7 +621,7 @@ function DiffPanelContent({
     )
     fingerprint
       .then(() =>
-        invoke<Comparison | MissingComparison>("compare_refs", {
+        invoke("compare_refs", {
           repoPath: worktreePath,
           baseRef: refs.base,
           headRef: refs.head,
@@ -783,7 +772,7 @@ function DiffPanelContent({
       return
     }
     let cancelled = false
-    invoke<ResolvedRevision>("resolve_revision", {
+    invoke("resolve_revision", {
       repoPath: worktreePath,
       revision: searchQuery.trim(),
     })
@@ -829,7 +818,7 @@ function DiffPanelContent({
   }, [])
   const selectAheadRange = useCallback(
     (reference: string, path: string) => {
-      invoke<BranchSelection>("select_branch_range", {
+      invoke("select_branch_range", {
         repoPath: path,
         reference,
       })

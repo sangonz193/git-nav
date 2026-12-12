@@ -1,3 +1,7 @@
+import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
+import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { SyncKind } from "@/lib/generated/SyncKind"
 import { useQueryClient } from "@tanstack/react-query"
 import { invoke, isDesktop, stream } from "@/lib/ipc"
 import {
@@ -16,16 +20,11 @@ import {
   commitFromTuple,
   indexPullRequests,
   parseRef,
-  type BranchPullRequest,
-  type BranchSync,
   type Commit,
-  type CommitBatch,
   type RowWorktree,
   type SquashMergeInference,
-  type StashEntry,
   worktreeBranchState,
 } from "./commit-graph"
-import type { SyncKind } from "./repository-sync"
 import { repositoryReferencesOptions } from "./use-repository-references"
 import { useRepositorySync } from "./use-repository-sync"
 import {
@@ -36,7 +35,6 @@ import {
 export const BROWSER_GRAPH_WINDOW_SIZE = 2_000
 const REPOSITORY_FINGERPRINT_INTERVAL = 1_500
 const REPOSITORY_FOCUS_DEBOUNCE = 150
-type GraphWindowComplete = { hasMore: boolean }
 const EMPTY_GRAPH = {
   commits: [] as Commit[],
   offset: 0,
@@ -230,7 +228,7 @@ export function useGraphData({
       const inference =
         current?.window === request ?
           current.request
-        : invoke<SquashMergeInference[]>("inferred_squash_merge_edges", {
+        : invoke("inferred_squash_merge_edges", {
             repoPath,
           }).catch(() => null)
       squashMergeInferenceRequest.current = {
@@ -278,13 +276,13 @@ export function useGraphData({
     let nextStatus: Map<string, BranchSync> | undefined
     const status =
       (request.refresh || offset === 0) &&
-      invoke<BranchSync[]>("branch_sync", { repoPath })
+      invoke("branch_sync", { repoPath })
         .then((entries) => {
           nextStatus = new Map(entries.map((entry) => [entry.branch, entry]))
           if (isCurrent() && (!buffer || finished)) setBranchSync(nextStatus)
         })
         .catch(() => undefined)
-    const stopStream = stream<CommitBatch, GraphWindowComplete>(
+    const stopStream = stream(
       "stream_commit_graph",
       isDesktop ?
         { repoPath }
@@ -365,7 +363,7 @@ export function useGraphData({
       }
       isPolling = true
       const generation = fingerprintGeneration.current
-      return invoke<string>("repository_fingerprint", { repoPath })
+      return invoke("repository_fingerprint", { repoPath })
         .then((value) => {
           // A refresh that started while this was in flight already invalidated the answer.
           if (disposed || generation !== fingerprintGeneration.current) {
@@ -441,7 +439,7 @@ export function useGraphData({
   // Answered from what the backend has stored, so a read is cheap and only worth repeating once a sync lands.
   useEffect(() => {
     let disposed = false
-    invoke<BranchPullRequest[]>("branch_pull_requests", {
+    invoke("branch_pull_requests", {
       repoPath,
     })
       .then((entries) => {

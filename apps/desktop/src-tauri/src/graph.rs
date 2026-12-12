@@ -28,11 +28,27 @@ fn lane_for(lanes: &mut Vec<Option<String>>, hash: &str, reserve_first: bool) ->
     lanes.len() - 1
 }
 
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct CommitTuple(
+    String,
+    Vec<String>,
+    String,
+    String,
+    Vec<String>,
+    String,
+    usize,
+    Vec<usize>,
+    usize,
+    Vec<usize>,
+    Vec<bool>,
+);
+
 pub(crate) fn parse_commit(
     line: &[u8],
     lanes: &mut Vec<Option<String>>,
     reserved_tip: &mut Option<String>,
-) -> Option<Vec<serde_json::Value>> {
+) -> Option<CommitTuple> {
     let fields: Vec<_> = line.split(|&byte| byte == 0).collect();
     if fields.len() != 6 || fields[0].is_empty() {
         return None;
@@ -84,19 +100,19 @@ pub(crate) fn parse_commit(
     }
     let active_lanes: Vec<_> = lanes.iter().map(Option::is_some).collect();
 
-    Some(vec![
-        serde_json::Value::String(hash.to_string()),
-        serde_json::json!(parents),
-        serde_json::Value::String(String::from_utf8_lossy(fields[2]).into_owned()),
-        serde_json::Value::String(date.to_string()),
-        serde_json::json!(commit_decorations(fields[4])),
-        serde_json::Value::String(String::from_utf8_lossy(fields[5]).into_owned()),
-        serde_json::json!(lane),
-        serde_json::json!(parent_lanes),
-        serde_json::json!(lanes.len()),
-        serde_json::json!(incoming_lanes),
-        serde_json::json!(active_lanes),
-    ])
+    Some(CommitTuple(
+        hash.to_string(),
+        parents.into_iter().map(str::to_string).collect(),
+        String::from_utf8_lossy(fields[2]).into_owned(),
+        date.to_string(),
+        commit_decorations(fields[4]).into_iter().map(str::to_string).collect(),
+        String::from_utf8_lossy(fields[5]).into_owned(),
+        lane,
+        parent_lanes,
+        lanes.len(),
+        incoming_lanes,
+        active_lanes,
+    ))
 }
 
 fn commit_decorations(mut bytes: &[u8]) -> Vec<&str> {
@@ -163,7 +179,7 @@ fn stash_bases(repo_path: &str) -> Vec<String> {
 /// Feeds `on_batch` as `git log` produces rows; returning `Err` from it stops the walk early.
 fn walk_commit_graph(
     repo_path: &str,
-    on_batch: impl FnMut(Vec<Vec<serde_json::Value>>) -> Result<(), String>,
+    on_batch: impl FnMut(Vec<CommitTuple>) -> Result<(), String>,
 ) -> Result<(), String> {
     walk_commit_graph_page(repo_path, 0, usize::MAX, on_batch).map(|_| ())
 }
@@ -173,7 +189,7 @@ pub(crate) fn walk_commit_graph_page(
     repo_path: &str,
     offset: usize,
     limit: usize,
-    mut on_batch: impl FnMut(Vec<Vec<serde_json::Value>>) -> Result<(), String>,
+    mut on_batch: impl FnMut(Vec<CommitTuple>) -> Result<(), String>,
 ) -> Result<bool, String> {
     let mut reserved_tip = reserved_lane_tip(repo_path);
     let revisions = graph_revisions(repo_path);
@@ -277,6 +293,7 @@ pub(crate) fn repository_fingerprint(repo_path: String) -> String {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CommitDetails {
     author_name: String,
@@ -313,6 +330,7 @@ pub(crate) fn commit_details(repo_path: String, hash: String) -> Result<CommitDe
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CommitSummary {
     hash: String,
@@ -322,6 +340,7 @@ pub(crate) struct CommitSummary {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RefDivergence {
     ahead: Vec<CommitSummary>,
@@ -385,6 +404,7 @@ pub(crate) fn ref_divergence(repo_path: String, reference: String, against: Stri
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TagDetails {
     tagger: String,
@@ -428,12 +448,21 @@ pub(crate) fn tag_details(repo_path: String, tag: String) -> Result<Option<TagDe
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum CommitGraphEvent {
-    Batch(Vec<Vec<serde_json::Value>>),
-    Done { has_more: bool },
+    Batch(Vec<CommitTuple>),
+    Done(GraphWindowComplete),
 }
 
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GraphWindowComplete {
+    pub(crate) has_more: bool,
+}
+
+#[git_nav_macros::ipc_command(crate::server::GraphPageArgs)]
 #[tauri::command]
 pub(crate) async fn stream_commit_graph(
     repo_path: String,
@@ -446,7 +475,7 @@ pub(crate) async fn stream_commit_graph(
                 .map_err(|error| error.to_string())
         })?;
         on_batch
-            .send(CommitGraphEvent::Done { has_more: false })
+            .send(CommitGraphEvent::Done(GraphWindowComplete { has_more: false }))
             .map_err(|error| error.to_string())
     })
     .await
@@ -520,12 +549,12 @@ mod tests {
 
         assert!(!has_more);
         assert_eq!(commits.len(), 3);
-        assert_eq!(commits[0][5], "newer");
-        assert_eq!(commits[1][0], hash);
-        assert_eq!(commits[1][1], serde_json::json!([parent]));
-        assert_eq!(commits[1][2], "Invalid \u{fffd}");
-        assert_eq!(commits[1][5], "subject \u{fffd}");
-        assert_eq!(commits[2][5], "older café");
+        assert_eq!(serde_json::to_value(&commits[0]).unwrap()[5], "newer");
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[0], hash);
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[1], serde_json::json!([parent]));
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[2], "Invalid \u{fffd}");
+        assert_eq!(serde_json::to_value(&commits[1]).unwrap()[5], "subject \u{fffd}");
+        assert_eq!(serde_json::to_value(&commits[2]).unwrap()[5], "older café");
 
         let details = details.unwrap();
         assert_eq!(details.author_name, "Invalid \u{fffd}");
@@ -640,8 +669,8 @@ mod tests {
         let commit =
             parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0first", &mut lanes, &mut None).unwrap();
 
-        assert_eq!(commit[6], 0);
-        assert_eq!(commit[7], serde_json::json!([0]));
+        assert_eq!(serde_json::to_value(&commit).unwrap()[6], 0);
+        assert_eq!(serde_json::to_value(&commit).unwrap()[7], serde_json::json!([0]));
         assert_eq!(lanes, vec![Some("b".to_string())]);
     }
 
@@ -655,10 +684,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(commit[6], 0);
-        assert_eq!(commit[7], serde_json::json!([0, 1]));
-        assert_eq!(commit[9], serde_json::json!([]));
-        assert_eq!(commit[10], serde_json::json!([true, true]));
+        assert_eq!(serde_json::to_value(&commit).unwrap()[6], 0);
+        assert_eq!(serde_json::to_value(&commit).unwrap()[7], serde_json::json!([0, 1]));
+        assert_eq!(serde_json::to_value(&commit).unwrap()[9], serde_json::json!([]));
+        assert_eq!(serde_json::to_value(&commit).unwrap()[10], serde_json::json!([true, true]));
         assert_eq!(lanes, vec![Some("b".to_string()), Some("c".to_string())]);
     }
 
@@ -668,9 +697,9 @@ mod tests {
         let commit =
             parse_commit(b"a\0\0Ada\02026-01-01T00:00:00+00:00\0\0root", &mut lanes, &mut None).unwrap();
 
-        assert_eq!(commit[8], 0);
-        assert_eq!(commit[9], serde_json::json!([0]));
-        assert_eq!(commit[10], serde_json::json!([]));
+        assert_eq!(serde_json::to_value(&commit).unwrap()[8], 0);
+        assert_eq!(serde_json::to_value(&commit).unwrap()[9], serde_json::json!([0]));
+        assert_eq!(serde_json::to_value(&commit).unwrap()[10], serde_json::json!([]));
         assert!(lanes.is_empty());
     }
 
@@ -694,10 +723,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(feature[6], 1);
-        assert_eq!(feature[7], serde_json::json!([1]));
-        assert_eq!(feature[8], 2);
-        assert_eq!(feature[10], serde_json::json!([false, true]));
+        assert_eq!(serde_json::to_value(&feature).unwrap()[6], 1);
+        assert_eq!(serde_json::to_value(&feature).unwrap()[7], serde_json::json!([1]));
+        assert_eq!(serde_json::to_value(&feature).unwrap()[8], 2);
+        assert_eq!(serde_json::to_value(&feature).unwrap()[10], serde_json::json!([false, true]));
 
         let tip = parse_commit(
             b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
@@ -706,9 +735,9 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(tip[6], 0);
-        assert_eq!(tip[7], serde_json::json!([0]));
-        assert_eq!(tip[9], serde_json::json!([]));
+        assert_eq!(serde_json::to_value(&tip).unwrap()[6], 0);
+        assert_eq!(serde_json::to_value(&tip).unwrap()[7], serde_json::json!([0]));
+        assert_eq!(serde_json::to_value(&tip).unwrap()[9], serde_json::json!([]));
         assert_eq!(reserved_tip, None);
         assert_eq!(
             lanes,
@@ -734,8 +763,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(tip[6], 0);
-        assert_eq!(tip[9], serde_json::json!([1]));
+        assert_eq!(serde_json::to_value(&tip).unwrap()[6], 0);
+        assert_eq!(serde_json::to_value(&tip).unwrap()[9], serde_json::json!([1]));
         assert_eq!(lanes, vec![Some("main-parent".to_string())]);
     }
 
@@ -751,8 +780,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(root[6], 1);
-        assert_eq!(root[10], serde_json::json!([]));
+        assert_eq!(serde_json::to_value(&root).unwrap()[6], 1);
+        assert_eq!(serde_json::to_value(&root).unwrap()[10], serde_json::json!([]));
         assert_eq!(reserved_tip.as_deref(), Some("main"));
         assert!(lanes.is_empty());
     }
@@ -769,8 +798,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(commit[6], 0);
-        assert_eq!(commit[8], 1);
+        assert_eq!(serde_json::to_value(&commit).unwrap()[6], 0);
+        assert_eq!(serde_json::to_value(&commit).unwrap()[8], 1);
         assert_eq!(lanes, vec![Some("feature-parent".to_string())]);
     }
 
@@ -840,7 +869,7 @@ mod tests {
         let subjects = batches
             .into_iter()
             .flatten()
-            .map(|commit| commit[5].as_str().unwrap().to_string())
+            .map(|commit| serde_json::to_value(&commit).unwrap()[5].as_str().unwrap().to_string())
             .collect::<Vec<_>>();
         remove_scratch_repository(&path);
 
@@ -907,7 +936,7 @@ mod tests {
         let subjects = batches
             .into_iter()
             .flatten()
-            .map(|commit| commit[5].as_str().unwrap().to_string())
+            .map(|commit| serde_json::to_value(&commit).unwrap()[5].as_str().unwrap().to_string())
             .collect::<Vec<_>>();
         fs::remove_dir_all(&path).unwrap();
 
@@ -936,7 +965,7 @@ mod tests {
         let subjects = batches
             .into_iter()
             .flatten()
-            .map(|commit| commit[5].as_str().unwrap().to_string())
+            .map(|commit| serde_json::to_value(&commit).unwrap()[5].as_str().unwrap().to_string())
             .collect::<Vec<_>>();
         let _ = fs::remove_dir_all(&detached);
         fs::remove_dir_all(&path).unwrap();
@@ -965,7 +994,7 @@ mod tests {
         let subjects = batches
             .into_iter()
             .flatten()
-            .map(|commit| commit[5].as_str().unwrap().to_string())
+            .map(|commit| serde_json::to_value(&commit).unwrap()[5].as_str().unwrap().to_string())
             .collect::<Vec<_>>();
         fs::remove_dir_all(&path).unwrap();
 

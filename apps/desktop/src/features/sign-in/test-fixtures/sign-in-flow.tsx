@@ -63,7 +63,7 @@ export function SignedInApp() {
   }, [])
   const fingerprint = useQuery({
     queryKey: ["fingerprint"],
-    queryFn: () => invoke<string>("repository_fingerprint"),
+    queryFn: () => invoke("repository_fingerprint", { repoPath: "/repo" }),
   })
   return <p>{fingerprint.data ?? "loading"}</p>
 }

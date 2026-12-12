@@ -1,4 +1,5 @@
-import type { CleanupCandidate, CleanupReason } from "./use-branch-cleanup"
+import type { CleanupCandidate } from "@/lib/generated/CleanupCandidate"
+import type { CleanupReason } from "@/lib/generated/CleanupReason"
 
 const sections: { label: string; reason: CleanupReason }[] = [
   { label: "Squash-merged pull requests", reason: "squashMergedPullRequest" },

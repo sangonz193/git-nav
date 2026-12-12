@@ -1,3 +1,6 @@
+import type { Project } from "@/lib/generated/Project"
+import type { ActiveProject } from "@/lib/generated/ActiveProject"
+import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
 import {
   queryOptions,
   useMutation,
@@ -23,13 +26,10 @@ import {
   openRepository,
   openRepositoryInNewWindow,
 } from "@/lib/navigation"
-import type { Project } from "../repository/project"
 import {
   EMPTY_WORKSPACE,
   isWorkspaceState,
   projectAfterRemoving,
-  type ActiveProject,
-  type OpenedRepository,
   type WorkspaceState,
 } from "./workspace"
 
@@ -42,13 +42,13 @@ const LAYOUT_FLUSH_TIMEOUT = 1_000
 
 export const sidebarProjectsOptions = queryOptions({
   queryKey: ["sidebar-projects"],
-  queryFn: () => invoke<Project[]>("sidebar_projects"),
+  queryFn: () => invoke("sidebar_projects"),
   refetchInterval: SIDEBAR_REFRESH_INTERVAL,
 })
 
 export const windowSessionOptions = queryOptions({
   queryKey: ["window-session"],
-  queryFn: () => invoke<WorkspaceState>("window_session"),
+  queryFn: () => invoke("window_session"),
 })
 
 function storedBrowserWorkspace() {
@@ -84,7 +84,7 @@ export function useWorkspace(
       new URLSearchParams(window.location.search).get("repository")
     ),
   )
-  const saving = useRef(Promise.resolve())
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
   const [openedRepository, setOpenedRepository] =
     useState<OpenedRepository | null>(null)
   const projects = useQuery(sidebarProjectsOptions)
@@ -108,7 +108,7 @@ export function useWorkspace(
 
   const { mutateAsync: clearWindowProject } = useMutation({
     mutationFn: (project: string) =>
-      invoke<void>("clear_window_project", { project }),
+      invoke("clear_window_project", { project }),
   })
 
   const clear = useCallback(
@@ -184,15 +184,13 @@ export function useWorkspace(
   }, [refreshProjects])
 
   const { mutateAsync: restoreRequested } = useMutation({
-    mutationFn: (path: string) =>
-      invoke<OpenedRepository>("open_repository", { path }),
+    mutationFn: (path: string) => invoke("open_repository", { path }),
   })
   const { mutateAsync: takeOpened } = useMutation({
-    mutationFn: () => invoke<OpenedRepository[]>("take_opened_repositories"),
+    mutationFn: () => invoke("take_opened_repositories"),
   })
   const { mutateAsync: saveWindow } = useMutation({
-    mutationFn: (state: WorkspaceState) =>
-      invoke<void>("save_window_project", state),
+    mutationFn: (state: WorkspaceState) => invoke("save_window_project", state),
   })
 
   const [listening, setListening] = useState(false)
@@ -313,7 +311,7 @@ export function useWorkspace(
   const { mutateAsync: remove } = useMutation({
     mutationFn: async (project: string) => {
       try {
-        await invoke<void>("remove_sidebar_project", { project })
+        await invoke("remove_sidebar_project", { project })
       } catch (error) {
         reportError("Could not remove the project")(error)
         return

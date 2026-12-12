@@ -1,3 +1,5 @@
+import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
+import type { BranchSync } from "@/lib/generated/BranchSync"
 import { createUserWinningRestore } from "@/lib/pending-restore"
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -15,8 +17,6 @@ import {
   persistedSelectionRestore,
   sameRef,
   refSelection,
-  type BranchPullRequest,
-  type BranchSync,
   type Commit,
   type DisplayRef,
   type RowWorktree,

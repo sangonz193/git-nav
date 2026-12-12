@@ -14,7 +14,7 @@ import { EmptyTile } from "../workspace/empty-tile"
 export function Launcher({ hasProjects }: { hasProjects: boolean }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false)
   const folderChoice = useMutation({
-    mutationFn: () => invoke<void>("choose_repository"),
+    mutationFn: () => invoke("choose_repository"),
   })
   const folderOpen = useMutation({ mutationFn: openRepository })
   const error = latestMutationError(folderChoice, folderOpen)

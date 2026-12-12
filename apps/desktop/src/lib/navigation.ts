@@ -1,4 +1,4 @@
-import type { OpenedRepository } from "../features/workspace/workspace"
+import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
 import { invoke, isDesktop } from "./ipc"
 
 export type WorktreeTarget = "vscode" | "terminal" | "finder"
@@ -25,20 +25,20 @@ function announceOpened(opened: OpenedRepository) {
 
 export async function openRepository(path: string) {
   if (isDesktop) {
-    return invoke<void>("open_repository", { path })
+    return invoke("open_repository", { path })
   }
-  announceOpened(await invoke<OpenedRepository>("open_repository", { path }))
+  announceOpened(await invoke("open_repository", { path }))
 }
 
 export async function openRepositoryInNewWindow(path: string) {
   if (isDesktop) {
-    return invoke<void>("open_repository_in_new_window", { path })
+    return invoke("open_repository_in_new_window", { path })
   }
   window.open(repositoryUrl(path), "_blank", "noopener")
 }
 
 export async function openWorktree(path: string, target: WorktreeTarget) {
-  return invoke<void>("open_worktree", { path, target })
+  return invoke("open_worktree", { path, target })
 }
 
 /**
@@ -47,7 +47,7 @@ export async function openWorktree(path: string, target: WorktreeTarget) {
  */
 export async function openPullRequest(url: string) {
   if (isDesktop) {
-    return invoke<void>("open_url", { url })
+    return invoke("open_url", { url })
   }
   window.open(url, "_blank", "noopener")
 }

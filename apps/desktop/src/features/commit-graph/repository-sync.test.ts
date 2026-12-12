@@ -1,10 +1,7 @@
+import type { SyncStatus } from "@/lib/generated/SyncStatus"
 import { describe, expect, test } from "bun:test"
 
-import {
-  autoFetchSetting,
-  completedKinds,
-  type SyncStatus,
-} from "./repository-sync"
+import { autoFetchSetting, completedKinds } from "./repository-sync"
 
 test("auto-fetch settings are scoped to the shared repository ID", () => {
   expect(autoFetchSetting("/first/.git")).toBe("sync.autoFetch:/first/.git")

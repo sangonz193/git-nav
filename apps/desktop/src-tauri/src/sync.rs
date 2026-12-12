@@ -33,15 +33,17 @@ const MAX_BACKOFF: Duration = Duration::from_secs(1800);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum Kind {
+pub(crate) enum SyncKind {
     Fetch,
     PullRequests,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum Reason {
+pub(crate) enum SyncReason {
     /// The user asked: runs now, whatever failed before.
     Manual,
     /// A window came to the front: only worth a run when the last one is getting old.
@@ -55,6 +57,7 @@ enum Freshness {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TrackStatus {
     pub(crate) is_running: bool,
@@ -66,6 +69,7 @@ pub(crate) struct TrackStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SyncStatus {
     pub(crate) project_id: String,
@@ -75,10 +79,12 @@ pub(crate) struct SyncStatus {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, ts(export))]
 struct SyncedEvent {
     project_id: String,
-    kind: Kind,
+    kind: SyncKind,
     status: SyncStatus,
 }
 
@@ -181,17 +187,17 @@ struct Repository {
 }
 
 impl Repository {
-    fn track(&self, kind: Kind) -> &Track {
+    fn track(&self, kind: SyncKind) -> &Track {
         match kind {
-            Kind::Fetch => &self.fetch,
-            Kind::PullRequests => &self.pull_requests,
+            SyncKind::Fetch => &self.fetch,
+            SyncKind::PullRequests => &self.pull_requests,
         }
     }
 
-    fn track_mut(&mut self, kind: Kind) -> &mut Track {
+    fn track_mut(&mut self, kind: SyncKind) -> &mut Track {
         match kind {
-            Kind::Fetch => &mut self.fetch,
-            Kind::PullRequests => &mut self.pull_requests,
+            SyncKind::Fetch => &mut self.fetch,
+            SyncKind::PullRequests => &mut self.pull_requests,
         }
     }
 
@@ -244,7 +250,7 @@ fn auto_fetch_enabled(settings: &BTreeMap<String, serde_json::Value>, project_id
         .unwrap_or(true)
 }
 
-fn emit_synced(project_id: &str, kind: Kind, status: SyncStatus) {
+fn emit_synced(project_id: &str, kind: SyncKind, status: SyncStatus) {
     if let Some(app) = APP.get() {
         let _ = app.emit(SYNCED_EVENT, SyncedEvent { project_id: project_id.to_string(), kind, status });
     }
@@ -253,21 +259,21 @@ fn emit_synced(project_id: &str, kind: Kind, status: SyncStatus) {
 /// Makes sure `kind` has run recently enough, running it when not and otherwise joining a run in
 /// progress. Answers with the outcome of the run this call waited on, or the stored one when nothing needed
 /// doing.
-fn ensure_fresh(project_id: &str, repo_path: &str, kind: Kind, freshness: Freshness) -> Result<(), String> {
+fn ensure_fresh(project_id: &str, repo_path: &str, kind: SyncKind, freshness: Freshness) -> Result<(), String> {
     ensure_fresh_with(lock_registry(), project_id, kind, freshness, || match kind {
-        Kind::Fetch => fetch_remotes(project_id, repo_path, freshness == Freshness::Now),
-        Kind::PullRequests => sync_github(repo_path),
+        SyncKind::Fetch => fetch_remotes(project_id, repo_path, freshness == Freshness::Now),
+        SyncKind::PullRequests => sync_github(repo_path),
     })
 }
 
 fn ensure_fresh_with(
     mut registry: std::sync::MutexGuard<'_, Registry>,
     project_id: &str,
-    kind: Kind,
+    kind: SyncKind,
     freshness: Freshness,
     run: impl FnOnce() -> Outcome,
 ) -> Result<(), String> {
-    let needs_manual_fetch = kind == Kind::Fetch && freshness == Freshness::Now;
+    let needs_manual_fetch = kind == SyncKind::Fetch && freshness == Freshness::Now;
     let initial_generation = registry.repositories.entry(project_id.to_string()).or_default().track(kind).generation;
     loop {
         let repository = registry.repositories.entry(project_id.to_string()).or_default();
@@ -519,7 +525,7 @@ fn start_scheduler() {
 fn tick() {
     let settings = load_settings().unwrap_or_default();
     let now = Instant::now();
-    let due: Vec<(String, String, Kind)> = {
+    let due: Vec<(String, String, SyncKind)> = {
         let mut registry = lock_registry();
         prune_watchers(&mut registry, now);
         registry.repositories.retain(|_, repository| !repository.watchers.is_empty() || repository.fetch.is_running || repository.pull_requests.is_running);
@@ -533,13 +539,13 @@ fn tick() {
                 if !repository.pull_requests.is_fresh(Freshness::Within(PULL_REQUEST_INTERVAL), now)
                     && !repository.pull_requests.is_running
                 {
-                    due.push((project_id.clone(), repo_path.clone(), Kind::PullRequests));
+                    due.push((project_id.clone(), repo_path.clone(), SyncKind::PullRequests));
                 }
                 if auto_fetch_enabled(&settings, project_id)
                     && !repository.fetch.is_fresh(Freshness::Within(FETCH_INTERVAL), now)
                     && !repository.fetch.is_running
                 {
-                    due.push((project_id.clone(), repo_path, Kind::Fetch));
+                    due.push((project_id.clone(), repo_path, SyncKind::Fetch));
                 }
                 due
             })
@@ -547,8 +553,8 @@ fn tick() {
     };
     for (project_id, repo_path, kind) in due {
         let interval = match kind {
-            Kind::Fetch => FETCH_INTERVAL,
-            Kind::PullRequests => PULL_REQUEST_INTERVAL,
+            SyncKind::Fetch => FETCH_INTERVAL,
+            SyncKind::PullRequests => PULL_REQUEST_INTERVAL,
         };
         let _ = thread::Builder::new().name(format!("repository-sync-{kind:?}")).spawn(move || {
             let _ = ensure_fresh(&project_id, &repo_path, kind, Freshness::Within(interval));
@@ -587,18 +593,18 @@ fn unwatch(client_id: &str) {
     }
 }
 
-fn refresh(repo_path: &str, reason: Reason) -> Result<SyncStatus, String> {
+fn refresh(repo_path: &str, reason: SyncReason) -> Result<SyncStatus, String> {
     let project_id = project_id(repo_path)?;
     let (fetch, pull_requests) = match reason {
-        Reason::Manual => (Some(Freshness::Now), Freshness::Now),
-        Reason::Focus => (
+        SyncReason::Manual => (Some(Freshness::Now), Freshness::Now),
+        SyncReason::Focus => (
             auto_fetch_enabled(&load_settings().unwrap_or_default(), &project_id).then_some(Freshness::Within(FOCUS_FETCH_MAX_AGE)),
             Freshness::Within(FOCUS_PULL_REQUEST_MAX_AGE),
         ),
     };
-    let fetched = fetch.map(|freshness| ensure_fresh(&project_id, repo_path, Kind::Fetch, freshness));
-    let synced = ensure_fresh(&project_id, repo_path, Kind::PullRequests, pull_requests);
-    if reason == Reason::Manual {
+    let fetched = fetch.map(|freshness| ensure_fresh(&project_id, repo_path, SyncKind::Fetch, freshness));
+    let synced = ensure_fresh(&project_id, repo_path, SyncKind::PullRequests, pull_requests);
+    if reason == SyncReason::Manual {
         if let Some(Err(error)) = fetched {
             return Err(error);
         }
@@ -623,7 +629,7 @@ pub(crate) async fn unwatch_repository(client_id: String) {
 
 #[git_nav_macros::http_command]
 #[tauri::command]
-pub(crate) async fn refresh_repository(repo_path: String, reason: Reason) -> Result<SyncStatus, String> {
+pub(crate) async fn refresh_repository(repo_path: String, reason: SyncReason) -> Result<SyncStatus, String> {
     tauri::async_runtime::spawn_blocking(move || refresh(&repo_path, reason))
         .await
         .map_err(|error| error.to_string())?
@@ -954,13 +960,13 @@ mod tests {
     fn partial_fetch_results_are_consistent_for_all_callers() {
         let project_id = format!("test-partial-run-{}", std::process::id());
         let warning = "upstream: offline".to_string();
-        let owner_result = ensure_fresh_with(lock_registry(), &project_id, Kind::Fetch, Freshness::Now, || Outcome {
+        let owner_result = ensure_fresh_with(lock_registry(), &project_id, SyncKind::Fetch, Freshness::Now, || Outcome {
             remotes: vec![("origin".to_string(), Ok(())), ("upstream".to_string(), Err("offline".to_string()))],
             ..Outcome::from_attempts(2, vec![warning.clone()])
         });
         assert_eq!(owner_result, Ok(()));
         assert_eq!(
-            ensure_fresh_with(lock_registry(), &project_id, Kind::Fetch, Freshness::Within(FETCH_INTERVAL), || {
+            ensure_fresh_with(lock_registry(), &project_id, SyncKind::Fetch, Freshness::Within(FETCH_INTERVAL), || {
                 panic!("a fresh partial success must be reused")
             }),
             owner_result
@@ -988,7 +994,7 @@ mod tests {
             })
         };
         assert_eq!(
-            ensure_fresh_with(registry, &project_id, Kind::Fetch, Freshness::Now, || {
+            ensure_fresh_with(registry, &project_id, SyncKind::Fetch, Freshness::Now, || {
                 panic!("an overlapping request must join the running fetch")
             }),
             owner_result
@@ -1001,12 +1007,12 @@ mod tests {
     fn failed_fetch_results_are_consistent_for_all_callers() {
         let project_id = format!("test-failed-run-{}", std::process::id());
         let failure = "origin: offline".to_string();
-        let owner_result = ensure_fresh_with(lock_registry(), &project_id, Kind::Fetch, Freshness::Now, || {
+        let owner_result = ensure_fresh_with(lock_registry(), &project_id, SyncKind::Fetch, Freshness::Now, || {
             Outcome::from_attempts(1, vec![failure.clone()])
         });
         assert_eq!(owner_result, Err(failure.clone()));
         assert_eq!(
-            ensure_fresh_with(lock_registry(), &project_id, Kind::Fetch, Freshness::Within(FETCH_INTERVAL), || {
+            ensure_fresh_with(lock_registry(), &project_id, SyncKind::Fetch, Freshness::Within(FETCH_INTERVAL), || {
                 panic!("a failure in backoff must be reused")
             }),
             owner_result
@@ -1028,7 +1034,7 @@ mod tests {
             })
         };
         assert_eq!(
-            ensure_fresh_with(registry, &project_id, Kind::Fetch, Freshness::Now, || {
+            ensure_fresh_with(registry, &project_id, SyncKind::Fetch, Freshness::Now, || {
                 panic!("an overlapping request must join the running fetch")
             }),
             owner_result
@@ -1048,7 +1054,7 @@ mod tests {
             let automatic = {
                 let project_id = project_id.clone();
                 thread::spawn(move || {
-                    ensure_fresh_with(lock_registry(), &project_id, Kind::Fetch, Freshness::Within(FETCH_INTERVAL), || {
+                    ensure_fresh_with(lock_registry(), &project_id, SyncKind::Fetch, Freshness::Within(FETCH_INTERVAL), || {
                         automatic_started.send(()).unwrap();
                         automatic_finished.recv_timeout(Duration::from_secs(5)).unwrap();
                         Outcome { result: automatic_result, ..Outcome::default() }
@@ -1067,7 +1073,7 @@ mod tests {
                 let request = thread::spawn(move || {
                     let registry = lock_registry();
                     manual_waiting.send(()).unwrap();
-                    ensure_fresh_with(registry, &project_id, Kind::Fetch, Freshness::Now, || {
+                    ensure_fresh_with(registry, &project_id, SyncKind::Fetch, Freshness::Now, || {
                         manual_started.send(()).unwrap();
                         manual_finished.recv_timeout(Duration::from_secs(5)).unwrap();
                         Outcome::default()

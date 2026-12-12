@@ -659,6 +659,7 @@ fn sharing_options_with_setting(
     Ok(options)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn update_sharing_setting(
     app: AppHandle,
@@ -675,27 +676,32 @@ pub(crate) fn update_sharing_setting(
     )
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn start_sharing(app: AppHandle) -> Result<server::SharingState, String> {
     start_sharing_with_arguments(&app, load_serve_arguments(&[])?)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn stop_sharing(app: AppHandle) -> Result<server::SharingState, String> {
     stop_sharing_from_app(&app)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn sharing_state(app: AppHandle) -> server::SharingState {
     active_sharing_state(&app)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn rotate_sharing_token(app: AppHandle) -> Result<server::SharingState, String> {
     let token = generated_token();
     restart_sharing_with_token(&app, token)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) fn create_pairing_code(app: AppHandle) -> Result<server::PairingCodeView, String> {
     let sharing_server = app.state::<SharingServer>();

@@ -1,3 +1,4 @@
+import type { Project } from "@/lib/generated/Project"
 import { describe, expect, test } from "bun:test"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fileURLToPath } from "node:url"
@@ -5,7 +6,6 @@ import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { TooltipProvider } from "@workspace/shadcn/components/tooltip"
-import type { Project } from "../repository/project"
 import { RepositorySidebar } from "./repository-sidebar"
 
 function worktree(path: string, branch: string, isMain: boolean) {

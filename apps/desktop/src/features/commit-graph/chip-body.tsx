@@ -1,3 +1,4 @@
+import type { PullRequestState } from "@/lib/generated/PullRequestState"
 import { cn } from "@workspace/shadcn/lib/utils"
 import {
   AppWindow,
@@ -13,7 +14,6 @@ import {
   refSyncLabel,
   splitRefLabel,
   worktreeChanges,
-  type PullRequestState,
   type RowChip,
   type RowWorktree,
 } from "./commit-graph"

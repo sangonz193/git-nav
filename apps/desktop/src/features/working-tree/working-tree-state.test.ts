@@ -1,6 +1,7 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { WorkingTree } from "@/lib/generated/WorkingTree"
 import { describe, expect, test } from "bun:test"
 
-import type { ChangedFile } from "../diff/diff-panel-state"
 import {
   amendHeadChanged,
   amendMessage,
@@ -14,7 +15,6 @@ import {
   worktreeDisplayName,
   worktreeName,
   worktreeTooltip,
-  type WorkingTree,
 } from "./working-tree-state"
 
 const file = (overrides: Partial<ChangedFile> = {}): ChangedFile => ({

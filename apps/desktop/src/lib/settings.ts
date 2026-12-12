@@ -1,3 +1,4 @@
+import type { JsonValue } from "@/lib/generated/serde_json/JsonValue"
 import { toast } from "sonner"
 import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect, useSyncExternalStore } from "react"
@@ -13,7 +14,7 @@ type ClientIdStorage = {
   setItem: (key: string, value: string) => void
 }
 
-type Setting = [key: string, value: unknown]
+type Setting = [key: string, value: JsonValue]
 
 type SettingsStoreOptions<Value, Change> = {
   apply: (
@@ -69,11 +70,11 @@ export function settingsClientId(
 }
 
 export function loadSettings() {
-  return invoke<Record<string, unknown>>("settings")
+  return invoke("settings")
 }
 
-export function saveSetting(key: string, value: unknown) {
-  return invoke<void>("set_setting", { key, value })
+export function saveSetting(key: string, value: JsonValue) {
+  return invoke("set_setting", { key, value })
 }
 
 export function createSettingsStore<Value, Change>({
@@ -86,7 +87,7 @@ export function createSettingsStore<Value, Change>({
 }: SettingsStoreOptions<Value, Change>) {
   let sharedValue: Value | null = null
   let sharedValuePromise: Promise<Value> | null = null
-  let sharedWrite = Promise.resolve()
+  let sharedWrite: Promise<unknown> = Promise.resolve()
   let sharedClientId: string | null = null
   const subscribers = new Set<() => void>()
   const pendingChanges = new Map<string, unknown>()

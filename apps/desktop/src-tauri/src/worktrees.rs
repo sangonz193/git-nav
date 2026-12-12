@@ -8,6 +8,7 @@ use crate::git::{
 };
 
 #[derive(Clone, Copy, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum PendingOperation {
     Rebase,
@@ -17,6 +18,7 @@ pub(crate) enum PendingOperation {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchOperability {
     exists: bool,
@@ -28,6 +30,7 @@ pub(crate) struct BranchOperability {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchSync {
     branch: String,
@@ -38,6 +41,7 @@ pub(crate) struct BranchSync {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorktreeStatus {
     path: String,
@@ -273,6 +277,7 @@ pub(crate) fn idle_worktree(repo_path: &str) -> Result<String, String> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RepositoryState {
     current_branch: Option<String>,

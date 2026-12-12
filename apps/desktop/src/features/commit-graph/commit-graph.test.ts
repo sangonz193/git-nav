@@ -1,3 +1,6 @@
+import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
+import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { StashEntry } from "@/lib/generated/StashEntry"
 import { describe, expect, test } from "bun:test"
 
 import {
@@ -46,11 +49,8 @@ import {
   visibleChipCount,
   worktreeChanges,
   worktreeTooltipFacts,
-  type BranchPullRequest,
-  type BranchSync,
   type Commit,
   type RowWorktree,
-  type StashEntry,
   worktreeBranchState,
 } from "./commit-graph"
 

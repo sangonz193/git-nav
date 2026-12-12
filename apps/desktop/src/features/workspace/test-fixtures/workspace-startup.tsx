@@ -1,3 +1,4 @@
+import type { ActiveProject } from "@/lib/generated/ActiveProject"
 import assert from "node:assert/strict"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { emit } from "@tauri-apps/api/event"
@@ -5,7 +6,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
 import { Window } from "happy-dom"
 import { act, useLayoutEffect } from "react"
 import { createRoot } from "react-dom/client"
-import type { ActiveProject, WorkspaceState } from "../workspace"
+import type { WorkspaceState } from "../workspace"
 
 const window = new Window()
 Object.assign(globalThis, {

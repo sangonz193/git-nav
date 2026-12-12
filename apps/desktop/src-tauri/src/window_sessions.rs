@@ -5,12 +5,14 @@ use crate::storage::{data_dir, with_locked_file, write_json_atomically};
 pub(crate) const MAIN_WINDOW: &str = "main";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ActiveProject {
     pub(crate) project: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowSession {
     pub(crate) label: String,

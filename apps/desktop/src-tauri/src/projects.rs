@@ -7,6 +7,7 @@ use crate::git::{git_output_bytes, project_id, resolve_project_id, worktree_name
 const SIDEBAR_PROJECTS_CHANGED_EVENT: &str = "sidebar-projects-changed";
 
 #[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Worktree {
     path: String,
@@ -20,6 +21,7 @@ pub(crate) struct Worktree {
 }
 
 #[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Project {
     pub(crate) id: String,
@@ -48,6 +50,7 @@ struct RecentRepositories {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DirectoryEntry {
     name: String,
@@ -56,6 +59,7 @@ pub(crate) struct DirectoryEntry {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DirectoryListing {
     path: String,
@@ -350,6 +354,7 @@ pub(crate) fn remember_repository(path: &str, app: Option<&AppHandle>) -> Result
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OpenedRepository {
     pub(crate) project: String,
@@ -368,21 +373,25 @@ fn opened_repository(project: Project, worktree: String) -> OpenedRepository {
     OpenedRepository { project: project.id, worktree }
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn sidebar_projects() -> Result<Vec<Project>, String> {
     sidebar_project_list()
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn remove_sidebar_project(app: AppHandle, project: String) -> Result<(), String> {
     remove_sidebar_project_at(&project, Some(&app))
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn project_snapshot(path: String) -> Result<Project, String> {
     project_at(&path)
 }
 
+#[git_nav_macros::ipc_command]
 #[tauri::command(async)]
 pub(crate) fn project_by_id(project: String) -> Result<Project, String> {
     project_with_id(&project)

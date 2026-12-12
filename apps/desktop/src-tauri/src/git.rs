@@ -11,6 +11,7 @@ pub(crate) const EMPTY_TREE_REF: &str = ":empty-tree";
 pub(crate) const INDEX_REF: &str = ":index";
 
 #[derive(Clone, Deserialize, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RefUpdate {
     pub(crate) reference: String,
@@ -19,6 +20,7 @@ pub(crate) struct RefUpdate {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CompletedOperation {
     pub(crate) summary: String,
@@ -26,6 +28,7 @@ pub(crate) struct CompletedOperation {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FailedOperation {
     pub(crate) message: String,
@@ -33,6 +36,7 @@ pub(crate) struct FailedOperation {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub(crate) enum OperationResult {
     Completed(CompletedOperation),

@@ -1,11 +1,44 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
 
-import { invoke, onUnauthorized } from "./ipc"
+import { invoke, onUnauthorized, stream } from "./ipc"
 
 const originalFetch = globalThis.fetch
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+})
+
+test("streams a browser graph window with optional paging", () => {
+  const originalEventSource = globalThis.EventSource
+  const events = new EventTarget()
+  const close = mock()
+  const open = mock()
+  globalThis.EventSource = class {
+    constructor(url: string) {
+      open(url)
+    }
+    addEventListener = events.addEventListener.bind(events)
+    close = close
+  } as unknown as typeof EventSource
+
+  try {
+    const result = mock()
+    stream(
+      "stream_commit_graph",
+      { repoPath: "/repo", offset: 2000, limit: undefined },
+      mock(),
+      mock(),
+      ({ hasMore }) => result(hasMore),
+    )
+    expect(open).toHaveBeenCalledWith(
+      "/api/stream_commit_graph?repoPath=%2Frepo&offset=2000",
+    )
+    events.dispatchEvent(new MessageEvent("done", { data: '{"hasMore":true}' }))
+    expect(result).toHaveBeenCalledWith(true)
+    expect(close).toHaveBeenCalledTimes(1)
+  } finally {
+    globalThis.EventSource = originalEventSource
+  }
 })
 
 describe("invoke", () => {
@@ -22,7 +55,7 @@ describe("invoke", () => {
 
     const saving = invoke(
       "save_project_layout",
-      { project: "/repo/.git" },
+      { project: "/repo/.git", clientId: "browser", layout: null },
       { keepalive: true },
     )
 
@@ -42,21 +75,21 @@ describe("invoke", () => {
     )
 
     try {
-      await expect(invoke("repository_fingerprint")).rejects.toThrow(
-        "Request failed",
-      )
+      await expect(
+        invoke("repository_fingerprint", { repoPath: "/repo" }),
+      ).rejects.toThrow("Request failed")
       expect(unauthorized).not.toHaveBeenCalled()
 
       status = 401
-      await expect(invoke("repository_fingerprint")).rejects.toThrow(
-        "Request failed",
-      )
+      await expect(
+        invoke("repository_fingerprint", { repoPath: "/repo" }),
+      ).rejects.toThrow("Request failed")
       expect(unauthorized).toHaveBeenCalledTimes(1)
 
       stopListening()
-      await expect(invoke("repository_fingerprint")).rejects.toThrow(
-        "Request failed",
-      )
+      await expect(
+        invoke("repository_fingerprint", { repoPath: "/repo" }),
+      ).rejects.toThrow("Request failed")
       expect(unauthorized).toHaveBeenCalledTimes(1)
     } finally {
       stopListening()

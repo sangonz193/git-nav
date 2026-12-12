@@ -8,6 +8,7 @@ use crate::git::{
 use crate::images::{IMAGE_PREVIEW_LIMIT, ImageSource};
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChangedFile {
     pub(crate) status: String,
@@ -34,6 +35,7 @@ pub(crate) struct FileStat {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileDiff {
     pub(crate) old_file_name: Option<String>,
@@ -46,6 +48,7 @@ pub(crate) struct FileDiff {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BinaryContent {
     pub(crate) size: u64,
@@ -156,6 +159,7 @@ const NUMSTAT_ARGUMENTS: [&str; 5] = ["diff", "--no-ext-diff", "--find-renames",
 const DIFF_STAT_ARGUMENTS: [&str; 7] = ["diff", "--no-ext-diff", "--find-renames", "--raw", "--abbrev=40", "--numstat", "-z"];
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DiffStatFile {
     path: String,

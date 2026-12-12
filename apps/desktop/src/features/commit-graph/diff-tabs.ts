@@ -1,3 +1,4 @@
+import type { StashEntry } from "@/lib/generated/StashEntry"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
 import { panelId } from "@/lib/panel-id"
@@ -10,7 +11,6 @@ import {
   type CommitSelection,
   type DisplayRef,
   type RowWorktree,
-  type StashEntry,
 } from "./commit-graph"
 import {
   branchRangeTitle,
@@ -20,8 +20,6 @@ import {
 } from "../diff/diff-title"
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 import { rangeBaseHash } from "./selection-diff"
-
-type BranchSelection = { baseRef: string; headRef: string }
 
 export function diffTabs({
   containerApi,
@@ -45,7 +43,7 @@ export function diffTabs({
       const selection =
         baseRef ?
           { baseRef, headRef: refRevision(ref) }
-        : await invoke<BranchSelection>("select_branch_range", {
+        : await invoke("select_branch_range", {
             repoPath,
             reference: refRevision(ref),
           })

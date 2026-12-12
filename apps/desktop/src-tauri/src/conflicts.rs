@@ -9,6 +9,7 @@ const MINIMUM_MERGE_TREE_WITH_BASE_VERSION: (u32, u32) = (2, 40);
 const MINIMUM_MERGE_TREE_WITH_TREE_INPUTS_VERSION: (u32, u32) = (2, 45);
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PredictedConflict {
     commit: String,
@@ -17,6 +18,7 @@ pub(crate) struct PredictedConflict {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub(crate) enum ConflictPrediction {
     Clean,

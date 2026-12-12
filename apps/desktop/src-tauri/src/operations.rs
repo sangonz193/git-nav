@@ -210,6 +210,7 @@ pub(crate) fn run_worktree_operation(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CheckoutOptions {
     create: Option<String>,
@@ -277,6 +278,7 @@ pub(crate) async fn checkout_ref(repo_path: String, reference: String, options: 
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PushOptions {
     remote: String,
@@ -382,6 +384,7 @@ pub(crate) async fn pull_branch(repo_path: String, branch: String) -> Result<Ope
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MergeOptions {
     mode: String,
@@ -500,6 +503,7 @@ pub(crate) async fn merge_ref(repo_path: String, source: String, into: String, o
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchOptions {
     checkout: bool,

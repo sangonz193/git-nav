@@ -1,3 +1,4 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
 import {
   measureElement,
   observeElementOffset,
@@ -22,7 +23,6 @@ import {
   type FileTreeSection,
 } from "./diff-file-tree-state"
 import { statusLetter, type FileTreeNode } from "./diff-files"
-import type { ChangedFile } from "./diff-panel-state"
 import { FileStat, FileStatusLetter } from "./file-stat"
 import type { useFileTreeFolds } from "./use-file-tree-folds"
 

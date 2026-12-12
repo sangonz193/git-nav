@@ -1,4 +1,15 @@
-import { invoke } from "@/lib/ipc"
+import type { RefKind } from "@/lib/generated/RefKind"
+import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { OperationResult } from "@/lib/generated/OperationResult"
+import type { RepositoryState } from "@/lib/generated/RepositoryState"
+import type { BranchOperability } from "@/lib/generated/BranchOperability"
+import type { ConflictPrediction } from "@/lib/generated/ConflictPrediction"
+import {
+  invoke,
+  type Command,
+  type CommandArgs,
+  type CommandResult,
+} from "@/lib/ipc"
 import {
   AppWindow,
   Archive,
@@ -27,44 +38,12 @@ import {
   remoteBranchName,
   type Commit,
   type CommitSelection,
-  type PendingOperation,
-  type RefKind,
   type RefSelection,
   type Selection,
-  type StashEntry,
 } from "./commit-graph"
 
 export type Block = { reason: string }
 export type Warning = { files?: string[]; message: string }
-export type RefUpdate = { after: string; before: string; reference: string }
-export type CompletedOperation = { summary: string; updates: RefUpdate[] }
-export type OperationResult =
-  | (CompletedOperation & { outcome: "completed" })
-  | { files: string[]; message: string; outcome: "failed" }
-export type RepositoryState = {
-  currentBranch: string | null
-  defaultBranch: string | null
-  defaultBranchOverride: string | null
-  headSha: string | null
-  isDetached: boolean
-  isDirty: boolean
-  pendingOperation: PendingOperation | null
-  remote: string | null
-  remotes: string[]
-}
-export type BranchOperationState = {
-  exists: boolean
-  isCurrentWorktree: boolean
-  isDirty: boolean
-  pendingOperation: PendingOperation | null
-  sha: string | null
-  worktreePath: string | null
-}
-export type ConflictPrediction =
-  | { outcome: "clean" }
-  | { commit: string; files: string[]; outcome: "conflicts"; subject: string }
-  | { commit: string; outcome: "empty"; subject: string }
-  | { outcome: "unknown"; reason: string }
 
 export type Operand =
   Selection | { entry: StashEntry; kind: "stash" } | { kind: "worktree" }
@@ -94,7 +73,7 @@ export type Field =
   | { initial?: boolean; key: string; kind: "toggle"; label: string }
 export type Values = Record<string, string>
 export type OperationState = {
-  branch: BranchOperationState | null
+  branch: BranchOperability | null
   mergeBase: string | null
   prediction: ConflictPrediction | null
 }
@@ -108,10 +87,10 @@ export type PredictionRequest =
   | { base: string; kind: "cherryPick" | "revert"; onto: string; tip: string }
   | { into: string; kind: "merge"; source: string }
 export type Plan = {
-  argv: string[]
-  args: Record<string, unknown>
-  command: string
-}
+  [C in Command]: CommandResult<C> extends OperationResult ?
+    { argv: string[]; args: Omit<CommandArgs<C>, "repoPath">; command: C }
+  : never
+}[Command]
 // A menu names what it acts on once, in its header, so the operations on it read as verbs and group by what
 // they do to the repository. The selection group names the graph selection the same way, so its operations
 // read as verbs too.
@@ -1855,7 +1834,7 @@ export function predictionKey(repoPath: string, request: PredictionRequest) {
 
 function predictionInvocation(repoPath: string, request: PredictionRequest) {
   if (request.kind === "rebase") {
-    return invoke<ConflictPrediction>("predict_rebase_conflicts", {
+    return invoke("predict_rebase_conflicts", {
       repoPath,
       branch: request.branch,
       onto: request.onto,
@@ -1863,13 +1842,13 @@ function predictionInvocation(repoPath: string, request: PredictionRequest) {
     })
   }
   if (request.kind === "merge") {
-    return invoke<ConflictPrediction>("predict_merge_conflicts", {
+    return invoke("predict_merge_conflicts", {
       repoPath,
       source: request.source,
       into: request.into,
     })
   }
-  return invoke<ConflictPrediction>(
+  return invoke(
     request.kind === "revert" ?
       "predict_revert_conflicts"
     : "predict_cherry_pick_conflicts",

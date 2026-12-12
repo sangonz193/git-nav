@@ -1,3 +1,5 @@
+import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { Comparison } from "@/lib/generated/Comparison"
 import type {
   DiffPanelParams,
   DiffPanelUserPreferences,
@@ -22,20 +24,6 @@ const IMAGE_EXTENSIONS = new Set([
   "avif",
   "svg",
 ])
-
-export type ChangedFile = {
-  status: string
-  oldPath: string | null
-  newPath: string | null
-  oldOid: string | null
-  newOid: string | null
-  additions: number
-  deletions: number
-  isBinary: boolean
-  splitRows: number
-  unifiedRows: number
-  hunkRows: number
-}
 
 export function fileName(file: ChangedFile) {
   return file.newPath ?? file.oldPath ?? "Unknown file"
@@ -200,12 +188,6 @@ export function carriedKeys(held: ReadonlySet<string>, keys: Iterable<string>) {
     return held
   }
   return new Set([...held].filter((key) => listed.has(key)))
-}
-
-export type Comparison = {
-  baseSha: string
-  headSha: string
-  files: ChangedFile[]
 }
 
 // The working tree has no commit to compare, so it always counts as changed. Attributes such as `-diff` can

@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Arc,
     time::SystemTime,
@@ -33,8 +33,7 @@ use crate::{
         directory_listing, open_repository_at, project_at, project_with_id,
         remove_sidebar_project_at, sidebar_project_list,
     },
-    graph::walk_commit_graph_page,
-    desktop::launch_worktree,
+    graph::{walk_commit_graph_page, GraphWindowComplete},
 };
 
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
@@ -84,15 +83,8 @@ pub(crate) fn ok<T: serde::Serialize>(value: T) -> CommandResult {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PathArg {
-    path: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WorktreeArgs {
-    path: String,
-    target: String,
+struct PathArg<T> {
+    path: T,
 }
 
 /// Git work is blocking, so each command runs on the blocking pool rather than stalling the runtime.
@@ -133,7 +125,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
         IpcCommand::command_line_link | IpcCommand::install_command_line_link => {
             Exposure::DesktopOnly
         }
-        IpcCommand::open_worktree => Exposure::Api(post(open_worktree)),
+        IpcCommand::open_worktree => Exposure::Api(post(crate::desktop::__http_open_worktree)),
         IpcCommand::open_url => Exposure::DesktopOnly,
         IpcCommand::project_snapshot => Exposure::Api(post(project_snapshot)),
         IpcCommand::project_by_id => Exposure::Api(post(project_by_id)),
@@ -212,6 +204,7 @@ fn exposure(command: &IpcCommand) -> Exposure {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SharingState {
     pub sharing: bool,
@@ -223,6 +216,7 @@ pub(crate) struct SharingState {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PairingCodeView {
     code: String,
@@ -330,7 +324,7 @@ fn bind(options: Options, pairing: Option<Pairing>) -> Result<BoundServer, Strin
 
     // Only the browser needs a folder picker; the desktop app uses the native dialog.
     let mut api = Router::new()
-        .route("/list_directory", post(list_directory))
+        .route("/list_directory", post(__http_list_directory))
         // The desktop app reaches the same images through its own URI scheme.
         .route("/diff_image/{token}", get(diff_image))
         .route("/session", get(session))
@@ -753,7 +747,7 @@ async fn save_project_layout(Json(args): Json<SaveProjectLayoutArgs>) -> Command
     )
 }
 
-async fn project_snapshot(Json(args): Json<PathArg>) -> CommandResult {
+async fn project_snapshot(Json(args): Json<PathArg<Option<String>>>) -> CommandResult {
     let path = args.path.unwrap_or_default();
     ok(project_at(&path)?)
 }
@@ -762,17 +756,13 @@ async fn project_by_id(Json(args): Json<ProjectArg>) -> CommandResult {
     ok(blocking(move || project_with_id(&args.project)).await?)
 }
 
-async fn open_repository(Json(args): Json<PathArg>) -> CommandResult {
-    ok(open_repository_at(&args.path.unwrap_or_default(), None)?)
+async fn open_repository(Json(args): Json<PathArg<String>>) -> CommandResult {
+    ok(open_repository_at(&args.path, None)?)
 }
 
-async fn open_worktree(Json(args): Json<WorktreeArgs>) -> CommandResult {
-    launch_worktree(&args.path, &args.target)?;
-    ok(json!({ "path": args.path }))
-}
-
-async fn list_directory(Json(args): Json<PathArg>) -> CommandResult {
-    ok(blocking(move || directory_listing(args.path.as_deref())).await?)
+#[git_nav_macros::http_command]
+fn list_directory(path: Option<String>) -> Result<crate::projects::DirectoryListing, String> {
+    directory_listing(path.as_deref())
 }
 
 async fn diff_image(Path(token): Path<String>) -> Response {
@@ -782,66 +772,31 @@ async fn diff_image(Path(token): Path<String>) -> Response {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
+pub(crate) struct GraphPageArgs {
+    repo_path: String,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
 
 /// Streams commit batches as SSE, standing in for the Tauri `Channel` the desktop app uses.
-async fn stream_commit_graph(Query(args): Query<HashMap<String, String>>) -> Response {
-    let Some(repo_path) = args.get("repoPath").cloned() else {
-        return (StatusCode::BAD_REQUEST, "repoPath is required.").into_response();
-    };
-    let offset = match args.get("offset").map(|value| value.parse::<usize>()) {
-        Some(Ok(value)) => value,
-        Some(Err(_)) => return (StatusCode::BAD_REQUEST, "offset must be a non-negative integer.").into_response(),
-        None => 0,
-    };
-    let limit = match args.get("limit").map(|value| value.parse::<usize>()) {
-        Some(Ok(0) | Err(_)) => return (StatusCode::BAD_REQUEST, "limit must be a positive integer.").into_response(),
-        Some(Ok(value)) => value,
-        None => 2_000,
-    };
+async fn stream_commit_graph(Query(page): Query<GraphPageArgs>) -> Response {
+    if page.limit == Some(0) {
+        return (StatusCode::BAD_REQUEST, "limit must be a positive integer.").into_response();
+    }
 
     let (sender, receiver) = mpsc::channel::<String>(4);
     tokio::task::spawn_blocking(move || {
-        let result = walk_commit_graph_page(&repo_path, offset, limit, |batch| {
+        let result = walk_commit_graph_page(&page.repo_path, page.offset.unwrap_or(0), page.limit.unwrap_or(2_000), |batch| {
             let payload = serde_json::to_string(&batch).map_err(|error| error.to_string())?;
             sender
                 .blocking_send(format!("event: batch\ndata: {payload}\n\n"))
                 .map_err(|_| "The client disconnected.".to_string())
         });
         let closing = match result {
-            Ok(has_more) => format!("event: done\ndata: {{\"hasMore\":{has_more}}}\n\n"),
+            Ok(has_more) => format!("event: done\ndata: {}\n\n", json!(GraphWindowComplete { has_more })),
             Err(error) => {
                 let error = serde_json::to_string(&error).unwrap_or_else(|_| "\"\"".to_string());
                 format!("event: failed\ndata: {error}\n\n")
@@ -990,6 +945,17 @@ mod tests {
 
     fn http_get(port: u16, path: &str) -> (String, Vec<u8>) {
         http(port, &format!("GET {path}"), "", "")
+    }
+
+    #[test]
+    fn rejects_invalid_graph_page_arguments() {
+        let server = start(local_options(0), |_| {}).unwrap();
+        let port = server.state().port.unwrap();
+        for query in ["offset=1", "repoPath=/repo&offset=-1", "repoPath=/repo&limit=bad", "repoPath=/repo&limit=0", "repoPath=/repo&offset=1&offset=2"] {
+            let (head, _) = http_get(port, &format!("/api/stream_commit_graph?{query}"));
+            assert!(head.starts_with("HTTP/1.1 400"), "{query}: {head}");
+        }
+        assert!(server.stop());
     }
 
     fn http(port: u16, request_line: &str, headers: &str, body: &str) -> (String, Vec<u8>) {

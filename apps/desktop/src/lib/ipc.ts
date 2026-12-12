@@ -4,10 +4,24 @@ import {
   invoke as invokeTauri,
 } from "@tauri-apps/api/core"
 
+import type { CommandMap } from "./generated/CommandMap"
+
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
-type Args = Record<string, unknown>
+export type Command = keyof CommandMap
+export type CommandArgs<C extends Command> = CommandMap[C]["args"]
+export type CommandResult<C extends Command> = CommandMap[C]["result"]
+
+type StreamCommand = {
+  [C in Command]: CommandMap[C] extends { event: unknown } ? C : never
+}[Command]
+type InvokeCommand = Exclude<Command, StreamCommand>
+type StreamEvent<C extends StreamCommand> = CommandMap[C]["event"]
+type Payload<T, Key extends string> = T extends Record<Key, infer P> ? P : never
+type Batch<C extends StreamCommand> = Payload<StreamEvent<C>, "batch">
+type Done<C extends StreamCommand> = Payload<StreamEvent<C>, "done">
+
 type InvokeOptions = { keepalive?: boolean }
 
 export const UNREACHABLE =
@@ -23,7 +37,7 @@ export function onUnauthorized(listener: () => void) {
 
 async function invokeHttp<T>(
   command: string,
-  args: Args,
+  args: Record<string, unknown>,
   options: InvokeOptions,
 ): Promise<T> {
   let response: Response
@@ -56,14 +70,17 @@ async function invokeHttp<T>(
   return response.json() as Promise<T>
 }
 
-export function invoke<T>(
-  command: string,
-  args: Args = {},
-  options: InvokeOptions = {},
-): Promise<T> {
+export function invoke<C extends InvokeCommand>(
+  command: C,
+  ...[args, options = {}]: Record<never, never> extends (
+    CommandArgs<NoInfer<C>>
+  ) ?
+    [args?: CommandArgs<NoInfer<C>>, options?: InvokeOptions]
+  : [args: CommandArgs<NoInfer<C>>, options?: InvokeOptions]
+) {
   return isDesktop ?
-      invokeTauri<T>(command, args)
-    : invokeHttp<T>(command, args, options)
+      invokeTauri<CommandResult<C>>(command, args ?? {})
+    : invokeHttp<CommandResult<C>>(command, args ?? {}, options)
 }
 
 /** Where an image token minted by `diff_file` can be fetched from on this transport. */
@@ -77,24 +94,26 @@ export function imageUrl(token: string) {
  * Delivers batches from a long-running command: a Tauri `Channel` on desktop, Server-Sent Events in
  * the browser. Returns a disposer that stops delivery to the caller.
  */
-export function stream<T, Done>(
-  command: string,
-  args: Args,
-  onBatch: (batch: T) => void,
+export function stream<C extends StreamCommand>(
+  command: C,
+  args: CommandArgs<NoInfer<C>>,
+  onBatch: (batch: Batch<NoInfer<C>>) => void,
   onError: (message: string) => void,
-  onDone: (data: Done) => void,
-): () => void {
+  onDone: (data: Done<NoInfer<C>>) => void,
+) {
   if (isDesktop) {
     let disposed = false
-    const channel = new Channel<{ batch: T } | { done: Done }>((event) => {
-      if (disposed) return
-      if ("done" in event) {
-        disposed = true
-        onDone(event.done)
-      } else {
-        onBatch(event.batch)
-      }
-    })
+    const channel = new Channel<{ batch: Batch<C> } | { done: Done<C> }>(
+      (event) => {
+        if (disposed) return
+        if ("done" in event) {
+          disposed = true
+          onDone(event.done)
+        } else {
+          onBatch(event.batch)
+        }
+      },
+    )
     invokeTauri(command, { ...args, onBatch: channel }).catch(
       (message: unknown) => {
         if (disposed) return
@@ -108,11 +127,13 @@ export function stream<T, Done>(
   }
 
   const query = new URLSearchParams(
-    Object.entries(args).map(([key, value]) => [key, String(value)]),
+    Object.entries(args)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, String(value)]),
   )
   const source = new EventSource(`/api/${command}?${query}`)
   source.addEventListener("batch", (event) =>
-    onBatch(JSON.parse(event.data) as T),
+    onBatch(JSON.parse(event.data) as Batch<C>),
   )
   source.addEventListener("failed", (event) => {
     source.close()
@@ -120,7 +141,7 @@ export function stream<T, Done>(
   })
   source.addEventListener("done", (event) => {
     source.close()
-    onDone(JSON.parse(event.data) as Done)
+    onDone(JSON.parse(event.data) as Done<C>)
   })
   // EventSource retries on its own, which would restart the whole walk after a clean finish.
   source.onerror = () => {

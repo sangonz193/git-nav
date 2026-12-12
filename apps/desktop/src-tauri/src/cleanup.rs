@@ -13,6 +13,7 @@ use crate::pull_requests::{
 };
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchCleanup {
     candidates: Vec<String>,
@@ -21,6 +22,7 @@ pub(crate) struct BranchCleanup {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum CleanupReason {
     SquashMergedPullRequest,
@@ -29,6 +31,7 @@ pub(crate) enum CleanupReason {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CleanupCandidate {
     pub(crate) branch: String,
@@ -40,6 +43,7 @@ pub(crate) struct CleanupCandidate {
 }
 
 #[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CleanupOptions {
     pub(crate) delete_merged_pull_request_branches: bool,

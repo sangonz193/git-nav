@@ -1,20 +1,5 @@
-export type SyncKind = "fetch" | "pullRequests"
-
-export type SyncReason = "manual" | "focus"
-
-export type TrackStatus = {
-  isRunning: boolean
-  completedAt: number | null
-  succeededAt: number | null
-  error: string | null
-}
-
-export type SyncStatus = {
-  projectId: string
-  autoFetch: boolean
-  fetch: TrackStatus
-  pullRequests: TrackStatus
-}
+import type { SyncKind } from "@/lib/generated/SyncKind"
+import type { SyncStatus } from "@/lib/generated/SyncStatus"
 
 export const SYNCED_EVENT = "repository-synced"
 export function autoFetchSetting(projectId: string) {

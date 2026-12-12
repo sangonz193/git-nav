@@ -47,7 +47,18 @@ pub(crate) struct GithubRepositoryRef {
     full_name: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+enum PullRequestState {
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BranchPullRequest {
     branch: String,
@@ -55,7 +66,7 @@ pub(crate) struct BranchPullRequest {
     host: String,
     repository: String,
     number: i64,
-    state: String,
+    state: PullRequestState,
     title: String,
     url: String,
 }
@@ -707,23 +718,23 @@ fn hydrate_head_repositories(
     Ok(rate_limit)
 }
 
-fn pull_request_state(state: &str, is_draft: bool, merged_at: Option<&str>) -> &'static str {
+fn pull_request_state(state: &str, is_draft: bool, merged_at: Option<&str>) -> PullRequestState {
     if merged_at.is_some() {
-        "merged"
+        PullRequestState::Merged
     } else if state != "open" {
-        "closed"
+        PullRequestState::Closed
     } else if is_draft {
-        "draft"
+        PullRequestState::Draft
     } else {
-        "open"
+        PullRequestState::Open
     }
 }
 
-fn pull_request_rank(state: &str) -> u8 {
+fn pull_request_rank(state: PullRequestState) -> u8 {
     match state {
-        "open" | "draft" => 2,
-        "merged" => 1,
-        _ => 0,
+        PullRequestState::Open | PullRequestState::Draft => 2,
+        PullRequestState::Merged => 1,
+        PullRequestState::Closed => 0,
     }
 }
 
@@ -736,7 +747,7 @@ fn rank_branch_pull_requests(host: &str, repository: &str, remote: &str, rows: V
     for (branch, number, state, is_draft, merged_at, title) in rows {
         let state = pull_request_state(&state, is_draft, merged_at.as_deref());
         if best.get(&branch).is_some_and(|current| {
-            (pull_request_rank(&current.state), current.number) > (pull_request_rank(state), number)
+            (pull_request_rank(current.state), current.number) > (pull_request_rank(state), number)
         }) {
             continue;
         }
@@ -747,7 +758,7 @@ fn rank_branch_pull_requests(host: &str, repository: &str, remote: &str, rows: V
             host: host.to_string(),
             repository: repository.to_string(),
             number,
-            state: state.to_string(),
+            state,
             title,
             url,
         });
@@ -1718,6 +1729,7 @@ mod tests {
 
         let pull_requests = rank_branch_pull_requests("github.com", "octocat/hello-world", "origin", rows);
 
+        assert_eq!(serde_json::to_value(&pull_requests[0]).unwrap()["state"], "draft");
         assert_eq!(
             pull_requests,
             vec![BranchPullRequest {
@@ -1726,7 +1738,7 @@ mod tests {
                 host: "github.com".to_string(),
                 repository: "octocat/hello-world".to_string(),
                 number: 2,
-                state: "draft".to_string(),
+                state: PullRequestState::Draft,
                 title: "Draft".to_string(),
                 url: "https://github.com/octocat/hello-world/pull/2".to_string(),
             }]
@@ -1744,6 +1756,6 @@ mod tests {
         let pull_requests = rank_branch_pull_requests("github.com", "octocat/hello-world", "origin", rows);
 
         assert_eq!(pull_requests[0].number, 7);
-        assert_eq!(pull_requests[0].state, "merged");
+        assert_eq!(pull_requests[0].state, PullRequestState::Merged);
     }
 }
