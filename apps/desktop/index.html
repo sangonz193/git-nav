@@ -21,7 +21,10 @@
         }
 
         applyTheme()
-        root.toggleAttribute("data-translucent", params.has("translucent"))
+        root.toggleAttribute(
+          "data-translucent",
+          params.has("translucent") || window.__GIT_NAV_TRANSLUCENT__ === true,
+        )
         systemTheme.addEventListener("change", applyTheme)
 
         // Only a launch from the home screen comes in behind the system splash; a reload shows the loading mark.

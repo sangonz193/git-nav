@@ -10,6 +10,7 @@ function loadSplash({
   prefersColorScheme = "light",
   mode = "production",
   search = "",
+  initializationScript = "",
 } = {}) {
   const params = new URLSearchParams(search)
   if (installed) params.set("installed", "")
@@ -31,6 +32,7 @@ function loadSplash({
         : "not all"
       : query,
     )
+  window.eval(initializationScript)
   window.document.write(html.replaceAll("%MODE%", mode))
   return window
 }
@@ -171,6 +173,19 @@ test.each(["light", "dark"])(
     }
   },
 )
+
+test("native windows can set translucency before the splash", async () => {
+  const window = loadSplash({
+    initializationScript: "window.__GIT_NAV_TRANSLUCENT__ = true",
+  })
+  try {
+    expect(
+      window.document.documentElement.hasAttribute("data-translucent"),
+    ).toBe(true)
+  } finally {
+    await window.happyDOM.close()
+  }
+})
 
 test.each(["demo", "production"])(
   "%s updates the theme when the color preference changes",

@@ -1,14 +1,13 @@
 use serde::Deserialize;
 use std::{collections::HashMap, collections::HashSet, path::PathBuf, sync::Mutex};
-use tauri::{
-    AppHandle, Emitter, Manager, Theme, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent, window::Color,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+#[cfg(not(target_os = "macos"))]
+use tauri::{Theme, window::Color};
 use tauri_plugin_dialog::DialogExt;
 #[cfg(target_os = "macos")]
 use tauri::{
     menu::IsMenuItem, menu::Menu, menu::MenuItem, menu::MenuItemKind, menu::PredefinedMenuItem,
-    menu::Submenu,
+    menu::Submenu, utils::config::WindowEffectsConfig, window::Effect,
 };
 use crate::storage::{
     SETTING_CHANGED_EVENT, SettingChanged, load_settings, save_setting_at_then, settings_path,
@@ -197,17 +196,12 @@ pub(crate) fn zoom(app: AppHandle, direction: ZoomDirection) -> Result<(), Strin
 
 /// The two `html` background colours from index.html, so a window carries the page's own surface from the
 /// moment it appears rather than the platform default.
+#[cfg(not(target_os = "macos"))]
 fn theme_background(theme: Theme) -> Color {
     match theme {
         Theme::Dark => Color(19, 19, 19, 255),
         _ => Color(255, 255, 255, 255),
     }
-}
-
-fn set_theme_background(window: &WebviewWindow, theme: Theme) -> Result<(), String> {
-    window
-        .set_background_color(Some(theme_background(theme)))
-        .map_err(|error| error.to_string())
 }
 
 fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
@@ -216,8 +210,10 @@ fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
         .app_handle()
         .set_activation_policy(tauri::ActivationPolicy::Regular)
         .map_err(|error| error.to_string())?;
-    let theme = window.theme().unwrap_or(Theme::Light);
-    set_theme_background(window, theme)?;
+    #[cfg(not(target_os = "macos"))]
+    window
+        .set_background_color(Some(theme_background(window.theme().unwrap_or(Theme::Light))))
+        .map_err(|error| error.to_string())?;
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
     if let Err(error) = disable_browser_accelerator_keys(window) {
         log::error!("Could not disable browser accelerator keys: {error}");
@@ -233,21 +229,6 @@ fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
     }
     window.set_focus().map_err(|error| error.to_string())
 }
-
-#[cfg(target_os = "macos")]
-fn watch_window_theme(window: &WebviewWindow) {
-    let window = window.clone();
-    window.clone().on_window_event(move |event| {
-        if let WindowEvent::ThemeChanged(theme) = event {
-            if let Err(error) = set_theme_background(&window, theme.clone()) {
-                log::error!("Could not update the window background for the system theme: {error}");
-            }
-        }
-    });
-}
-
-#[cfg(not(target_os = "macos"))]
-fn watch_window_theme(_: &WebviewWindow) {}
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn reload_window(window: &WebviewWindow) {
@@ -520,11 +501,17 @@ fn create_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> 
         .cloned()
         .ok_or_else(|| "Could not find the window configuration.".to_string())?;
     config.label = label.to_string();
-    let window = WebviewWindowBuilder::from_config(app, &config)
-        .map_err(|error| error.to_string())?
-        .build()
+    let builder = WebviewWindowBuilder::from_config(app, &config)
         .map_err(|error| error.to_string())?;
-    watch_window_theme(&window);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .transparent(true)
+        .effects(WindowEffectsConfig {
+            effects: vec![Effect::UnderWindowBackground],
+            ..Default::default()
+        })
+        .initialization_script("window.__GIT_NAV_TRANSLUCENT__ = true");
+    let window = builder.build().map_err(|error| error.to_string())?;
     watch_sharing_close(&window);
     watch_window_session(&window);
     #[cfg(any(target_os = "windows", target_os = "linux"))]
