@@ -1207,6 +1207,16 @@ async function testMenus(
   const dialog = () => window.document.querySelector('[role="alertdialog"]')
   await waitUntil(() => Boolean(dialog()))
   assert.ok(dialog()!.textContent.includes("Revert 3 commits on release"))
+  assert.ok(
+    dialog()!.classList.contains(
+      "max-md:top-[calc(var(--titlebar-height)+1rem)]",
+    ),
+  )
+  assert.ok(
+    dialog()!.classList.contains(
+      "max-md:max-h-[calc(100%-var(--titlebar-height)-2rem)]",
+    ),
+  )
 }
 
 async function testRefresh() {

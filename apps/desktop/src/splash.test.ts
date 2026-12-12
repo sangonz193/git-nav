@@ -187,6 +187,87 @@ test("native windows can set translucency before the splash", async () => {
   }
 })
 
+const macosWindow = "window.__GIT_NAV_MACOS_TITLEBAR__ = true"
+
+function nativeTitlebarState(zoom: number, fullscreen: boolean) {
+  return `window.__GIT_NAV_TITLEBAR_STATE__ = ${JSON.stringify({ zoom, fullscreen })}`
+}
+
+test.each([
+  ["production", "", false],
+  ["production", "window.__GIT_NAV_TRANSLUCENT__ = true", false],
+  ["demo", macosWindow, false],
+  ["production", macosWindow, true],
+])(
+  "%s splash creates a drag strip only for a native macOS window",
+  async (mode, initializationScript, hasStrip) => {
+    const window = loadSplash({
+      mode,
+      initializationScript,
+      search: "translucent",
+    })
+    try {
+      const strip = window.document.querySelector("[data-tauri-drag-region]")
+      expect(Boolean(strip)).toBe(hasStrip)
+      expect(
+        window
+          .getComputedStyle(window.document.documentElement)
+          .getPropertyValue("--titlebar-height"),
+      ).toBe("0px")
+      expect(
+        window.document
+          .getElementById("root")
+          ?.classList.contains("pt-(--titlebar-height)"),
+      ).toBe(true)
+      if (strip) {
+        expect(window.getComputedStyle(strip).display).toBe("none")
+        expect(window.getComputedStyle(window.document.body).visibility).toBe(
+          "hidden",
+        )
+      }
+    } finally {
+      await window.happyDOM.close()
+    }
+  },
+)
+
+test.each([false, true])(
+  "applies the initial live zoom and fullscreen (%s) before showing the splash",
+  async (fullscreen) => {
+    const window = loadSplash({
+      initializationScript: `${macosWindow}; ${nativeTitlebarState(1.6, fullscreen)}`,
+    })
+    try {
+      const { document } = window
+      const root = document.documentElement
+      const strip = document.getElementById("macos-titlebar")!
+      expect(window.getComputedStyle(strip).display).toBe(
+        fullscreen ? "none" : "block",
+      )
+      expect(root.style.getPropertyValue("--titlebar-height")).toBe(
+        fullscreen ? "0px" : "20px",
+      )
+      expect(window.getComputedStyle(document.body).visibility).not.toBe(
+        "hidden",
+      )
+
+      window.eval(
+        `${nativeTitlebarState(2, false)}; window.dispatchEvent(new Event("macos-titlebar-change"))`,
+      )
+      expect(root.style.getPropertyValue("--titlebar-height")).toBe("16px")
+      expect(root.dataset.macosTitlebar).toBe("visible")
+
+      window.eval(
+        `${nativeTitlebarState(2, true)}; window.dispatchEvent(new Event("macos-titlebar-change"))`,
+      )
+      expect(root.dataset.macosTitlebar).toBe("fullscreen")
+      expect(root.style.getPropertyValue("--titlebar-height")).toBe("0px")
+    } finally {
+      await window.happyDOM.close()
+    }
+  },
+)
+
 test.each(["demo", "production"])(
   "%s updates the theme when the color preference changes",
   async (mode) => {

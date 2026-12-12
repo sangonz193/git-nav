@@ -158,11 +158,37 @@ fn next_zoom_factor(factor: f64, direction: ZoomDirection) -> f64 {
     (clamp_zoom_factor(next) * 10.0).round() / 10.0
 }
 
+#[cfg(target_os = "macos")]
+fn sync_macos_titlebar(window: &WebviewWindow) {
+    let target = window.clone();
+    if let Err(error) = window.with_webview(move |webview| {
+        let view = unsafe { &*webview.inner().cast::<objc2_web_kit::WKWebView>() };
+        let zoom = unsafe { view.pageZoom() };
+        let result = target.is_fullscreen().and_then(|fullscreen| {
+            target.eval(format!(
+                "window.__GIT_NAV_TITLEBAR_STATE__ = {{ zoom: {zoom}, fullscreen: {fullscreen} }}; window.dispatchEvent(new Event('macos-titlebar-change'))"
+            ))
+        });
+        if let Err(error) = result {
+            log::error!("Could not update the macOS title bar: {error}");
+        }
+    }) {
+        log::error!("Could not read the macOS webview zoom: {error}");
+    }
+}
+
+fn apply_window_zoom(window: &WebviewWindow, factor: f64) -> tauri::Result<()> {
+    window.set_zoom(factor)?;
+    #[cfg(target_os = "macos")]
+    sync_macos_titlebar(window);
+    Ok(())
+}
+
 fn set_app_zoom(app: &AppHandle, direction: ZoomDirection) -> Result<(), String> {
     let factor = next_zoom_factor(saved_zoom_factor()?, direction);
     let mut zoom_error = None;
     for window in app.webview_windows().values() {
-        if let Err(error) = window.set_zoom(factor) {
+        if let Err(error) = apply_window_zoom(window, factor) {
             zoom_error.get_or_insert_with(|| error.to_string());
         }
     }
@@ -219,7 +245,7 @@ fn reveal_window(window: &WebviewWindow) -> Result<(), String> {
         log::error!("Could not disable browser accelerator keys: {error}");
     }
     if let Err(error) = saved_zoom_factor()
-        .and_then(|factor| window.set_zoom(factor).map_err(|error| error.to_string()))
+        .and_then(|factor| apply_window_zoom(window, factor).map_err(|error| error.to_string()))
     {
         log::error!("Could not apply the saved zoom factor: {error}");
     }
@@ -506,12 +532,23 @@ fn create_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> 
     #[cfg(target_os = "macos")]
     let builder = builder
         .transparent(true)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
         .effects(WindowEffectsConfig {
             effects: vec![Effect::UnderWindowBackground],
             ..Default::default()
         })
-        .initialization_script("window.__GIT_NAV_TRANSLUCENT__ = true");
+        .initialization_script("window.__GIT_NAV_TRANSLUCENT__ = true; window.__GIT_NAV_MACOS_TITLEBAR__ = true")
+        .on_page_load(|window, _| sync_macos_titlebar(&window));
     let window = builder.build().map_err(|error| error.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        let target = window.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Resized(_)) {
+                sync_macos_titlebar(&target);
+            }
+        });
+    }
     watch_sharing_close(&window);
     watch_window_session(&window);
     #[cfg(any(target_os = "windows", target_os = "linux"))]

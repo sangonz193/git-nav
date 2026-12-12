@@ -178,12 +178,12 @@ export function WorkspaceWindow() {
 
   return (
     <SidebarToggleContext.Provider value={sidebarToggle}>
-      <div className="flex h-svh overflow-hidden">
+      <div className="flex h-full overflow-hidden">
         {sidebar.isMobile ?
           <Sheet onOpenChange={sidebar.setMobileOpen} open={sidebar.mobileOpen}>
             <SheetContent
               aria-describedby={undefined}
-              className="gap-0 bg-(--workspace-surface) p-0 -outline-offset-2 data-[opened-by-swipe]:outline-none"
+              className="gap-0 bg-(--workspace-surface) p-0 pt-(--titlebar-height) -outline-offset-2 data-[opened-by-swipe]:outline-none"
               onEscapeKeyDown={(event) => {
                 const filter = projectFilter.current
                 if (

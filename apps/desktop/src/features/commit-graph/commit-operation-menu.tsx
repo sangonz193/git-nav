@@ -218,7 +218,7 @@ function OperationForm<Request extends OperationRequest>({
   return (
     <AlertDialog onOpenChange={(open) => !open && onClose()} open>
       {/* A phone keyboard would cover a centered dialog's lower half, actions included. */}
-      <AlertDialogContent className="max-md:top-4 max-md:translate-y-0">
+      <AlertDialogContent className="max-md:top-[calc(var(--titlebar-height)+1rem)] max-md:max-h-[calc(100%-var(--titlebar-height)-2rem)] max-md:translate-y-0">
         <AlertDialogHeader>
           <AlertDialogTitle>
             {operationTitle(operation, request)}
