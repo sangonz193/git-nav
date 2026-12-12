@@ -150,12 +150,12 @@ export function fileIdentity(file: ChangedFile, headRef: string) {
   return JSON.stringify([file.status, file.oldPath, file.oldOid, file.newOid])
 }
 
+// Line counts can read zero for edited content, e.g. under a diff driver, so only equal blobs count.
 export function isUnchangedRename(file: ChangedFile) {
   return (
     file.status === "renamed" &&
-    file.additions === 0 &&
-    file.deletions === 0 &&
-    (!file.isBinary || file.oldOid === file.newOid)
+    file.oldOid !== null &&
+    file.oldOid === file.newOid
   )
 }
 
