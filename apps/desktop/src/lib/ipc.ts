@@ -6,8 +6,16 @@ import {
 
 import type { CommandMap } from "./generated/CommandMap"
 
+export const isDemo = import.meta.env.MODE === "demo"
+
+let demoBackend: typeof import("../demo/browser") | undefined
+const loadDemo =
+  isDemo ?
+    import("../demo/browser").then((backend) => (demoBackend = backend))
+  : null
+
 export const isDesktop =
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+  !isDemo && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
 export type Command = keyof CommandMap
 export type CommandArgs<C extends Command> = CommandMap[C]["args"]
@@ -16,11 +24,17 @@ export type CommandResult<C extends Command> = CommandMap[C]["result"]
 type StreamCommand = {
   [C in Command]: CommandMap[C] extends { event: unknown } ? C : never
 }[Command]
-type InvokeCommand = Exclude<Command, StreamCommand>
+export type InvokeCommand = Exclude<Command, StreamCommand>
 type StreamEvent<C extends StreamCommand> = CommandMap[C]["event"]
 type Payload<T, Key extends string> = T extends Record<Key, infer P> ? P : never
-type Batch<C extends StreamCommand> = Payload<StreamEvent<C>, "batch">
-type Done<C extends StreamCommand> = Payload<StreamEvent<C>, "done">
+export type StreamResults = {
+  [C in StreamCommand]: {
+    batches: Payload<StreamEvent<C>, "batch">[]
+    done: Payload<StreamEvent<C>, "done">
+  }
+}
+type Batch<C extends StreamCommand> = StreamResults[C]["batches"][number]
+type Done<C extends StreamCommand> = StreamResults[C]["done"]
 
 type InvokeOptions = { keepalive?: boolean }
 
@@ -78,6 +92,9 @@ export function invoke<C extends InvokeCommand>(
     [args?: CommandArgs<NoInfer<C>>, options?: InvokeOptions]
   : [args: CommandArgs<NoInfer<C>>, options?: InvokeOptions]
 ) {
+  if (loadDemo) {
+    return loadDemo.then((backend) => backend.invoke(command, args))
+  }
   return isDesktop ?
       invokeTauri<CommandResult<C>>(command, args ?? {})
     : invokeHttp<CommandResult<C>>(command, args ?? {}, options)
@@ -85,6 +102,10 @@ export function invoke<C extends InvokeCommand>(
 
 /** Where an image token minted by `diff_file` can be fetched from on this transport. */
 export function imageUrl(token: string) {
+  if (isDemo) {
+    if (!demoBackend) throw new Error("The demo backend is still loading.")
+    return demoBackend.imageUrl(token)
+  }
   return isDesktop ?
       convertFileSrc(token, "git-nav-image")
     : `/api/diff_image/${encodeURIComponent(token)}`
@@ -97,10 +118,30 @@ export function imageUrl(token: string) {
 export function stream<C extends StreamCommand>(
   command: C,
   args: CommandArgs<NoInfer<C>>,
-  onBatch: (batch: Batch<NoInfer<C>>) => void,
+  onBatch: (batch: NoInfer<Batch<C>>) => void,
   onError: (message: string) => void,
-  onDone: (data: Done<NoInfer<C>>) => void,
+  onDone: (data: NoInfer<Done<C>>) => void,
 ) {
+  if (loadDemo) {
+    let disposed = false
+    loadDemo
+      .then((backend) => backend.invoke(command, args))
+      .then(({ batches, done }: StreamResults[C]) => {
+        for (const batch of batches) {
+          if (disposed) return
+          onBatch(batch)
+        }
+        if (!disposed) onDone(done)
+      })
+      .catch((error: unknown) => {
+        if (!disposed)
+          onError(error instanceof Error ? error.message : String(error))
+      })
+    return () => {
+      disposed = true
+    }
+  }
+
   if (isDesktop) {
     let disposed = false
     const channel = new Channel<{ batch: Batch<C> } | { done: Done<C> }>(

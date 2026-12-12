@@ -104,5 +104,6 @@ bun --filter=site run check:discovery http://localhost:3000
 ```
 
 This checks the server-rendered content, metadata, social images, sitemap, links, anchors, tracking
-parameter canonicals, crawler responses and missing-page behavior. Verify desktop and mobile
-layouts when editing content or page structure.
+parameter canonicals, crawler responses, and missing-page behavior. It also checks that the homepage
+links to the demo, both demo paths resolve to `/demo` with a `noindex` header, and the demo stays out
+of the sitemap. Verify desktop and mobile layouts when editing content or page structure.

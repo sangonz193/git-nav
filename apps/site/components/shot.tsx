@@ -4,7 +4,6 @@ export function Shot({
   alt,
   caption,
   height,
-  priority,
   sizes = "(max-width: 1440px) calc(100vw - 48px), 1392px",
   src,
   width,
@@ -12,7 +11,6 @@ export function Shot({
   alt: string
   caption?: string
   height: number
-  priority?: boolean
   sizes?: string
   src: string
   width: number
@@ -23,7 +21,6 @@ export function Shot({
         <Image
           alt={alt}
           height={height}
-          priority={priority}
           sizes={sizes}
           src={src}
           width={width}
