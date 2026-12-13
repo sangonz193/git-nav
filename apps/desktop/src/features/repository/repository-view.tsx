@@ -87,6 +87,7 @@ import {
 } from "../working-tree/working-tree-state"
 import { PhoneTabStrip } from "./phone-tab-strip"
 import { fallbackGraphParams, worktreeGraphPanelId } from "./worktree-graph-tab"
+import { CONTEXT_MENU_MIN_WIDTH } from "@/lib/menu-width"
 
 // The icon names the panel, not what it is pointed at, which the selectors and the title already say.
 // It leaves the title free to be only the thing itself: a comparison, a worktree or a stash.
@@ -103,7 +104,7 @@ function panelTab(
             <PanelTabLabel api={props.api} hint={Hint && <Hint {...props} />} />
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent>
+        <ContextMenuContent className={CONTEXT_MENU_MIN_WIDTH}>
           <TabMenuItems api={props.api} />
         </ContextMenuContent>
       </ContextMenu>
@@ -430,11 +431,15 @@ function NewTabAction({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="New tab"
-        className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
-      >
-        <Plus className="size-4" />
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label="New tab"
+          className="text-muted-foreground"
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Plus className="size-4" />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem

@@ -43,6 +43,7 @@ import { CHIP_ICONS, type DialogRequest } from "./commit-operations"
 import { consumeLongPress, startLongPress } from "./long-press"
 import { chipMenuSections, listMenuComponents } from "./menu-sections"
 import { ChipMenuBody } from "./row-context-menu"
+import { CONTEXT_MENU_MIN_WIDTH } from "@/lib/menu-width"
 
 export type ChipMenuContext = {
   commitTarget: (sha: string) => CommitSelection | null
@@ -285,7 +286,7 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
         </ContextMenuTrigger>
         <TooltipContent>{chipTooltip(chip)}</TooltipContent>
       </Tooltip>
-      <ContextMenuContent>
+      <ContextMenuContent className={CONTEXT_MENU_MIN_WIDTH}>
         <ChipMenuBody chip={chip} menus={menus} sha={sha} />
       </ContextMenuContent>
     </ContextMenu>

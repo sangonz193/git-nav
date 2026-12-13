@@ -62,6 +62,10 @@ import { FolderPicker } from "../launcher/folder-picker"
 import { SharingIndicator } from "../sharing/sharing-controls"
 import { worktreeBranch } from "../working-tree/working-tree-state"
 import { ProjectIcon } from "./project-icon"
+import {
+  CONTEXT_MENU_MIN_WIDTH,
+  DROPDOWN_MENU_MIN_WIDTH,
+} from "@/lib/menu-width"
 
 type ProjectActions = {
   onOpenInNewWindow: (project: Project) => void
@@ -204,20 +208,27 @@ function ProjectItem({
               </kbd>
             )}
             <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={`${project.name} options`}
-                className="absolute right-0 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 data-[state=open]:bg-accent data-[state=open]:text-accent-foreground data-[state=open]:opacity-100"
-              >
-                <Ellipsis className="size-3.5" />
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label={`${project.name} options`}
+                  className="absolute right-0 text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Ellipsis className="size-3.5" />
+                </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
+              <DropdownMenuContent
+                align="start"
+                className={DROPDOWN_MENU_MIN_WIDTH}
+              >
                 <ProjectMenuItems components={DROPDOWN_COMPONENTS} {...menu} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </CommandItem>
       </ContextMenuTrigger>
-      <ContextMenuContent>
+      <ContextMenuContent className={CONTEXT_MENU_MIN_WIDTH}>
         <ProjectMenuItems components={CONTEXT_COMPONENTS} {...menu} />
       </ContextMenuContent>
     </ContextMenu>
@@ -268,7 +279,7 @@ export function RepositorySidebar({
       aria-label="Projects"
       className="flex h-full flex-col bg-(--workspace-surface) text-sidebar-foreground"
     >
-      <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-2 md:pr-0">
+      <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-2 md:pr-[3px]">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

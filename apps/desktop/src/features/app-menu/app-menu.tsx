@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/shadcn/components/dropdown-menu"
 import { toast } from "sonner"
+import { Button } from "@workspace/shadcn/components/button"
 import type { CommandLineLinkState } from "@/lib/generated/CommandLineLinkState"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { commandLineLinkOptions } from "./command-line-link"
@@ -137,18 +138,22 @@ export function AppMenuButton() {
   return (
     <>
       <DropdownMenu onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger
-          aria-label={
-            availableUpdate ?
-              `Application menu, update to ${availableUpdate} available`
-            : "Application menu"
-          }
-          className="relative flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
-        >
-          <Ellipsis className="size-4" />
-          {availableUpdate && (
-            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-          )}
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label={
+              availableUpdate ?
+                `Application menu, update to ${availableUpdate} available`
+              : "Application menu"
+            }
+            className="relative text-muted-foreground"
+            size="icon-sm"
+            variant="ghost"
+          >
+            <Ellipsis className="size-4" />
+            {availableUpdate && (
+              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+            )}
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => runCommand("new-window")}>
