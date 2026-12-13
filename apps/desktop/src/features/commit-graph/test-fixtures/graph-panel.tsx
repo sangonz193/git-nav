@@ -77,6 +77,7 @@ onlineManager.setOnline(mode !== "offline" && !undoingOffline)
 const repoPath = "/code/app"
 const worktree = { branch: "feature", head: "abc123", path: "/code/feature" }
 let featureDetached = false
+let featureRemoved = false
 const mainWorktree = { branch: "main", head: "def456", path: repoPath }
 const graphPath = "/app"
 // The wide branch fills the ref budget on its own, which folds the dirty worktree's branch into the overflow.
@@ -225,12 +226,16 @@ const mockCommands = {
           worktrees:
             testingMenus ?
               [
-                {
-                  ...worktree,
-                  head: "commit-10",
-                  isDetached: featureDetached,
-                  name: "feature",
-                },
+                ...(featureRemoved ?
+                  []
+                : [
+                    {
+                      ...worktree,
+                      head: "commit-10",
+                      isDetached: featureDetached,
+                      name: "feature",
+                    },
+                  ]),
                 wideWorktree,
                 foldedWorktree,
                 copyWorktree,
@@ -1104,6 +1109,17 @@ async function testMenus(
   await act(async () => menu(1).dispatchEvent(key("Escape")))
   if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
   featureDetached = false
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() =>
+    Boolean(branchChip.querySelector(".commit-ref-worktree")),
+  )
+
+  await open(branchChip.querySelector<TestElement>(".commit-ref-worktree")!)
+  assert.ok(menu(0).textContent.includes("This worktree"))
+  featureRemoved = true
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() => !window.document.querySelector('[role="menu"]'))
+  featureRemoved = false
   await act(async () => window.dispatchEvent(new window.Event("focus")))
   await waitUntil(() =>
     Boolean(branchChip.querySelector(".commit-ref-worktree")),

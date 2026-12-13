@@ -101,9 +101,17 @@ export function ChipContextMenu({
   sha: string
   tooltip: ReactNode
 }) {
+  const [open, setOpen] = useState(false)
   const [worktreePath, setWorktreePath] = useState<string | null>(null)
+  // A menu for a worktree that is gone would fall back to acting on the branch, even in an open picker.
+  const worktreeGone =
+    worktreePath !== null &&
+    !menus.worktrees.some((worktree) => worktree.path === worktreePath)
+  if (open && worktreeGone) {
+    setOpen(false)
+  }
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setOpen} open={open}>
       <Tooltip>
         {/* Radix context menu triggers do not stop propagation, so the row menu would open on top of this one.
             A touch hold opens the menu without a contextmenu event, so the pressed marker is read on pointerdown. */}
