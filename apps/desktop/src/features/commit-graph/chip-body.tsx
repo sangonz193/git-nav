@@ -59,7 +59,11 @@ function worktreeMarker(
         WORKTREE_MARKER,
         MUTED_REF_COLOR,
         worktree.pendingOperation && "mr-[2px]",
+        // The marker opens its worktree's menu, so its hit area spans the chip's height and the gaps beside it.
+        !inMenu &&
+          "relative before:absolute before:-inset-x-[3px] before:-inset-y-[8px] first:before:-left-[6px]",
       )}
+      data-worktree-path={worktree.path}
       key={worktree.path}
     >
       <span
@@ -87,6 +91,13 @@ function worktreeMarker(
         </span>
       )}
     </span>
+  )
+}
+
+export function pressedWorktree(target: EventTarget) {
+  return (
+    (target as Element).closest<HTMLElement>("[data-worktree-path]")?.dataset
+      .worktreePath ?? null
   )
 }
 

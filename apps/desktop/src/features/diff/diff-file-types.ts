@@ -48,27 +48,31 @@ export function hasExcludedNarrowerType(
 export function withoutTypeAndNarrower(
   excluded: readonly string[],
   type: string,
+  present: readonly string[],
 ) {
   return excluded.filter(
     (excludedType) =>
-      excludedType !== type && !broaderTypes(excludedType).includes(type),
+      !present.includes(excludedType) ||
+      (excludedType !== type && !broaderTypes(excludedType).includes(type)),
   )
 }
 
-export function fileTypeOptions(
+export function excludedTypesPresent(
   paths: Iterable<string>,
-  excluded: Iterable<string>,
+  excluded: readonly string[],
 ) {
+  const present = new Set<string>()
+  for (const path of paths) {
+    for (const type of fileTypes(path)) present.add(type)
+  }
+  return excluded.filter((type) => present.has(type))
+}
+
+export function fileTypeOptions(paths: Iterable<string>) {
   const counts = new Map<string, number>()
   for (const path of paths) {
     for (const type of fileTypes(path)) {
       counts.set(type, (counts.get(type) ?? 0) + 1)
-    }
-  }
-  for (const type of excluded) {
-    // Keep excluded types visible so they can be re-enabled.
-    if (!counts.has(type)) {
-      counts.set(type, 0)
     }
   }
   const children = new Map<string, string[]>()

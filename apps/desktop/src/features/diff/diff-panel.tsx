@@ -110,7 +110,7 @@ import {
 import { DiffFileFilter } from "./diff-file-filter"
 import { FileTree } from "./diff-file-tree"
 import { useFileTreeFolds } from "./use-file-tree-folds"
-import { isExcludedType } from "./diff-file-types"
+import { excludedTypesPresent, isExcludedType } from "./diff-file-types"
 import { DiffFileRow, DiffWorkerPool } from "./diff-file-row"
 import {
   changedLines,
@@ -422,8 +422,12 @@ function DiffPanelContent({
     [comparison],
   )
   const changedCount = comparison?.files.length ?? 0
+  const presentExcludedFileTypes = useMemo(
+    () => excludedTypesPresent(changedPaths, excludedFileTypes),
+    [changedPaths, excludedFileTypes],
+  )
   const activeFilterCount =
-    excludedFileTypes.length +
+    presentExcludedFileTypes.length +
     (hideViewed ? 1 : 0) +
     (hideUnchangedRenames ? 1 : 0)
 
@@ -511,7 +515,11 @@ function DiffPanelContent({
   function clearFileFilters() {
     setPreferredHideViewed(false)
     setPreferredHideUnchangedRenames(false)
-    setPreferredExcludedFileTypes([])
+    setPreferredExcludedFileTypes(
+      excludedFileTypes.filter(
+        (type) => !presentExcludedFileTypes.includes(type),
+      ),
+    )
   }
 
   function setPreferredIgnoreWhitespace(ignoreWhitespace: boolean) {
@@ -1118,6 +1126,7 @@ function DiffPanelContent({
           onHideViewedChange={setPreferredHideViewed}
           unchangedRenameCount={unchangedRenameCount}
           paths={changedPaths}
+          presentExcludedTypes={presentExcludedFileTypes}
           viewedCount={viewedCount}
         />
         <span className="ml-1 min-w-0 flex-1 truncate">

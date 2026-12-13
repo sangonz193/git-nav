@@ -24,25 +24,34 @@ Object.assign(globalThis, {
 const { createRoot } = await import("react-dom/client")
 const { TooltipProvider } = await import("@workspace/shadcn/components/tooltip")
 const { DiffFileFilter } = await import("../diff-file-filter")
+const { excludedTypesPresent } = await import("../diff-file-types")
 
 const container = document.body.appendChild(document.createElement("div"))
 const root = createRoot(container)
+const excludedChanges: string[][] = []
+
 const render = (
   paths: string[],
-  allFileTotals: { count: number; additions: number; deletions: number } | null,
+  excludedTypes: string[],
+  allFileTotals: {
+    count: number
+    additions: number
+    deletions: number
+  } | null = null,
 ) =>
   act(() => {
     root.render(
       <TooltipProvider>
         <DiffFileFilter
           allFileTotals={allFileTotals}
-          excludedTypes={[".ts"]}
+          excludedTypes={excludedTypes}
           hideUnchangedRenames={false}
           hideViewed={false}
-          onExcludedTypesChange={() => {}}
+          onExcludedTypesChange={(types) => excludedChanges.push(types)}
           onHideUnchangedRenamesChange={() => {}}
           onHideViewedChange={() => {}}
           paths={paths}
+          presentExcludedTypes={excludedTypesPresent(paths, excludedTypes)}
           unchangedRenameCount={0}
           viewedCount={0}
         />
@@ -50,24 +59,54 @@ const render = (
     )
   })
 
-try {
-  await render(["splash.css"], null)
-  const trigger = container.querySelector<HTMLButtonElement>(
+function trigger() {
+  const button = container.querySelector<HTMLButtonElement>(
     '[aria-label="Filter changed files"]',
   )
-  assert.ok(trigger)
-  await act(() => trigger.click())
-  const popover = document.querySelector('[data-slot="popover-content"]')
-  assert.ok(popover)
-  const statusText = "StatusViewed filesUnchanged renames"
-  assert.equal(popover.firstElementChild?.textContent, statusText)
+  assert.ok(button)
+  return button
+}
 
-  await render(["splash.css", "app.ts"], {
-    count: 2,
-    additions: 1494,
-    deletions: 753,
-  })
-  const summary = popover.firstElementChild
+function popover() {
+  const content = document.querySelector('[data-slot="popover-content"]')
+  assert.ok(content)
+  return content
+}
+
+function typeRows() {
+  return Array.from(
+    popover().querySelectorAll("code"),
+    (code) => code.textContent,
+  )
+}
+
+function typeCheckbox(type: string) {
+  const checkbox = document.getElementById(`diff-filter-type-${type}`)
+  assert.ok(checkbox)
+  return checkbox
+}
+
+function showAllButton() {
+  return (
+    Array.from(popover().querySelectorAll("button")).find(
+      (button) => button.textContent === "Show all",
+    ) ?? null
+  )
+}
+
+const statusText = "StatusViewed filesUnchanged renames"
+
+try {
+  render(["splash.css"], [".ts"])
+  await act(() => trigger().click())
+  assert.equal(popover().firstElementChild?.textContent, statusText)
+  assert.deepEqual(typeRows(), [".css"])
+  assert.equal(trigger().textContent, "")
+  assert.equal(showAllButton(), null)
+
+  const totals = { count: 2, additions: 1494, deletions: 753 }
+  render(["splash.css", "app.ts"], [".ts"], totals)
+  const summary = popover().firstElementChild
   assert.ok(summary)
   assert.ok(summary.textContent?.startsWith("All 2 changed files"))
   assert.deepEqual(
@@ -78,9 +117,32 @@ try {
     [`+${(1494).toLocaleString()}`, `−${(753).toLocaleString()}`],
   )
   assert.equal(summary.nextElementSibling?.textContent, statusText)
+  assert.deepEqual(typeRows(), [".css", ".ts"])
+  assert.equal(trigger().textContent, "1")
+  assert.equal(typeCheckbox(".ts").getAttribute("aria-checked"), "false")
 
-  await render(["splash.css"], null)
-  assert.equal(popover.firstElementChild?.textContent, statusText)
+  render(["splash.css", "app.ts"], [".ts", ".md"])
+  await act(() => showAllButton()?.click())
+  assert.deepEqual(excludedChanges.at(-1), [".md"])
+
+  render(["splash.css"], [".md"])
+  assert.deepEqual(typeRows(), [".css"])
+  assert.equal(trigger().textContent, "")
+  assert.equal(showAllButton(), null)
+
+  render(["a.test.ts"], [".e2e.test.ts"])
+  assert.deepEqual(typeRows(), [".ts", ".test.ts"])
+  assert.equal(typeCheckbox(".test.ts").getAttribute("aria-checked"), "true")
+  await act(() => typeCheckbox(".test.ts").click())
+  assert.deepEqual(excludedChanges.at(-1), [".e2e.test.ts", ".test.ts"])
+
+  render(["a.test.ts"], [".e2e.test.ts", ".test.ts"])
+  assert.equal(typeCheckbox(".test.ts").getAttribute("aria-checked"), "false")
+  await act(() => typeCheckbox(".test.ts").click())
+  assert.deepEqual(excludedChanges.at(-1), [".e2e.test.ts"])
+
+  render(["splash.css"], [".ts"], null)
+  assert.equal(popover().firstElementChild?.textContent, statusText)
 } finally {
   await act(() => root.unmount())
   await window.close()

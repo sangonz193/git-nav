@@ -76,6 +76,8 @@ onlineManager.setOnline(mode !== "offline" && !undoingOffline)
 
 const repoPath = "/code/app"
 const worktree = { branch: "feature", head: "abc123", path: "/code/feature" }
+let featureDetached = false
+let featureRemoved = false
 const mainWorktree = { branch: "main", head: "def456", path: repoPath }
 const graphPath = "/app"
 // The wide branch fills the ref budget on its own, which folds the dirty worktree's branch into the overflow.
@@ -224,7 +226,16 @@ const mockCommands = {
           worktrees:
             testingMenus ?
               [
-                { ...worktree, head: "commit-10", name: "feature" },
+                ...(featureRemoved ?
+                  []
+                : [
+                    {
+                      ...worktree,
+                      head: "commit-10",
+                      isDetached: featureDetached,
+                      name: "feature",
+                    },
+                  ]),
                 wideWorktree,
                 foldedWorktree,
                 copyWorktree,
@@ -1080,6 +1091,40 @@ async function testMenus(
     await act(async () => trigger!.dispatchEvent(key("ArrowRight")))
   }
 
+  await open(branchChip.querySelector<TestElement>(".commit-ref-worktree")!)
+  assert.ok(menu(0).textContent.includes("This worktree"))
+  assert.ok(labels(0).includes("Stage and commit"))
+  assert.ok(!labels(0).includes("Worktree feature"))
+  featureDetached = true
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() => !branchChip.querySelector(".commit-ref-worktree"))
+  assert.ok(
+    menu(0).textContent.includes("This worktree"),
+    "a worktree that a refresh moved off its branch is still the one the menu leads with",
+  )
+  assert.ok(labels(0).includes("Stage and commit"))
+  await expand(0, "Branch feature")
+  assert.ok(menu(1).textContent.includes("This branch"))
+  assert.ok(labels(1).includes("Copy name"))
+  await act(async () => menu(1).dispatchEvent(key("Escape")))
+  if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
+  featureDetached = false
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() =>
+    Boolean(branchChip.querySelector(".commit-ref-worktree")),
+  )
+
+  await open(branchChip.querySelector<TestElement>(".commit-ref-worktree")!)
+  assert.ok(menu(0).textContent.includes("This worktree"))
+  featureRemoved = true
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() => !window.document.querySelector('[role="menu"]'))
+  featureRemoved = false
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() =>
+    Boolean(branchChip.querySelector(".commit-ref-worktree")),
+  )
+
   await open(branchChip)
   assert.ok(labels(0).includes("Copy name"))
   assert.ok(menu(0).textContent.includes("This branch"))
@@ -1099,6 +1144,16 @@ async function testMenus(
   if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
 
   const [tip, clicked, base] = rangeRows
+  await act(async () => tip.dispatchEvent(key("Enter")))
+  await act(async () => base.dispatchEvent(key("Enter", true)))
+  const mergeHere = (depth: number) =>
+    labels(depth).some((label) => label.startsWith("Merge into this branch"))
+  await open(branchChip.querySelector<TestElement>(".commit-ref-worktree")!)
+  assert.ok(!mergeHere(0), "a worktree's menu has no selection actions")
+  await expand(0, "Branch feature")
+  assert.ok(mergeHere(1), "the nested branch keeps its selection actions")
+  await act(async () => menu(1).dispatchEvent(key("Escape")))
+  if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
   await act(async () => tip.dispatchEvent(key("Enter")))
   await act(async () => base.dispatchEvent(key("Enter", true)))
   await open(clicked)

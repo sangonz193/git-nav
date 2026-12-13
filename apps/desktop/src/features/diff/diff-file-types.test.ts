@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  excludedTypesPresent,
   fileTypeOptions,
   fileTypes,
   hasExcludedBroaderType,
@@ -57,10 +58,14 @@ describe("excluding file types", () => {
 describe("file type options", () => {
   test("nests each type under the one it narrows, most common first", () => {
     expect(
-      fileTypeOptions(
-        ["a.ts", "a.test.ts", "b.test.ts", "c.tsx", "styles.css", "d.ts"],
-        [],
-      ),
+      fileTypeOptions([
+        "a.ts",
+        "a.test.ts",
+        "b.test.ts",
+        "c.tsx",
+        "styles.css",
+        "d.ts",
+      ]),
     ).toEqual([
       { count: 4, level: 0, type: ".ts" },
       { count: 2, level: 1, type: ".test.ts" },
@@ -68,21 +73,33 @@ describe("file type options", () => {
       { count: 1, level: 0, type: ".tsx" },
     ])
   })
+})
 
-  test("keeps an excluded type no file has, under its nearest listed parent", () => {
-    expect(fileTypeOptions(["a.ts"], [".e2e.test.ts", ".md"])).toEqual([
-      { count: 1, level: 0, type: ".ts" },
-      { count: 0, level: 1, type: ".e2e.test.ts" },
-      { count: 0, level: 0, type: ".md" },
+describe("excluded types present in the paths", () => {
+  test("keeps only the excluded types some path has", () => {
+    expect(
+      excludedTypesPresent(
+        ["src/a.test.ts", "src/b.css"],
+        [".e2e.test.ts", ".test.ts", ".md", ".css"],
+      ),
+    ).toEqual([".test.ts", ".css"])
+  })
+
+  test("finds an excluded type that is a suffix of a longer type", () => {
+    expect(excludedTypesPresent(["a.e2e.test.ts"], [".test.ts"])).toEqual([
+      ".test.ts",
     ])
   })
 })
 
 describe("shown type options", () => {
-  const options = fileTypeOptions(
-    ["a.ts", "a.test.ts", "a.e2e.test.ts", "b.d.ts", "c.css"],
-    [],
-  )
+  const options = fileTypeOptions([
+    "a.ts",
+    "a.test.ts",
+    "a.e2e.test.ts",
+    "b.d.ts",
+    "c.css",
+  ])
 
   test("marks the types other types narrow", () => {
     expect(
@@ -122,7 +139,16 @@ describe("partly hidden types", () => {
       withoutTypeAndNarrower(
         [".test.ts", ".e2e.test.ts", ".test.tsx", ".md"],
         ".ts",
+        [".test.ts", ".e2e.test.ts", ".test.tsx", ".md"],
       ),
     ).toEqual([".test.tsx", ".md"])
+  })
+
+  test("showing a type again keeps narrower exclusions absent from the diff", () => {
+    expect(
+      withoutTypeAndNarrower([".e2e.test.ts", ".test.ts"], ".test.ts", [
+        ".test.ts",
+      ]),
+    ).toEqual([".e2e.test.ts"])
   })
 })

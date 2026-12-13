@@ -41,7 +41,10 @@ import {
   type ReactNode,
 } from "react"
 
-import { worktreeDisplayName } from "../working-tree/working-tree-state"
+import {
+  worktreeDisplayName,
+  worktreeName,
+} from "../working-tree/working-tree-state"
 import {
   chipKey,
   REF_LABELS,
@@ -378,6 +381,7 @@ function renderMenu(
 }
 
 const SUBMENU_NOUNS: Partial<Record<NameKind, string>> = {
+  ...REF_LABELS,
   commit: "Commit",
   worktree: "Worktree",
 }
@@ -385,6 +389,7 @@ const SUBMENU_NOUNS: Partial<Record<NameKind, string>> = {
 function submenu(
   components: RefMenuComponents,
   menu: ObjectMenu & { trigger: Label },
+  selection: ReactNode = null,
 ) {
   const { Sub, SubContent, SubTrigger } = components
   const kind = typeof menu.trigger === "string" ? undefined : menu.trigger.kind
@@ -403,7 +408,7 @@ function submenu(
           }
         />
       </SubTrigger>
-      <SubContent>{renderMenu(components, menu)}</SubContent>
+      <SubContent>{renderMenu(components, menu, { selection })}</SubContent>
     </Sub>
   )
 }
@@ -582,7 +587,8 @@ function worktreeMenu(
       { kind: "worktree", name },
       worktreeDescription(worktree).split("\n"),
     ),
-    trigger: { kind: "worktree" as const, name },
+    // A worktree submenu sits under its branch, so its folder tells it apart where the branch would not.
+    trigger: { kind: "worktree" as const, name: worktreeName(worktree.path) },
   }
 }
 
@@ -764,6 +770,7 @@ export function chipMenuSections(
   sha: string,
   components: RefMenuComponents,
   includeCommit: boolean,
+  focusedPath: string | null = null,
 ) {
   const { Item } = components
   if (chip.kind === "stash") {
@@ -772,13 +779,32 @@ export function chipMenuSections(
   const ref = chip.kind === "worktree" ? null : chip.ref
   const worktrees =
     chip.kind === "worktree" ? [chip.worktree] : chip.ref.worktrees
+  const focusedWorktree =
+    menus.worktrees.find((worktree) => worktree.path === focusedPath) ?? null
   const refPart = ref && refMenu(menus, ref, sha, components, false)
   const commit = includeCommit ? menus.commitTarget(sha) : null
   const selectionTarget = ref ? refSelection(ref, sha) : commit
+  const selection =
+    selectionTarget && selectionGroup(menus, selectionTarget, components)
+  // Nothing is merged or rebased onto a worktree, so a worktree's menu leaves the selection to what it acts on.
+  const leadsWithWorktree = !ref || focusedWorktree !== null
   const nested = [
-    ...(ref ? worktrees : []).map((worktree) =>
-      submenu(components, worktreeMenu(menus, worktree, components)),
-    ),
+    focusedWorktree &&
+      ref &&
+      refPart &&
+      submenu(
+        components,
+        {
+          ...refPart.menu,
+          trigger: { kind: ref.kind, name: refName(ref) },
+        },
+        selection,
+      ),
+    ...(ref ? worktrees : [])
+      .filter((worktree) => worktree.path !== focusedWorktree?.path)
+      .map((worktree) =>
+        submenu(components, worktreeMenu(menus, worktree, components)),
+      ),
     commit &&
       submenu(
         components,
@@ -791,16 +817,14 @@ export function chipMenuSections(
             </Item>,
           ],
         }),
+        ref ? null : selection,
       ),
   ].filter(Boolean)
   return renderMenu(
     components,
-    refPart?.menu ?? worktreeMenu(menus, worktrees[0], components),
-    {
-      nested,
-      selection:
-        selectionTarget && selectionGroup(menus, selectionTarget, components),
-    },
+    (!focusedWorktree && refPart?.menu) ||
+      worktreeMenu(menus, focusedWorktree ?? worktrees[0], components),
+    { nested, selection: leadsWithWorktree ? null : selection },
   )
 }
 
