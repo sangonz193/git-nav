@@ -76,6 +76,7 @@ onlineManager.setOnline(mode !== "offline" && !undoingOffline)
 
 const repoPath = "/code/app"
 const worktree = { branch: "feature", head: "abc123", path: "/code/feature" }
+let featureDetached = false
 const mainWorktree = { branch: "main", head: "def456", path: repoPath }
 const graphPath = "/app"
 // The wide branch fills the ref budget on its own, which folds the dirty worktree's branch into the overflow.
@@ -224,7 +225,12 @@ const mockCommands = {
           worktrees:
             testingMenus ?
               [
-                { ...worktree, head: "commit-10", name: "feature" },
+                {
+                  ...worktree,
+                  head: "commit-10",
+                  isDetached: featureDetached,
+                  name: "feature",
+                },
                 wideWorktree,
                 foldedWorktree,
                 copyWorktree,
@@ -1079,6 +1085,29 @@ async function testMenus(
     assert.equal(trigger?.getAttribute("aria-haspopup"), "menu", label)
     await act(async () => trigger!.dispatchEvent(key("ArrowRight")))
   }
+
+  await open(branchChip.querySelector<TestElement>(".commit-ref-worktree")!)
+  assert.ok(menu(0).textContent.includes("This worktree"))
+  assert.ok(labels(0).includes("Stage and commit"))
+  assert.ok(!labels(0).includes("Worktree feature"))
+  featureDetached = true
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() => !branchChip.querySelector(".commit-ref-worktree"))
+  assert.ok(
+    menu(0).textContent.includes("This worktree"),
+    "a worktree that a refresh moved off its branch is still the one the menu leads with",
+  )
+  assert.ok(labels(0).includes("Stage and commit"))
+  await expand(0, "Branch feature")
+  assert.ok(menu(1).textContent.includes("This branch"))
+  assert.ok(labels(1).includes("Copy name"))
+  await act(async () => menu(1).dispatchEvent(key("Escape")))
+  if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
+  featureDetached = false
+  await act(async () => window.dispatchEvent(new window.Event("focus")))
+  await waitUntil(() =>
+    Boolean(branchChip.querySelector(".commit-ref-worktree")),
+  )
 
   await open(branchChip)
   assert.ok(labels(0).includes("Copy name"))

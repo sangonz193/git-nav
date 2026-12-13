@@ -3,11 +3,6 @@ import type { RepositoryState } from "@/lib/generated/RepositoryState"
 import { type WorktreeTarget } from "@/lib/navigation"
 import type { ReactNode } from "react"
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-} from "@workspace/shadcn/components/context-menu"
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -18,7 +13,12 @@ import {
   worktreeBranch,
   worktreeName,
 } from "../working-tree/working-tree-state"
-import { chipBody, chipClassName, pullRequestIcon } from "./chip-body"
+import {
+  chipBody,
+  chipClassName,
+  pressedWorktree,
+  pullRequestIcon,
+} from "./chip-body"
 import { ChipButton } from "./chip-button"
 import {
   chipAriaLabel,
@@ -42,8 +42,7 @@ import {
 import { CHIP_ICONS, type DialogRequest } from "./commit-operations"
 import { consumeLongPress, startLongPress } from "./long-press"
 import { chipMenuSections, listMenuComponents } from "./menu-sections"
-import { ChipMenuBody } from "./row-context-menu"
-import { CONTEXT_MENU_MIN_WIDTH } from "@/lib/menu-width"
+import { ChipContextMenu } from "./row-context-menu"
 
 export type ChipMenuContext = {
   commitTarget: (sha: string) => CommitSelection | null
@@ -227,9 +226,16 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
   }
   const showMenuSheet = menus.showMenuSheet
   if (showMenuSheet) {
-    const showMenu = () =>
+    const showMenu = (worktreePath: string | null) =>
       showMenuSheet(
-        chipMenuSections(menus, chip, sha, listMenuComponents, true),
+        chipMenuSections(
+          menus,
+          chip,
+          sha,
+          listMenuComponents,
+          true,
+          worktreePath,
+        ),
       )
     return (
       <Tooltip key={chipKey(chip)}>
@@ -246,11 +252,12 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
             onContextMenu={(event) => {
               event.preventDefault()
               event.stopPropagation()
-              showMenu()
+              showMenu(pressedWorktree(event.target))
             }}
             onPointerDown={(event) => {
               event.stopPropagation()
-              startLongPress(event, showMenu)
+              const worktreePath = pressedWorktree(event.target)
+              startLongPress(event, () => showMenu(worktreePath))
             }}
             status={chipStatus(chip)}
             type="button"
@@ -263,32 +270,24 @@ export function rowChip(menus: ChipMenuContext, chip: RowChip, sha: string) {
     )
   }
   return (
-    <ContextMenu key={chipKey(chip)}>
-      <Tooltip>
-        {/* Radix context menu triggers do not stop propagation, so the row menu would open on top of this one. */}
-        <ContextMenuTrigger
-          asChild
-          onContextMenu={(event) => event.stopPropagation()}
-        >
-          <TooltipTrigger asChild>
-            <ChipButton
-              aria-label={chipAriaLabel(chip)}
-              aria-pressed={ref === null ? undefined : selected}
-              className={chipClassName(chip, { selected })}
-              onClick={activate}
-              onPointerDown={(event) => event.stopPropagation()}
-              status={chipStatus(chip)}
-              type="button"
-            >
-              {chipBody(chip)}
-            </ChipButton>
-          </TooltipTrigger>
-        </ContextMenuTrigger>
-        <TooltipContent>{chipTooltip(chip)}</TooltipContent>
-      </Tooltip>
-      <ContextMenuContent className={CONTEXT_MENU_MIN_WIDTH}>
-        <ChipMenuBody chip={chip} menus={menus} sha={sha} />
-      </ContextMenuContent>
-    </ContextMenu>
+    <ChipContextMenu
+      chip={chip}
+      key={chipKey(chip)}
+      menus={menus}
+      sha={sha}
+      tooltip={chipTooltip(chip)}
+    >
+      <ChipButton
+        aria-label={chipAriaLabel(chip)}
+        aria-pressed={ref === null ? undefined : selected}
+        className={chipClassName(chip, { selected })}
+        onClick={activate}
+        onPointerDown={(event) => event.stopPropagation()}
+        status={chipStatus(chip)}
+        type="button"
+      >
+        {chipBody(chip)}
+      </ChipButton>
+    </ChipContextMenu>
   )
 }

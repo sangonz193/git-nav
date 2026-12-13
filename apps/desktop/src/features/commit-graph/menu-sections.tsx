@@ -378,6 +378,7 @@ function renderMenu(
 }
 
 const SUBMENU_NOUNS: Partial<Record<NameKind, string>> = {
+  ...REF_LABELS,
   commit: "Commit",
   worktree: "Worktree",
 }
@@ -764,6 +765,7 @@ export function chipMenuSections(
   sha: string,
   components: RefMenuComponents,
   includeCommit: boolean,
+  focusedPath: string | null = null,
 ) {
   const { Item } = components
   if (chip.kind === "stash") {
@@ -772,13 +774,24 @@ export function chipMenuSections(
   const ref = chip.kind === "worktree" ? null : chip.ref
   const worktrees =
     chip.kind === "worktree" ? [chip.worktree] : chip.ref.worktrees
+  const focusedWorktree =
+    menus.worktrees.find((worktree) => worktree.path === focusedPath) ?? null
   const refPart = ref && refMenu(menus, ref, sha, components, false)
   const commit = includeCommit ? menus.commitTarget(sha) : null
   const selectionTarget = ref ? refSelection(ref, sha) : commit
   const nested = [
-    ...(ref ? worktrees : []).map((worktree) =>
-      submenu(components, worktreeMenu(menus, worktree, components)),
-    ),
+    focusedWorktree &&
+      ref &&
+      refPart &&
+      submenu(components, {
+        ...refPart.menu,
+        trigger: { kind: ref.kind, name: refName(ref) },
+      }),
+    ...(ref ? worktrees : [])
+      .filter((worktree) => worktree.path !== focusedWorktree?.path)
+      .map((worktree) =>
+        submenu(components, worktreeMenu(menus, worktree, components)),
+      ),
     commit &&
       submenu(
         components,
@@ -795,7 +808,8 @@ export function chipMenuSections(
   ].filter(Boolean)
   return renderMenu(
     components,
-    refPart?.menu ?? worktreeMenu(menus, worktrees[0], components),
+    (!focusedWorktree && refPart?.menu) ||
+      worktreeMenu(menus, focusedWorktree ?? worktrees[0], components),
     {
       nested,
       selection:
