@@ -67,3 +67,22 @@ test("labels a detached worktree as Detached HEAD", () => {
   })
   expect(status).toMatchObject({ branch: "Detached HEAD", isDetached: true })
 })
+
+test("changes the repository fingerprint when extra graph revisions change", () => {
+  const repo = seedRepository(fixedSeedAnchor)
+  const { repository_fingerprint } = worktreeHandlers(repo)
+  const read = () => repository_fingerprint({ repoPath: repo.path })
+  const worktree = repo.worktrees.get("/demo/fieldnotes-photos")!
+  worktree.head = repo.refs.get(worktree.head)!
+  const beforeMove = read()
+  worktree.head = repo.refs.get("refs/heads/main")!
+  const afterMove = read()
+  expect(afterMove).not.toBe(beforeMove)
+
+  repo.stashes.push({
+    ...repo.stashes[0]!,
+    name: "stash@{1}",
+    base: repo.refs.get("refs/heads/feature/gpx")!,
+  })
+  expect(read()).not.toBe(afterMove)
+})

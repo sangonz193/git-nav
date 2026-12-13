@@ -143,10 +143,16 @@ pub(crate) fn graph_revisions(repo_path: &str) -> Vec<String> {
     if resolve_commit(repo_path, "HEAD").is_ok() {
         revisions.push("HEAD".to_string());
     }
+    revisions.extend(graph_extra_revisions(repo_path));
+    revisions
+}
+
+fn graph_extra_revisions(repo_path: &str) -> Vec<String> {
     // `HEAD` names this worktree only, while `--all` reached every one of them, so a worktree sitting on a
     // detached HEAD would otherwise take its commits out of the graph with it.
     // A stash is drawn on the commit it was made from, which nothing else reaches once the branch it was
     // taken from has moved on.
+    let mut revisions = Vec::new();
     for sha in worktree_heads(repo_path).into_iter().chain(stash_bases(repo_path)) {
         if !revisions.contains(&sha) {
             revisions.push(sha);
@@ -289,7 +295,15 @@ pub(crate) fn repository_fingerprint(repo_path: String) -> String {
     let upstreams = git_output_bytes(&repo_path, &["for-each-ref", "--format=%(refname)%00%(upstream)", "refs/heads"])
         .unwrap_or_default();
     let default_branch = default_branch_override(&repo_path).unwrap_or_default();
-    fingerprint(&[&refs, &head, &upstreams, default_branch.as_bytes()])
+    let mut extra_revisions = graph_extra_revisions(&repo_path);
+    extra_revisions.sort_unstable();
+    fingerprint(&[
+        &refs,
+        &head,
+        &upstreams,
+        default_branch.as_bytes(),
+        extra_revisions.join("\n").as_bytes(),
+    ])
 }
 
 #[derive(Serialize)]
@@ -504,7 +518,7 @@ fn reserved_lane_tip(repo_path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{env, fs, path::Path, process::Command};
+    use std::{env, fs, path::Path};
     use crate::git::{git_result, git_result_with_stdin};
     use crate::stash::stash_list;
     use crate::test_support::{remove_scratch_repository, scratch_repository};
@@ -841,6 +855,10 @@ mod tests {
         let before_upstream_change = repository_fingerprint(path.clone());
         run(&["branch", "--set-upstream-to=origin/main", "feature"]);
         let after_upstream_change = repository_fingerprint(path.clone());
+        run(&["checkout", "--quiet", "main"]);
+        let before_deletion = repository_fingerprint(path.clone());
+        run(&["branch", "--delete", "feature"]);
+        let after_deletion = repository_fingerprint(path.clone());
         fs::remove_dir_all(&path).unwrap();
 
         assert_eq!(initial, repeated);
@@ -851,6 +869,7 @@ mod tests {
         assert_ne!(branched, checked_out);
         assert_ne!(checked_out, tracking_main);
         assert_ne!(before_upstream_change, after_upstream_change);
+        assert_ne!(before_deletion, after_deletion);
     }
 
     #[test]
@@ -944,37 +963,38 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_commits_of_a_detached_worktree() {
+    fn refreshes_the_graph_when_a_detached_worktree_moves() {
         let (path, run) = scratch_repository("detached-worktree");
         run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
         let detached = format!("{path}-detached");
         run(&["worktree", "add", "--quiet", "--detach", &detached, "HEAD"]);
-        let commit = Command::new("git")
-            .args(["-C", &detached, "-c", "user.email=tests@example.com", "-c", "user.name=Tests"])
-            .args(["commit", "--quiet", "--allow-empty", "--message", "work in a detached worktree"])
-            .status()
-            .unwrap();
-        assert!(commit.success());
+        run(&["-C", &detached, "commit", "--quiet", "--allow-empty", "--message", "work in a detached worktree"]);
 
-        let mut batches = Vec::new();
+        let before = repository_fingerprint(path.clone());
+        let mut subjects = Vec::new();
         walk_commit_graph(&path, |batch| {
-            batches.push(batch);
+            subjects.extend(batch.into_iter().map(|commit| commit.5));
             Ok(())
         })
         .unwrap();
-        let subjects = batches
-            .into_iter()
-            .flatten()
-            .map(|commit| serde_json::to_value(&commit).unwrap()[5].as_str().unwrap().to_string())
-            .collect::<Vec<_>>();
+        run(&["-C", &detached, "checkout", "--quiet", "--detach", "main"]);
+        let after = repository_fingerprint(path.clone());
+        let mut updated_subjects = Vec::new();
+        walk_commit_graph(&path, |batch| {
+            updated_subjects.extend(batch.into_iter().map(|commit| commit.5));
+            Ok(())
+        })
+        .unwrap();
         let _ = fs::remove_dir_all(&detached);
         fs::remove_dir_all(&path).unwrap();
 
         assert_eq!(subjects, ["work in a detached worktree", "base"]);
+        assert_eq!(updated_subjects, ["base"]);
+        assert_ne!(before, after);
     }
 
     #[test]
-    fn keeps_the_commit_a_stash_was_made_from_even_when_no_branch_reaches_it() {
+    fn refreshes_the_graph_when_an_older_stash_with_an_unreachable_base_is_dropped() {
         let (path, run) = scratch_repository("stash-base");
         run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
         run(&["commit", "--quiet", "--allow-empty", "--message", "stashed from here"]);
@@ -983,24 +1003,33 @@ mod tests {
         run(&["stash", "push", "--quiet", "--message", "set aside"]);
         // The branch moves off the commit the stash was taken from, so only the stash still reaches it.
         run(&["reset", "--quiet", "--hard", "HEAD~1"]);
+        fs::write(format!("{path}/work.txt"), "two").unwrap();
+        run(&["add", "work.txt"]);
+        run(&["stash", "push", "--quiet", "--message", "newer stash"]);
 
+        let before = repository_fingerprint(path.clone());
         let entries = stash_list(path.clone()).unwrap();
-        let mut batches = Vec::new();
+        let mut subjects = Vec::new();
         walk_commit_graph(&path, |batch| {
-            batches.push(batch);
+            subjects.extend(batch.into_iter().map(|commit| commit.5));
             Ok(())
         })
         .unwrap();
-        let subjects = batches
-            .into_iter()
-            .flatten()
-            .map(|commit| serde_json::to_value(&commit).unwrap()[5].as_str().unwrap().to_string())
-            .collect::<Vec<_>>();
+        run(&["stash", "drop", "--quiet", "stash@{1}"]);
+        let after = repository_fingerprint(path.clone());
+        let mut updated_subjects = Vec::new();
+        walk_commit_graph(&path, |batch| {
+            updated_subjects.extend(batch.into_iter().map(|commit| commit.5));
+            Ok(())
+        })
+        .unwrap();
         fs::remove_dir_all(&path).unwrap();
 
-        assert_eq!(entries.len(), 1);
-        assert!(entries[0].base.is_some());
+        assert_eq!(entries.len(), 2);
+        assert!(entries[1].base.is_some());
         assert_eq!(subjects, ["stashed from here", "base"]);
+        assert_eq!(updated_subjects, ["base"]);
+        assert_ne!(before, after);
     }
 
     #[test]

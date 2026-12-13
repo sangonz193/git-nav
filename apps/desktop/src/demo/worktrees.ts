@@ -106,11 +106,16 @@ export function worktreeHandlers(repo: Repository) {
       const upstreams = branches()
         .map((ref) => `${ref}\0${repo.upstreams.get(refName(ref)) ?? ""}\n`)
         .join("")
+      const extraRevisions = new Set([
+        ...[...repo.worktrees.values()].map(({ head }) => peel(repo, head)),
+        ...repo.stashes.flatMap(({ base }) => (base ? [base] : [])),
+      ])
       return fingerprint(
         refs,
         attachedBranch(worktree) ? `${worktree.head}\n` : "",
         upstreams,
         repo.defaultBranch ?? "",
+        [...extraRevisions].sort().join("\n"),
       )
     },
     repository_state: ({ repoPath }) => {
