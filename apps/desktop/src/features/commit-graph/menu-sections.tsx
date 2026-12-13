@@ -386,6 +386,7 @@ const SUBMENU_NOUNS: Partial<Record<NameKind, string>> = {
 function submenu(
   components: RefMenuComponents,
   menu: ObjectMenu & { trigger: Label },
+  selection: ReactNode = null,
 ) {
   const { Sub, SubContent, SubTrigger } = components
   const kind = typeof menu.trigger === "string" ? undefined : menu.trigger.kind
@@ -404,7 +405,7 @@ function submenu(
           }
         />
       </SubTrigger>
-      <SubContent>{renderMenu(components, menu)}</SubContent>
+      <SubContent>{renderMenu(components, menu, { selection })}</SubContent>
     </Sub>
   )
 }
@@ -779,14 +780,22 @@ export function chipMenuSections(
   const refPart = ref && refMenu(menus, ref, sha, components, false)
   const commit = includeCommit ? menus.commitTarget(sha) : null
   const selectionTarget = ref ? refSelection(ref, sha) : commit
+  const selection =
+    selectionTarget && selectionGroup(menus, selectionTarget, components)
+  // Nothing is merged or rebased onto a worktree, so a worktree's menu leaves the selection to what it acts on.
+  const leadsWithWorktree = !ref || focusedWorktree !== null
   const nested = [
     focusedWorktree &&
       ref &&
       refPart &&
-      submenu(components, {
-        ...refPart.menu,
-        trigger: { kind: ref.kind, name: refName(ref) },
-      }),
+      submenu(
+        components,
+        {
+          ...refPart.menu,
+          trigger: { kind: ref.kind, name: refName(ref) },
+        },
+        selection,
+      ),
     ...(ref ? worktrees : [])
       .filter((worktree) => worktree.path !== focusedWorktree?.path)
       .map((worktree) =>
@@ -804,17 +813,14 @@ export function chipMenuSections(
             </Item>,
           ],
         }),
+        ref ? null : selection,
       ),
   ].filter(Boolean)
   return renderMenu(
     components,
     (!focusedWorktree && refPart?.menu) ||
       worktreeMenu(menus, focusedWorktree ?? worktrees[0], components),
-    {
-      nested,
-      selection:
-        selectionTarget && selectionGroup(menus, selectionTarget, components),
-    },
+    { nested, selection: leadsWithWorktree ? null : selection },
   )
 }
 

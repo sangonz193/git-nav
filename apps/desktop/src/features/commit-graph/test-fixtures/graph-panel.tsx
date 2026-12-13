@@ -1130,6 +1130,16 @@ async function testMenus(
   const [tip, clicked, base] = rangeRows
   await act(async () => tip.dispatchEvent(key("Enter")))
   await act(async () => base.dispatchEvent(key("Enter", true)))
+  const mergeHere = (depth: number) =>
+    labels(depth).some((label) => label.startsWith("Merge into this branch"))
+  await open(branchChip.querySelector<TestElement>(".commit-ref-worktree")!)
+  assert.ok(!mergeHere(0), "a worktree's menu has no selection actions")
+  await expand(0, "Branch feature")
+  assert.ok(mergeHere(1), "the nested branch keeps its selection actions")
+  await act(async () => menu(1).dispatchEvent(key("Escape")))
+  if (menu(0)) await act(async () => menu(0).dispatchEvent(key("Escape")))
+  await act(async () => tip.dispatchEvent(key("Enter")))
+  await act(async () => base.dispatchEvent(key("Enter", true)))
   await open(clicked)
   assert.ok(
     rangeRows.every((row) => row.getAttribute("aria-selected") === "true"),
