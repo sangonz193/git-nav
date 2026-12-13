@@ -41,7 +41,10 @@ import {
   type ReactNode,
 } from "react"
 
-import { worktreeDisplayName } from "../working-tree/working-tree-state"
+import {
+  worktreeDisplayName,
+  worktreeName,
+} from "../working-tree/working-tree-state"
 import {
   chipKey,
   REF_LABELS,
@@ -584,7 +587,8 @@ function worktreeMenu(
       { kind: "worktree", name },
       worktreeDescription(worktree).split("\n"),
     ),
-    trigger: { kind: "worktree" as const, name },
+    // A worktree submenu sits under its branch, so its folder tells it apart where the branch would not.
+    trigger: { kind: "worktree" as const, name: worktreeName(worktree.path) },
   }
 }
 
