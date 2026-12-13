@@ -76,12 +76,15 @@ function assetName(name) {
   return name.replace(/[^A-Za-z0-9._-]/g, ".")
 }
 
-async function bundledFiles(directory) {
+// Each bundle type writes its outputs one level down. Deeper files are bundler scratch, such as
+// the linuxdeploy AppImages Tauri copies into appimage/tools.
+async function bundledFiles(directory, depth = 0) {
   const files = []
   for (const entry of await readdir(directory)) {
     const path = join(directory, entry)
     if ((await stat(path)).isDirectory()) {
-      for (const nested of await bundledFiles(path))
+      if (depth > 0) continue
+      for (const nested of await bundledFiles(path, depth + 1))
         files.push(join(entry, nested))
     } else {
       files.push(entry)

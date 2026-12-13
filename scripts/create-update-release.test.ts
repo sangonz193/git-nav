@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 let temporaryDirectory: string | undefined
 
@@ -70,6 +70,12 @@ describe("create-update-release", () => {
         ),
       ).toBe(`${platform}-rpm`)
     }
+
+    expect(
+      (await readdir(releaseDirectory)).filter((name) =>
+        name.includes("linuxdeploy"),
+      ),
+    ).toEqual([])
   })
 
   test("names every asset the way GitHub stores it", async () => {
@@ -115,27 +121,28 @@ describe("create-update-release", () => {
 async function createArtifacts(artifactsDirectory: string) {
   for (const platform of ["darwin-arm64", "darwin-x64"]) {
     await writeArtifacts(artifactsDirectory, platform, [
-      ["Git Nav.app.tar.gz", `${platform}-app`],
-      ["Git Nav.app.tar.gz.sig", `${platform}-app-signature`],
-      ["Git Nav.dmg", `${platform}-dmg`],
+      ["macos/Git Nav.app.tar.gz", `${platform}-app`],
+      ["macos/Git Nav.app.tar.gz.sig", `${platform}-app-signature`],
+      ["dmg/Git Nav.dmg", `${platform}-dmg`],
     ])
   }
 
   for (const platform of ["linux-arm64", "linux-x64"]) {
     await writeArtifacts(artifactsDirectory, platform, [
-      ["Git Nav.AppImage", `${platform}-appimage`],
-      ["Git Nav.AppImage.sig", `${platform}-appimage-signature`],
-      ["Git Nav.deb", `${platform}-deb`],
-      ["Git Nav.deb.sig", `${platform}-deb-signature`],
-      ["Git Nav.rpm", `${platform}-rpm`],
-      ["Git Nav.rpm.sig", `${platform}-rpm-signature`],
+      ["appimage/Git Nav.AppImage", `${platform}-appimage`],
+      ["appimage/Git Nav.AppImage.sig", `${platform}-appimage-signature`],
+      ["deb/Git Nav.deb", `${platform}-deb`],
+      ["deb/Git Nav.deb.sig", `${platform}-deb-signature`],
+      ["rpm/Git Nav.rpm", `${platform}-rpm`],
+      ["rpm/Git Nav.rpm.sig", `${platform}-rpm-signature`],
+      ["appimage/tools/linuxdeploy.AppImage", `${platform}-linuxdeploy`],
     ])
   }
 
   for (const platform of ["win32-arm64", "win32-x64"]) {
     await writeArtifacts(artifactsDirectory, platform, [
-      ["Git Nav.exe", `${platform}-exe`],
-      ["Git Nav.exe.sig", `${platform}-exe-signature`],
+      ["nsis/Git Nav.exe", `${platform}-exe`],
+      ["nsis/Git Nav.exe.sig", `${platform}-exe-signature`],
     ])
   }
 }
@@ -146,8 +153,11 @@ async function writeArtifacts(
   files: [string, string][],
 ) {
   const directory = join(artifactsDirectory, `installer-${platform}`)
-  await mkdir(directory, { recursive: true })
   await Promise.all(
-    files.map(([file, contents]) => writeFile(join(directory, file), contents)),
+    files.map(async ([file, contents]) => {
+      const path = join(directory, file)
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, contents)
+    }),
   )
 }
