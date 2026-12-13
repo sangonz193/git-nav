@@ -1648,8 +1648,9 @@ function CommitGraphPanelContent({
                           selectedRef,
                         )) &&
                         "bg-accent hover:bg-[color-mix(in_oklch,var(--accent)_85%,var(--foreground))] translucent:hover:bg-accent",
+                      // An inset shadow leaves a hairline along the row's edge at fractional zoom levels.
                       currentCheckout &&
-                        "[box-shadow:inset_2px_0_0_var(--commit-ref-color)]",
+                        "before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-(--commit-ref-color)",
                     )}
                     onKeyDown={(event) =>
                       selectCommitFromKeyboard(event, index)
