@@ -39,6 +39,7 @@ export function DiffFileFilter({
   onHideUnchangedRenamesChange,
   onHideViewedChange,
   paths,
+  presentExcludedTypes,
   unchangedRenameCount,
   viewedCount,
 }: {
@@ -50,13 +51,11 @@ export function DiffFileFilter({
   onHideUnchangedRenamesChange: (hidden: boolean) => void
   onHideViewedChange: (hidden: boolean) => void
   paths: readonly string[]
+  presentExcludedTypes: readonly string[]
   unchangedRenameCount: number
   viewedCount: number
 }) {
-  const options = useMemo(
-    () => fileTypeOptions(paths, excludedTypes),
-    [excludedTypes, paths],
-  )
+  const options = useMemo(() => fileTypeOptions(paths), [paths])
   const excluded = useMemo(() => new Set(excludedTypes), [excludedTypes])
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const parentTypes = useMemo(
@@ -67,7 +66,9 @@ export function DiffFileFilter({
     [options],
   )
   const activeCount =
-    excludedTypes.length + (hideViewed ? 1 : 0) + (hideUnchangedRenames ? 1 : 0)
+    presentExcludedTypes.length +
+    (hideViewed ? 1 : 0) +
+    (hideUnchangedRenames ? 1 : 0)
 
   function toggleCollapsed(type: string) {
     setCollapsed((current) => {
@@ -135,10 +136,16 @@ export function DiffFileFilter({
           <PanelHeading
             action={
               <div className="flex items-center gap-1">
-                {excludedTypes.length > 0 && (
+                {presentExcludedTypes.length > 0 && (
                   <Button
                     className="h-5 px-1.5 text-xs text-muted-foreground"
-                    onClick={() => onExcludedTypesChange([])}
+                    onClick={() =>
+                      onExcludedTypesChange(
+                        excludedTypes.filter(
+                          (type) => !presentExcludedTypes.includes(type),
+                        ),
+                      )
+                    }
                     size="xs"
                     type="button"
                     variant="ghost"
@@ -205,7 +212,12 @@ export function DiffFileFilter({
                         <Checkbox
                           checked={
                             isCovered || excluded.has(type) ? false
-                            : hasExcludedNarrowerType(type, excludedTypes) ?
+                            : (
+                              hasExcludedNarrowerType(
+                                type,
+                                presentExcludedTypes,
+                              )
+                            ) ?
                               "indeterminate"
                             : true
                           }
@@ -214,7 +226,11 @@ export function DiffFileFilter({
                           onCheckedChange={(checked) =>
                             onExcludedTypesChange(
                               checked === true ?
-                                withoutTypeAndNarrower(excludedTypes, type)
+                                withoutTypeAndNarrower(
+                                  excludedTypes,
+                                  type,
+                                  presentExcludedTypes,
+                                )
                               : [...excludedTypes, type],
                             )
                           }
