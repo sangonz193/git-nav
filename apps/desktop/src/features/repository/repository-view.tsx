@@ -430,11 +430,15 @@ function NewTabAction({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="New tab"
-        className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
-      >
-        <Plus className="size-4" />
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label="New tab"
+          className="text-muted-foreground"
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Plus className="size-4" />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem

@@ -204,11 +204,15 @@ function ProjectItem({
               </kbd>
             )}
             <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={`${project.name} options`}
-                className="absolute right-0 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 data-[state=open]:bg-accent data-[state=open]:text-accent-foreground data-[state=open]:opacity-100"
-              >
-                <Ellipsis className="size-3.5" />
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label={`${project.name} options`}
+                  className="absolute right-0 text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Ellipsis className="size-3.5" />
+                </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <ProjectMenuItems components={DROPDOWN_COMPONENTS} {...menu} />
