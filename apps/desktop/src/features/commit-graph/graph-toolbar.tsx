@@ -100,6 +100,7 @@ import type { useBranchCleanup } from "./use-branch-cleanup"
 import type { useBranchFastForward } from "./use-branch-fast-forward"
 import { BROWSER_GRAPH_WINDOW_SIZE } from "./use-graph-data"
 import type { useGraphSearch } from "./use-graph-search"
+import { DROPDOWN_MENU_MIN_WIDTH } from "@/lib/menu-width"
 
 function worktreeDetail(worktree: RowWorktree) {
   const changes = worktree.changedFiles + worktree.untrackedFiles
@@ -406,6 +407,7 @@ export function GraphToolbar(props: GraphToolbarProps) {
           {/* Stashes listed here are not tied to a graph lane. */}
           <DropdownMenuContent
             align="end"
+            className={DROPDOWN_MENU_MIN_WIDTH}
             style={
               {
                 "--commit-ref-color": "var(--muted-foreground)",

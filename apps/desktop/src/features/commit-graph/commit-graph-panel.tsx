@@ -140,6 +140,10 @@ import { useGraphData } from "./use-graph-data"
 import { useGraphSearch } from "./use-graph-search"
 import { useGraphSelection } from "./use-graph-selection"
 import { repositoryReferencesOptions } from "./use-repository-references"
+import {
+  CONTEXT_MENU_MIN_WIDTH,
+  DROPDOWN_MENU_MIN_WIDTH,
+} from "@/lib/menu-width"
 
 const EMPTY_COMMITS: Commit[] = []
 const DRAG_THRESHOLD = 4
@@ -1608,6 +1612,7 @@ function CommitGraphPanelContent({
                     </Tooltip>
                     <DropdownMenuContent
                       align="end"
+                      className={DROPDOWN_MENU_MIN_WIDTH}
                       style={
                         {
                           "--commit-ref-color": refColor,
@@ -1758,6 +1763,7 @@ function CommitGraphPanelContent({
                   </article>
                 </ContextMenuTrigger>
                 <ContextMenuContent
+                  className={CONTEXT_MENU_MIN_WIDTH}
                   style={{ "--commit-ref-color": refColor } as CSSProperties}
                 >
                   <RowContextMenuBody

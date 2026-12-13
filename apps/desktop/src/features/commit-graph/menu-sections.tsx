@@ -76,6 +76,10 @@ import {
   type RefMenuComponents,
 } from "./commit-operations"
 import type { ChipMenuContext } from "./row-chips"
+import {
+  CONTEXT_MENU_MIN_WIDTH,
+  DROPDOWN_MENU_MIN_WIDTH,
+} from "@/lib/menu-width"
 
 // Icons stay muted so the labels carry the menu; destructive items override it to keep their colour.
 const MUTED_ICONS = "[&_svg:not(:where(.commit-ref_*))]:text-muted-foreground"
@@ -87,7 +91,9 @@ export const contextMenuComponents: RefMenuComponents = {
   Label: ContextMenuLabel,
   Separator: ContextMenuSeparator,
   Sub: ContextMenuSub,
-  SubContent: ContextMenuSubContent,
+  SubContent: (props) => (
+    <ContextMenuSubContent className={CONTEXT_MENU_MIN_WIDTH} {...props} />
+  ),
   SubTrigger: (props) => (
     <ContextMenuSubTrigger className={MUTED_ICONS} {...props} />
   ),
@@ -99,7 +105,9 @@ export const dropdownMenuComponents: RefMenuComponents = {
   Label: DropdownMenuLabel,
   Separator: DropdownMenuSeparator,
   Sub: DropdownMenuSub,
-  SubContent: DropdownMenuSubContent,
+  SubContent: (props) => (
+    <DropdownMenuSubContent className={DROPDOWN_MENU_MIN_WIDTH} {...props} />
+  ),
   SubTrigger: (props) => (
     <DropdownMenuSubTrigger className={MUTED_ICONS} {...props} />
   ),
@@ -162,7 +170,11 @@ export const listMenuComponents: RefMenuComponents = {
       return <MenuSheetPage id={page}>{children}</MenuSheetPage>
     }
     return (
-      <DropdownMenuContent align="start" side="left">
+      <DropdownMenuContent
+        align="start"
+        className={DROPDOWN_MENU_MIN_WIDTH}
+        side="left"
+      >
         <InDropdown.Provider value>{children}</InDropdown.Provider>
       </DropdownMenuContent>
     )

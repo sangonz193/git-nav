@@ -62,6 +62,10 @@ import { FolderPicker } from "../launcher/folder-picker"
 import { SharingIndicator } from "../sharing/sharing-controls"
 import { worktreeBranch } from "../working-tree/working-tree-state"
 import { ProjectIcon } from "./project-icon"
+import {
+  CONTEXT_MENU_MIN_WIDTH,
+  DROPDOWN_MENU_MIN_WIDTH,
+} from "@/lib/menu-width"
 
 type ProjectActions = {
   onOpenInNewWindow: (project: Project) => void
@@ -214,14 +218,17 @@ function ProjectItem({
                   <Ellipsis className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
+              <DropdownMenuContent
+                align="start"
+                className={DROPDOWN_MENU_MIN_WIDTH}
+              >
                 <ProjectMenuItems components={DROPDOWN_COMPONENTS} {...menu} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </CommandItem>
       </ContextMenuTrigger>
-      <ContextMenuContent>
+      <ContextMenuContent className={CONTEXT_MENU_MIN_WIDTH}>
         <ProjectMenuItems components={CONTEXT_COMPONENTS} {...menu} />
       </ContextMenuContent>
     </ContextMenu>
