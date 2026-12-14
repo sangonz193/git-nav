@@ -16,17 +16,19 @@ import {
   branchFilterMetadataKey,
   branchFiltersKey,
   commitChips,
-  COMMIT_ROW_HEIGHT,
   DEFAULT_BRANCH_FILTERS,
   describeBranchFilters,
-  graphCommitY,
-  graphRowAtOffset,
-  graphRowTop,
+  graphLayout,
+  hasChips,
+  layoutCommitY,
+  layoutRowAt,
+  layoutRowHeight,
+  REFS_ROW_HEIGHT,
   DEFAULT_VIEW_CONFIG,
   isMarkedCommit,
   loadViewConfig,
   rowIndexOfCommit,
-  RUN_ROW_HEIGHT,
+  ROW_HEIGHT,
   RUN_SPLIT,
   searchGraph,
   type ChipContext,
@@ -1499,6 +1501,48 @@ describe("collapsed graph state", () => {
     expect(after).not.toBe(before)
   })
 
+  test("invalidates the expanded layout when two remotes start linking the same open pull request", () => {
+    const row = commit("a", ["refs/heads/feature"])
+    const filters = {
+      ...DEFAULT_BRANCH_FILTERS,
+      pullRequest: "linked" as const,
+    }
+    const remotes = ["origin", "fork"]
+    const entry = {
+      branch: "feature",
+      remote: "origin",
+      host: "github.com",
+      repository: "owner/repo",
+      number: 1,
+      state: "open" as const,
+      title: "Feature",
+      url: "https://github.com/owner/repo/pull/1",
+    }
+    const other = {
+      ...entry,
+      remote: "fork",
+      number: 2,
+      url: "https://github.com/owner/repo/pull/2",
+    }
+    const shared = { ...entry, remote: "fork" }
+    const before = indexPullRequests([entry, other])
+    const after = indexPullRequests([entry, shared])
+    const nextPoll = indexPullRequests([{ ...shared }, { ...entry }])
+    const layout = (pullRequests: typeof before) =>
+      graphLayout([row], null, (commit) =>
+        hasChips(commit, context({ filters, pullRequests, remotes })),
+      )
+
+    expect(layoutRowHeight(layout(before), 0)).toBe(ROW_HEIGHT)
+    expect(layoutRowHeight(layout(after), 0)).toBe(REFS_ROW_HEIGHT)
+    expect(branchFilterMetadataKey(filters, new Map(), after)).not.toBe(
+      branchFilterMetadataKey(filters, new Map(), before),
+    )
+    expect(branchFilterMetadataKey(filters, new Map(), nextPoll)).toBe(
+      branchFilterMetadataKey(filters, new Map(), after),
+    )
+  })
+
   test("invalidates cached rows when branch sync lands after the pull requests it pairs", () => {
     const filters = { ...DEFAULT_BRANCH_FILTERS, pullRequest: "none" as const }
     const row = commit("a", ["refs/heads/local", "refs/remotes/origin/feature"])
@@ -1555,36 +1599,49 @@ describe("rowIndexOfCommit", () => {
   })
 })
 
-describe("graph row offsets", () => {
+describe("graph layout", () => {
+  const commits = Array.from(
+    { length: 6 },
+    (_, index) => ({ hash: `commit-${index}` }) as Commit,
+  )
   const rows = [
     { hidden: 0, index: 0, lanes: 0 },
     { hidden: 3, index: 1, lanes: 1 },
     { hidden: 0, index: 4, lanes: 0, revealed: 1 },
     { hidden: 0, index: 4, lanes: 0 },
+    { hidden: 0, index: 5, lanes: 0 },
   ]
+  const withRefs = new Set(["commit-0", "commit-1", "commit-4"])
+  const layout = graphLayout(commits, rows, (commit) =>
+    withRefs.has(commit.hash),
+  )
 
-  test("stacks commit rows and shorter run rows", () => {
-    expect(graphRowTop(rows, 0)).toBe(0)
-    expect(graphRowTop(rows, 2)).toBe(COMMIT_ROW_HEIGHT + RUN_ROW_HEIGHT)
-    expect(graphRowTop(rows, 3)).toBe(COMMIT_ROW_HEIGHT + RUN_ROW_HEIGHT * 2)
-    expect(graphRowTop(null, 3)).toBe(COMMIT_ROW_HEIGHT * 3)
+  test("gives refs a line of their own only on commit rows that have them", () => {
+    expect([...rows.keys()].map((row) => layoutRowHeight(layout, row))).toEqual(
+      [REFS_ROW_HEIGHT, ROW_HEIGHT, ROW_HEIGHT, REFS_ROW_HEIGHT, ROW_HEIGHT],
+    )
+    expect(layout[3]).toBe(REFS_ROW_HEIGHT + ROW_HEIGHT * 2)
+    expect([...graphLayout(commits.slice(0, 3), null, () => false)]).toEqual([
+      0,
+      ROW_HEIGHT,
+      ROW_HEIGHT * 2,
+      ROW_HEIGHT * 3,
+    ])
   })
 
   test("finds the row under an offset", () => {
-    expect(graphRowAtOffset(rows, 0)).toBe(0)
-    expect(graphRowAtOffset(rows, COMMIT_ROW_HEIGHT - 1)).toBe(0)
-    expect(graphRowAtOffset(rows, COMMIT_ROW_HEIGHT)).toBe(1)
-    expect(graphRowAtOffset(rows, COMMIT_ROW_HEIGHT + RUN_ROW_HEIGHT)).toBe(2)
-    expect(graphRowAtOffset(rows, 10_000)).toBe(3)
-    expect(graphRowAtOffset(null, COMMIT_ROW_HEIGHT * 2 + 1)).toBe(2)
+    expect(layoutRowAt(layout, 0)).toBe(0)
+    expect(layoutRowAt(layout, REFS_ROW_HEIGHT - 1)).toBe(0)
+    expect(layoutRowAt(layout, REFS_ROW_HEIGHT)).toBe(1)
+    expect(layoutRowAt(layout, REFS_ROW_HEIGHT + ROW_HEIGHT)).toBe(2)
+    expect(layoutRowAt(layout, -10)).toBe(0)
+    expect(layoutRowAt(layout, 10_000)).toBe(4)
   })
 
   test("places a folded commit where its run takes over the lines above it", () => {
-    expect(graphCommitY(rows, 0)).toBe(COMMIT_ROW_HEIGHT / 2)
-    expect(graphCommitY(rows, 1)).toBe(COMMIT_ROW_HEIGHT + RUN_SPLIT)
-    expect(graphCommitY(rows, 3)).toBe(
-      graphRowTop(rows, 3) + COMMIT_ROW_HEIGHT / 2,
-    )
+    expect(layoutCommitY(layout, rows, 0)).toBe(REFS_ROW_HEIGHT / 2)
+    expect(layoutCommitY(layout, rows, 1)).toBe(REFS_ROW_HEIGHT + RUN_SPLIT)
+    expect(layoutCommitY(layout, rows, 4)).toBe(layout[4] + ROW_HEIGHT / 2)
   })
 })
 

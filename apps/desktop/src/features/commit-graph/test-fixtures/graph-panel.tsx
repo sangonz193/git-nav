@@ -17,6 +17,12 @@ const mode = process.argv[2]
 const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
 const shortRunRefresh = mode === "short-run-refresh"
+const clickDuringRefresh = mode.startsWith("click-during-refresh")
+const clickDuringCollapsedRefresh = mode === "click-during-refresh-collapsed"
+const dragDuringRefresh = mode === "drag-during-refresh"
+const chipVisibilityAnchor = mode === "chip-visibility-anchor"
+const lateUpstream = mode === "late-upstream"
+const lateRemotes = mode === "late-remotes"
 const testingStash = mode === "stash"
 const testingCompactToolbar = mode === "compact-toolbar"
 const movingSelection = mode === "moving-selection"
@@ -31,6 +37,11 @@ const touchOutsideRange = mode === "touch-hold-narrow-range"
 const testingRefresh =
   mode === "refresh" ||
   shortRunRefresh ||
+  clickDuringRefresh ||
+  dragDuringRefresh ||
+  chipVisibilityAnchor ||
+  lateUpstream ||
+  lateRemotes ||
   mode === "resize" ||
   filtered ||
   testingMenus ||
@@ -135,20 +146,25 @@ const tracked = {
   behind: 0,
 }
 const gone = (branch: string) => ({ ...tracked, branch, isGone: true })
-let branchStatus: Promise<unknown[]> | unknown[] = [
-  tracked,
-  gone("old"),
-  ...(testingMenus ?
-    [
-      {
-        ...tracked,
-        branch: wideWorktree.branch,
-        upstream: `origin/${wideWorktree.branch}`,
-        ahead: 2,
-      },
+const lateBranchStatus = Promise.withResolvers<unknown[]>()
+const lateRepository = Promise.withResolvers<unknown>()
+let branchStatus: Promise<unknown[]> | unknown[] =
+  lateUpstream ?
+    lateBranchStatus.promise
+  : [
+      tracked,
+      gone("old"),
+      ...(testingMenus ?
+        [
+          {
+            ...tracked,
+            branch: wideWorktree.branch,
+            upstream: `origin/${wideWorktree.branch}`,
+            ahead: 2,
+          },
+        ]
+      : []),
     ]
-  : []),
-]
 const pullRequest = {
   branch: "feature",
   remote: "origin",
@@ -354,7 +370,13 @@ const mockCommands = {
         if (testingRefresh) {
           const invoke = Promise.withResolvers<void>()
           streams.push({ id: onBatch.id, reject: invoke.reject })
-          if (streams.length !== 2 || shortRunRefresh) invoke.resolve()
+          if (
+            streams.length !== 2 ||
+            shortRunRefresh ||
+            clickDuringRefresh ||
+            dragDuringRefresh
+          )
+            invoke.resolve()
           return invoke.promise
         }
         Reflect.get(window, "__TAURI_INTERNALS__").runCallback(onBatch.id, {
@@ -417,6 +439,7 @@ const mockCommands = {
           worktreePath: null,
         }
       case "repository_state":
+        if (lateRemotes) return lateRepository.promise
         return (
             testingMenus ||
               browser ||
@@ -608,6 +631,10 @@ async function testFastForwardPreview() {
 }
 
 function refs(n: number) {
+  if (clickDuringCollapsedRefresh) return [`tag: refs/tags/v${n}`]
+  if (chipVisibilityAnchor) return [`refs/heads/b${n}`]
+  if (lateUpstream || lateRemotes)
+    return n === 5 ? ["refs/heads/local", "refs/remotes/origin/local"] : []
   if (shortRunRefresh)
     return streams.length > 1 && (n === 1 || n === 2) ?
         []
@@ -1304,7 +1331,10 @@ async function testRefresh() {
       name: "app",
       path: graphPath,
       userPreferences: {
-        collapseUnmarked: shortRunRefresh || (filtered && mode !== "filtered"),
+        collapseUnmarked:
+          shortRunRefresh ||
+          clickDuringCollapsedRefresh ||
+          (filtered && mode !== "filtered"),
       },
     },
   } as unknown as IDockviewPanelProps<GraphPanelParams>
@@ -1414,6 +1444,150 @@ async function testRefresh() {
     draw.mockRestore()
     return
   }
+  if (clickDuringRefresh) {
+    const rowHeight = clickDuringCollapsedRefresh ? 52 : 32
+    await act(async () => {
+      send(0, 0, batch(0, 20))
+      send(0, 1, done)
+    })
+    await scrollTo(rowHeight * 5)
+    const clientY = 32 + rowHeight * 5 + 10
+    await act(async () =>
+      row(10)!.dispatchEvent(pointer("pointerdown", "mouse", clientY)),
+    )
+    await act(async () => refresh())
+    await act(async () => {
+      send(1, 0, batch(-3, 23))
+      send(1, 1, done)
+    })
+    assert.equal(grid().scrollTop, rowHeight * 8)
+    await act(async () =>
+      window.dispatchEvent(pointer("pointerup", "mouse", clientY)),
+    )
+    assert.deepEqual(
+      [...grid().querySelectorAll('article[aria-selected="true"]')].map(
+        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+      ),
+      ["10"],
+    )
+    return
+  }
+  if (dragDuringRefresh) {
+    await act(async () => {
+      send(0, 0, batch(0, 20))
+      send(0, 1, done)
+    })
+    Object.assign(grid(), {
+      getBoundingClientRect: () => new window.DOMRect(0, 0, 720, 360),
+    })
+    await scrollTo(32 * 5)
+    const rowY = (subject: number) => 32 + 32 * (subject - 5) + 10
+    await act(async () =>
+      row(10)!.dispatchEvent(pointer("pointerdown", "mouse", rowY(10))),
+    )
+    await act(async () =>
+      window.dispatchEvent(pointer("pointermove", "mouse", rowY(11))),
+    )
+    await act(async () => refresh())
+    await act(async () => {
+      send(1, 0, batch(-3, 23))
+      send(1, 1, done)
+    })
+    assert.equal(grid().scrollTop, 32 * 8)
+    await act(async () =>
+      window.dispatchEvent(pointer("pointerup", "mouse", rowY(11))),
+    )
+    assert.deepEqual(
+      [...grid().querySelectorAll('article[aria-selected="true"]')].map(
+        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+      ),
+      ["10", "11"],
+    )
+    return
+  }
+  if (chipVisibilityAnchor || lateUpstream || lateRemotes) {
+    const button = (label: string) =>
+      [...window.document.querySelectorAll("button")].find(
+        (element) => element.textContent === label,
+      )!
+    const toggleView = () =>
+      act(async () =>
+        [...window.document.querySelectorAll("button")]
+          .find((element) => element.textContent.startsWith("View"))!
+          .click(),
+      )
+    const toggleLocalBranches = async () => {
+      await toggleView()
+      await act(async () =>
+        window.document
+          .querySelector<TestElement>("#graph-view-branch")!
+          .click(),
+      )
+      await toggleView()
+    }
+    if (lateUpstream) {
+      await toggleLocalBranches()
+      await act(async () => {
+        send(0, 0, batch(0, 20))
+        send(0, 1, done)
+      })
+      assert.equal(row(6)!.style.transform, `translateY(${6 * 32}px)`)
+      await act(async () =>
+        lateBranchStatus.resolve([
+          { ...tracked, branch: "local", upstream: "origin/other" },
+        ]),
+      )
+      assert.ok(row(5)!.textContent.includes("origin/local"))
+      assert.equal(row(6)!.style.transform, `translateY(${5 * 32 + 52}px)`)
+      return
+    }
+    if (lateRemotes) {
+      await toggleLocalBranches()
+      await act(async () => {
+        send(0, 0, batch(0, 20))
+        send(0, 1, done)
+      })
+      assert.equal(row(6)!.style.transform, `translateY(${6 * 32}px)`)
+      await act(async () =>
+        lateRepository.resolve({
+          currentBranch: "main",
+          defaultBranch: "refs/heads/main",
+          defaultBranchOverride: null,
+          headSha: "commit-0",
+          isDetached: false,
+          isDirty: false,
+          pendingOperation: null,
+          remote: null,
+          remotes: [],
+        }),
+      )
+      assert.ok(row(5)!.textContent.includes("origin/local"))
+      assert.equal(row(6)!.style.transform, `translateY(${5 * 32 + 52}px)`)
+      return
+    }
+    await act(async () => {
+      send(0, 0, batch(0, 100))
+      send(0, 1, done)
+    })
+    await scrollTo(30 * 52 + 7)
+    await toggleLocalBranches()
+    assert.equal(grid().scrollTop, 30 * 32 + 7)
+    await toggleLocalBranches()
+    assert.equal(grid().scrollTop, 30 * 52 + 7)
+    await toggleView()
+    await act(async () => button("Gone").click())
+    await toggleView()
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Show every commit"]')!
+        .click(),
+    )
+    await scrollTo(30 * 32 + 7)
+    await toggleView()
+    await act(async () => button("None").click())
+    assert.equal(grid().scrollTop, 30 * 52 + 7)
+    return
+  }
   if (mode === "search-shortcut") {
     const pressFind = async () => {
       const mac = window.navigator.userAgent.includes("Macintosh")
@@ -1483,6 +1657,14 @@ async function testRefresh() {
         return
       }
       if (touchWithBranch) {
+        const hashLine = (row: TestElement) => {
+          const hashes = row.querySelectorAll("code")
+          assert.equal(hashes.length, 1)
+          assert.equal(hashes[0].textContent, "commit-")
+          return hashes[0].parentElement!
+        }
+        assert.ok(hashLine(first).querySelector(".commit-ref-branch"))
+        assert.ok(hashLine(middle).querySelector("time"))
         const branch = first.querySelector<TestElement>(".commit-ref-branch")!
         await act(async () => branch.dispatchEvent(pointer("click", "mouse")))
         assert.equal(branch.getAttribute("aria-pressed"), "true")
@@ -1649,22 +1831,22 @@ async function testRefresh() {
   assert.ok(row(0), "initial batches render before completion")
   await act(async () => send(0, 1, batch(500, 500)))
   if (mode === "resize") {
-    await scrollTo(500 * 52 + 24)
+    await scrollTo(500 * 32 + 24)
     const commit = row(500)!
     assert.equal(commit.getAttribute("aria-rowindex"), "502")
     await act(async () => {
       width = 719
       resize()
     })
-    assert.equal(grid().scrollTop, 500 * 52 + 24)
-    assert.equal(commit.style.transform, `translateY(${500 * 52}px)`)
+    assert.equal(grid().scrollTop, 500 * 32 + 24)
+    assert.equal(commit.style.transform, `translateY(${500 * 32}px)`)
     assert.equal(commit.getAttribute("aria-rowindex"), "501")
     await act(async () => {
       width = 720
       resize()
     })
-    assert.equal(grid().scrollTop, 500 * 52 + 24)
-    assert.equal(commit.style.transform, `translateY(${500 * 52}px)`)
+    assert.equal(grid().scrollTop, 500 * 32 + 24)
+    assert.equal(commit.style.transform, `translateY(${500 * 32}px)`)
     assert.equal(commit.getAttribute("aria-rowindex"), "502")
     return
   }
@@ -1712,15 +1894,17 @@ async function testRefresh() {
 
     assert.deepEqual(scales(), [1])
     await changeRatio(2)
-    await scrollTo(25 * 52)
+    await scrollTo(25 * 32)
     assert.equal(laneCanvases()[0], first)
     assert.deepEqual(scales(), [2, 2])
     await changeRatio(1)
     assert.deepEqual(scales(), [1, 1])
   }
-  const initialTop = (filtered ? 897 * 52 + 32 : 900 * 52) + 7
+  const commitRowHeight = filtered ? 52 : 32
+  const initialTop = (filtered ? 897 * 52 + 32 : 900 * 32) + 7
   const runsAbove = filtered ? 2 : 0
-  const rowTop = (row: number) => (row - runsAbove) * 52 + runsAbove * 32
+  const rowTop = (row: number) =>
+    (row - runsAbove) * commitRowHeight + runsAbove * 32
   const refreshedTop = rowTop(1000) + 7
   await scrollTo(initialTop)
   const visible = row(900)!
@@ -1760,7 +1944,10 @@ async function testRefresh() {
   assert.equal(openMenu(), menu)
   await act(async () => send(2, 1, batch(400, 600)))
   if (filtered && mode !== "rename-status-first") {
-    assert.equal(grid().scrollTop, initialTop + (rename ? 0 : 100 * 52))
+    assert.equal(
+      grid().scrollTop,
+      initialTop + (rename ? 0 : 100 * commitRowHeight),
+    )
     assert.equal(openMenu(), menu)
     await resolveStatus()
   }

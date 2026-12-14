@@ -8,10 +8,10 @@ import {
   type Commit,
 } from "./commit-graph"
 import {
-  COMMIT_ROW_HEIGHT,
   isRunHeader,
-  RUN_ROW_HEIGHT,
+  layoutRowHeight,
   RUN_SPLIT,
+  type GraphLayout,
   type GraphRow,
 } from "./commit-graph-view"
 
@@ -35,6 +35,7 @@ export type CommitGraphDrawing = {
   canvas: HTMLCanvasElement
   commits: Commit[]
   items: { index: number; start: number }[]
+  layout: GraphLayout
   pixelRatio: number
   top: number
   height: number
@@ -75,6 +76,7 @@ export function drawCommitGraph({
   canvas,
   commits,
   items,
+  layout,
   pixelRatio: ratio,
   top,
   height,
@@ -85,6 +87,7 @@ export function drawCommitGraph({
   width = GRAPH_WIDTH,
   laneWidth = LANE_WIDTH,
 }: CommitGraphDrawing) {
+  const rowHeight = (row: number) => layoutRowHeight(layout, row)
   const pixelHeight = Math.max(1, Math.ceil(height * ratio))
   const pixelWidth = Math.ceil(width * ratio)
   const laneScale = laneWidth / LANE_WIDTH
@@ -163,7 +166,7 @@ export function drawCommitGraph({
 
     if (row && row.hidden > 0) {
       const splitY = rowTop + RUN_SPLIT
-      const footY = rowTop + RUN_ROW_HEIGHT
+      const footY = rowTop + rowHeight(item.index)
       const localLanes = unpushedLanes?.[commitIndex] ?? 0
       for (let lane = 0; lane < 31; lane += 1) {
         if (!(row.lanes & (1 << lane))) {
@@ -212,16 +215,18 @@ export function drawCommitGraph({
     const aboveRun =
       (rows?.[item.index - (aboveHeader ? 2 : 1)]?.hidden ?? 0) > 0
     const belowRun = (rows?.[item.index + 1]?.hidden ?? 0) > 0
-    const startY = rowTop + COMMIT_ROW_HEIGHT / 2
-    const rowBottom = rowTop + COMMIT_ROW_HEIGHT
+    const startY = rowTop + rowHeight(item.index) / 2
+    const rowBottom = rowTop + rowHeight(item.index)
     const topY =
       rowTop -
-      (aboveHeader ? RUN_ROW_HEIGHT : 0) -
-      (aboveRun ? 0 : COMMIT_ROW_HEIGHT / 2)
+      (aboveHeader ? rowHeight(item.index - 1) : 0) -
+      (aboveRun ? 0 : rowHeight(item.index - (aboveHeader ? 2 : 1)) / 2)
     const endY =
       belowRun ?
         rowBottom + RUN_SPLIT
-      : rowBottom + (belowHeader ? RUN_ROW_HEIGHT : 0) + COMMIT_ROW_HEIGHT / 2
+      : rowBottom +
+        (belowHeader ? rowHeight(item.index + 1) : 0) +
+        rowHeight(item.index + (belowHeader ? 2 : 1)) / 2
     const topMiddleY = (topY + startY) / 2
     const bottomMiddleY = (startY + endY) / 2
 

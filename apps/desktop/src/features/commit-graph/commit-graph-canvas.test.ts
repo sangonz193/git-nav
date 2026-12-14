@@ -4,8 +4,8 @@ import { GRAPH_GUTTER, LANE_WIDTH, type Commit } from "./commit-graph"
 import { drawCommitGraph, type CommitGraphDrawing } from "./commit-graph-canvas"
 import {
   appendGraphRows,
-  graphCommitY,
-  graphRowTop,
+  graphLayout,
+  layoutCommitY,
   rowIndexOfCommit,
   type GraphRow,
 } from "./commit-graph-view"
@@ -89,15 +89,17 @@ function strokesFor(
     value: { createElement: () => canvas },
   })
 
+  const layout = graphLayout(commits, rows, () => true)
   try {
     drawCommitGraph({
       canvas,
       commits,
-      height: graphRowTop(rows, (rows ?? commits).length),
+      height: layout.at(-1)!,
       items: (rows ?? commits).map((_, index) => ({
         index,
-        start: graphRowTop(rows, index),
+        start: layout[index],
       })),
+      layout,
       pixelRatio: 1,
       rows,
       top: 0,
@@ -282,7 +284,7 @@ test("opens a lane above a collapsed run without a second line beside it", () =>
     ],
     [
       { command: "moveTo", values: [mainX, 110] },
-      { command: "lineTo", values: [mainX, 162] },
+      { command: "lineTo", values: [mainX, 152] },
     ],
   ])
 })
@@ -398,7 +400,7 @@ test("draws a line crossing a collapsed run past its lane mask down to the run's
     ],
     [
       { command: "moveTo", values: [x, 110] },
-      { command: "lineTo", values: [x, 162] },
+      { command: "lineTo", values: [x, 152] },
     ],
   ])
   expect(dashed).toContainEqual([
@@ -430,8 +432,9 @@ test("meets a squash merge edge on a folded commit with the run's join at the sp
     (commit) => commit.refs.length > 0,
     () => false,
   )
+  const layout = graphLayout(commits, rows, () => true)
   const commitY = (index: number) =>
-    graphCommitY(rows, rowIndexOfCommit(rows, index))
+    layoutCommitY(layout, rows, rowIndexOfCommit(rows, index))
 
   const { dashed, paths } = strokesFor(commits, rows, [], {
     squashMergeEdges: [
@@ -497,7 +500,7 @@ test("draws straight through the header of a revealed run", () => {
     ],
     [
       { command: "moveTo", values: [mainX, 110] },
-      { command: "lineTo", values: [mainX, 162] },
+      { command: "lineTo", values: [mainX, 152] },
     ],
   ])
 })

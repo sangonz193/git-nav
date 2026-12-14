@@ -98,17 +98,20 @@ import {
   commitChips,
   DEFAULT_BRANCH_FILTERS,
   isMarkedCommit,
-  graphCommitY,
-  graphRowAtOffset,
-  graphRowHeight,
-  graphRowTop,
+  graphLayout,
+  hasChips,
   isRunHeader,
   isRunRow,
+  layoutCommitY,
+  layoutRowAt,
+  layoutRowHeight,
   rowIndexOfCommit,
-  RUN_ROW_HEIGHT,
+  ROW_HEIGHT,
   useViewConfig,
   type BranchFilters,
   type ChipContext,
+  type GraphLayout,
+  type GraphRow,
   type GraphRows,
   type SearchHit,
   type ViewConfig,
@@ -527,7 +530,8 @@ function CommitGraphPanelContent({
   const marksKey = useMemo(
     () =>
       [
-        remoteNames,
+        // Branch pairing assumes origin while remotes are loading.
+        JSON.stringify(remoteNames ?? null),
         CHIP_KINDS.filter((kind) => config.chipKinds[kind]).join(","),
         branchFiltersKey(filters),
         branchFilterMetadataKey(filters, branchSync, pullRequests),
@@ -587,20 +591,43 @@ function CommitGraphPanelContent({
     (index: number) => (rows ? rowIndexOfCommit(rows, index) : index),
     [rows],
   )
+  // Unchanged metadata polls should avoid a full history scan.
+  const layoutCache = useRef<{
+    commits: Commit[]
+    marksKey: string
+    rows: GraphRow[] | null
+    value: GraphLayout
+  } | null>(null)
+  const layout = useMemo(() => {
+    const cache = layoutCache.current
+    if (
+      cache?.commits === commits &&
+      cache.rows === rows &&
+      cache.marksKey === marksKey
+    ) {
+      return cache.value
+    }
+    const value = graphLayout(commits, rows, (commit) =>
+      hasChips(commit, chipContext),
+    )
+    layoutCache.current = { commits, marksKey, rows, value }
+    return value
+  }, [chipContext, commits, marksKey, rows])
   const expandedSheet = selection !== null && detailsExpanded
   const expandedSheetHeight = Math.floor(scroll.height * 0.7) + sheetPeekHeight
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollElement.current,
-    estimateSize: (index) => graphRowHeight(rows?.[index]),
+    estimateSize: (index) => layoutRowHeight(layout, index),
     // The virtualizer invalidates estimates when the getItemKey function changes.
     getItemKey: useCallback(
       (index: number) => {
         const row = rows?.[index]
         const hash = commits[row ? row.index : index]?.hash ?? index
-        return isRunRow(row) ? `run-${hash}` : hash
+        const key = isRunRow(row) ? `run-${hash}` : hash
+        return `${key}:${layoutRowHeight(layout, index)}`
       },
-      [commits, rows],
+      [commits, layout, rows],
     ),
     observeElementRect: observeAttachedElementRect,
     observeElementOffset: (instance, notify) =>
@@ -613,9 +640,7 @@ function CommitGraphPanelContent({
         )
       }),
     // A fast scroll is painted ahead of the main thread, so a viewport of rows waits on each side.
-    overscan: Math.ceil(
-      Math.max(0, scroll.height - headerHeight) / RUN_ROW_HEIGHT,
-    ),
+    overscan: Math.ceil(Math.max(0, scroll.height - headerHeight) / ROW_HEIGHT),
     // Room past the last row reserves the expanded sheet, otherwise half the viewport, so rows can clear it.
     paddingEnd: Math.max(
       0,
@@ -629,6 +654,8 @@ function CommitGraphPanelContent({
   const view = {
     commits,
     rows,
+    layout,
+    commitIndexesByHash,
     graphOffset,
     filters,
     revealed,
@@ -641,16 +668,19 @@ function CommitGraphPanelContent({
   if (previous.graphOffset !== graphOffset) {
     restoredScrollTop = 0
   } else if (
-    (previous.commits !== commits || previous.rows !== rows) &&
-    previous.filters === filters &&
+    (previous.commits !== commits ||
+      previous.rows !== rows ||
+      previous.layout !== layout) &&
     previous.revealed === revealed &&
     previous.collapseUnmarked === collapseUnmarked &&
-    previous.chipKinds === config.chipKinds
+    // Refolding can hide the commit at the current scroll anchor.
+    (!collapseUnmarked ||
+      (previous.filters === filters && previous.chipKinds === config.chipKinds))
   ) {
     const element = scrollElement.current
     const top =
       element?.isConnected ? element.scrollTop : savedScrollTop.current
-    const row = graphRowAtOffset(previous.rows, top)
+    const row = layoutRowAt(previous.layout, top)
     const anchor = isRunHeader(previous.rows?.[row]) ? row + 1 : row
     const commit =
       previous.commits[previous.rows ? previous.rows[anchor]?.index : anchor]
@@ -658,13 +688,13 @@ function CommitGraphPanelContent({
     let nextTop = top
     if (top > 0 && index !== undefined) {
       const nextRow = rowOfCommit(index)
-      const nextHeight = graphRowHeight(rows?.[nextRow])
-      const offsetFromAnchor = top - graphRowTop(previous.rows, anchor)
+      const nextHeight = layoutRowHeight(layout, nextRow)
+      const offsetFromAnchor = top - previous.layout[anchor]
       const nextOffset =
-        nextHeight < graphRowHeight(previous.rows?.[anchor]) ?
+        nextHeight < layoutRowHeight(previous.layout, anchor) ?
           Math.min(offsetFromAnchor, nextHeight - 1)
         : offsetFromAnchor
-      nextTop = graphRowTop(rows, nextRow) + nextOffset
+      nextTop = layout[nextRow] + nextOffset
     }
     const maxTop = rowVirtualizer.getTotalSize() + headerHeight - scroll.height
     restoredScrollTop = Math.max(0, Math.min(nextTop, maxTop))
@@ -684,21 +714,21 @@ function CommitGraphPanelContent({
     top: rowOfCommit(selectionEdges.top),
     topCommit: selectionEdges.top,
   }
-  const checkoutItem =
-    currentCheckoutRow === -1 ? undefined : (
-      rowVirtualizer.measurementsCache[currentCheckoutRow]
-    )
   const checkoutScrollDirection =
-    !checkoutItem || scroll.height === 0 ? null
-    : checkoutItem.end - headerHeight < virtualScrollTop ? "up"
-    : checkoutItem.start >= virtualScrollTop + scroll.height ? "down"
+    currentCheckoutRow === -1 || scroll.height === 0 ? null
+    : layout[currentCheckoutRow + 1] < virtualScrollTop ? "up"
+    : (
+      layout[currentCheckoutRow] + headerHeight >=
+      virtualScrollTop + scroll.height
+    ) ?
+      "down"
     : null
   const squashMergeEdges = useMemo(() => {
     if (squashMergeInferences.length === 0) {
       return []
     }
     const commitY = (index: number) =>
-      headerHeight + graphCommitY(rows, rowOfCommit(index))
+      headerHeight + layoutCommitY(layout, rows, rowOfCommit(index))
     return squashMergeInferences.flatMap(([branchHash, targetHash]) => {
       const branchIndex = commitIndexesByHash.get(branchHash)
       const targetIndex = commitIndexesByHash.get(targetHash)
@@ -719,6 +749,7 @@ function CommitGraphPanelContent({
     commitIndexesByHash,
     commits,
     headerHeight,
+    layout,
     rowOfCommit,
     rows,
     squashMergeInferences,
@@ -898,9 +929,12 @@ function CommitGraphPanelContent({
   )
 
   function foldGraph(collapse: boolean) {
-    const offset = (scrollElement.current?.scrollTop ?? 0) + headerHeight
-    const row = rowVirtualizer.getVirtualItemForOffset(offset)
-    const top = commits[commitIndexAtRow(row?.index ?? 0)]
+    const top =
+      commits[
+        commitIndexAtRow(
+          layoutRowAt(layout, scrollElement.current?.scrollTop ?? 0),
+        )
+      ]
     pendingScrollHash.current = top?.hash ?? null
     setRevealed(new Set())
     setCollapseUnmarked(collapse)
@@ -1064,15 +1098,39 @@ function CommitGraphPanelContent({
       selectionAnchorIndex === -1 ? index : selectionAnchorIndex
     const originX = event.clientX
     const originY = event.clientY
+    const anchorHash = commits[rangeAnchorIndex].hash
     let pointerY = event.clientY
     let dragging = false
     let frame: number | null = null
 
-    const focusIndexAt = () => {
-      const offset =
-        scroll.scrollTop + pointerY - scroll.getBoundingClientRect().top
-      const row = rowVirtualizer.getVirtualItemForOffset(offset)
-      return commitIndexAtRow(row?.index ?? 0)
+    // A refresh can move rows during a drag.
+    const dragRange = () => {
+      const { commitIndexesByHash, commits, layout, rows } = viewport.current
+      const anchorIndex = commitIndexesByHash.get(anchorHash)
+      if (anchorIndex === undefined) {
+        return null
+      }
+      const row = layoutRowAt(
+        layout,
+        scroll.scrollTop +
+          pointerY -
+          scroll.getBoundingClientRect().top -
+          headerHeight,
+      )
+      return {
+        anchorIndex,
+        commits,
+        focusIndex: rows ? (rows[row]?.index ?? 0) : row,
+      }
+    }
+    const previewDrag = () => {
+      const range = dragRange()
+      setRangeDrag(
+        range && {
+          anchorIndex: range.anchorIndex,
+          focusIndex: range.focusIndex,
+        },
+      )
     }
 
     const autoScroll = () => {
@@ -1089,10 +1147,7 @@ function CommitGraphPanelContent({
           -AUTOSCROLL_STEP,
           Math.min(AUTOSCROLL_STEP, distance),
         )
-        setRangeDrag({
-          anchorIndex: rangeAnchorIndex,
-          focusIndex: focusIndexAt(),
-        })
+        previewDrag()
       }
       frame = requestAnimationFrame(autoScroll)
     }
@@ -1113,10 +1168,7 @@ function CommitGraphPanelContent({
         window.getSelection()?.removeAllRanges()
         frame = requestAnimationFrame(autoScroll)
       }
-      setRangeDrag({
-        anchorIndex: rangeAnchorIndex,
-        focusIndex: focusIndexAt(),
-      })
+      previewDrag()
     }
 
     const cleanUp = () => {
@@ -1135,12 +1187,19 @@ function CommitGraphPanelContent({
       }
       pointerY = upEvent.clientY
       cleanUp()
-      const focusIndex = focusIndexAt()
-      const path = ancestryPath(commits, rangeAnchorIndex, focusIndex)
-      if (path.length > 0) {
+      // A refresh during the press can move the rows under a pointer that never moved.
+      const range =
+        dragging ? dragRange() : (
+          { anchorIndex: rangeAnchorIndex, commits, focusIndex: index }
+        )
+      const path =
+        range ?
+          ancestryPath(range.commits, range.anchorIndex, range.focusIndex)
+        : []
+      if (range && path.length > 0) {
         setSelectionRange({
-          anchorHash: commits[rangeAnchorIndex].hash,
-          focusHash: commits[focusIndex].hash,
+          anchorHash,
+          focusHash: range.commits[range.focusIndex].hash,
         })
       } else if (anchorIndex === undefined && !event.shiftKey) {
         setSelectionRange(null)
@@ -1475,6 +1534,7 @@ function CommitGraphPanelContent({
                   headerHeight={headerHeight}
                   key={chunk}
                   laneWidth={laneWidth}
+                  layout={layout}
                   measurements={rowVirtualizer.measurementsCache}
                   pixelRatio={pixelRatio}
                   rows={rows}
@@ -1706,20 +1766,27 @@ function CommitGraphPanelContent({
                       className="flex flex-col justify-center gap-1"
                       role="gridcell"
                     >
-                      <div className="flex min-h-5 min-w-0 items-center gap-[8px] pointer-coarse:min-h-6">
-                        {refs}
-                        {compact && (
-                          <code className="ml-auto shrink-0 text-xs text-muted-foreground">
-                            {commit.hash.slice(0, 7)}
-                          </code>
-                        )}
-                      </div>
+                      {chips.length > 0 && (
+                        <div className="flex min-w-0 items-center gap-[8px]">
+                          {refs}
+                          {compact && (
+                            <code className="ml-auto shrink-0 text-xs text-muted-foreground">
+                              {commit.hash.slice(0, 7)}
+                            </code>
+                          )}
+                        </div>
+                      )}
                       <div className="flex min-w-0 items-baseline gap-2">
                         <span
                           className={`min-w-0 flex-1 truncate ${currentCheckout ? "font-bold" : "font-normal"}`}
                         >
                           {commit.subject || "(no subject)"}
                         </span>
+                        {compact && chips.length === 0 && (
+                          <code className="shrink-0 text-xs text-muted-foreground">
+                            {commit.hash.slice(0, 7)}
+                          </code>
+                        )}
                         {compact && (
                           <time
                             className="shrink-0 text-xs text-muted-foreground"
