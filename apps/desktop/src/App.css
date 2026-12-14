@@ -143,11 +143,12 @@
     --tab-fade-start: 0px;
     --tab-fade-end: 24px;
   }
-  10%,
-  90% {
+  5%,
+  45% {
     --tab-fade-start: 24px;
     --tab-fade-end: 24px;
   }
+  50%,
   to {
     --tab-fade-start: 24px;
     --tab-fade-end: 0px;
@@ -160,6 +161,8 @@
   .phone-tab-strip [role="tablist"] {
     animation: tab-fade linear both;
     animation-timeline: scroll(self inline);
+    /* Extending the range keeps the animation from finishing and holding the fade when overflow disappears. */
+    animation-range-end: 200%;
     mask-image: linear-gradient(
       to right,
       transparent,
