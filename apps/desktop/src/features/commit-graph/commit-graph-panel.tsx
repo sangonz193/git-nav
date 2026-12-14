@@ -98,8 +98,14 @@ import {
   commitChips,
   DEFAULT_BRANCH_FILTERS,
   isMarkedCommit,
+  graphCommitY,
+  graphRowAtOffset,
+  graphRowHeight,
+  graphRowTop,
   isRunHeader,
+  isRunRow,
   rowIndexOfCommit,
+  RUN_ROW_HEIGHT,
   useViewConfig,
   type BranchFilters,
   type ChipContext,
@@ -147,13 +153,12 @@ const EMPTY_COMMITS: Commit[] = []
 const DRAG_THRESHOLD = 4
 const AUTOSCROLL_EDGE = 24
 const AUTOSCROLL_STEP = 18
-const COMMIT_ROW_HEIGHT = 52
 const COMPACT_LANE_WIDTH = LANE_WIDTH / 2
 const COMPACT_GRAPH_SHARE = 0.2
 const COMPACT_SHA_WIDTH = 64
 const UNDO_TOAST_DURATION = 10_000
 const ROW_CLASS =
-  "absolute inset-x-0 top-0 grid h-13 items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none [-webkit-touch-callout:none] *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
+  "absolute inset-x-0 top-0 grid items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none [-webkit-touch-callout:none] *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
 // The left and right padding ROW_CLASS gives each cell.
 const ROW_CELL_PADDING = 24
 const GRAPH_CELL_CLASS = "relative h-full"
@@ -587,7 +592,16 @@ function CommitGraphPanelContent({
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollElement.current,
-    estimateSize: () => COMMIT_ROW_HEIGHT,
+    estimateSize: (index) => graphRowHeight(rows?.[index]),
+    // The virtualizer invalidates estimates when the getItemKey function changes.
+    getItemKey: useCallback(
+      (index: number) => {
+        const row = rows?.[index]
+        const hash = commits[row ? row.index : index]?.hash ?? index
+        return isRunRow(row) ? `run-${hash}` : hash
+      },
+      [commits, rows],
+    ),
     observeElementRect: observeAttachedElementRect,
     observeElementOffset: (instance, notify) =>
       observeElementOffset(instance, (_, isScrolling) => {
@@ -600,7 +614,7 @@ function CommitGraphPanelContent({
       }),
     // A fast scroll is painted ahead of the main thread, so a viewport of rows waits on each side.
     overscan: Math.ceil(
-      Math.max(0, scroll.height - headerHeight) / COMMIT_ROW_HEIGHT,
+      Math.max(0, scroll.height - headerHeight) / RUN_ROW_HEIGHT,
     ),
     // Room past the last row reserves the expanded sheet, otherwise half the viewport, so rows can clear it.
     paddingEnd: Math.max(
@@ -636,16 +650,22 @@ function CommitGraphPanelContent({
     const element = scrollElement.current
     const top =
       element?.isConnected ? element.scrollTop : savedScrollTop.current
-    const row = Math.floor(top / COMMIT_ROW_HEIGHT)
+    const row = graphRowAtOffset(previous.rows, top)
     const anchor = isRunHeader(previous.rows?.[row]) ? row + 1 : row
     const commit =
       previous.commits[previous.rows ? previous.rows[anchor]?.index : anchor]
     const index = commit && commitIndexesByHash.get(commit.hash)
-    const offsetFromAnchor = top - anchor * COMMIT_ROW_HEIGHT
-    const nextTop =
-      top > 0 && index !== undefined ?
-        rowOfCommit(index) * COMMIT_ROW_HEIGHT + offsetFromAnchor
-      : top
+    let nextTop = top
+    if (top > 0 && index !== undefined) {
+      const nextRow = rowOfCommit(index)
+      const nextHeight = graphRowHeight(rows?.[nextRow])
+      const offsetFromAnchor = top - graphRowTop(previous.rows, anchor)
+      const nextOffset =
+        nextHeight < graphRowHeight(previous.rows?.[anchor]) ?
+          Math.min(offsetFromAnchor, nextHeight - 1)
+        : offsetFromAnchor
+      nextTop = graphRowTop(rows, nextRow) + nextOffset
+    }
     const maxTop = rowVirtualizer.getTotalSize() + headerHeight - scroll.height
     restoredScrollTop = Math.max(0, Math.min(nextTop, maxTop))
   }
@@ -664,19 +684,21 @@ function CommitGraphPanelContent({
     top: rowOfCommit(selectionEdges.top),
     topCommit: selectionEdges.top,
   }
+  const checkoutItem =
+    currentCheckoutRow === -1 ? undefined : (
+      rowVirtualizer.measurementsCache[currentCheckoutRow]
+    )
   const checkoutScrollDirection =
-    currentCheckoutRow === -1 || scroll.height === 0 ? null
-    : (currentCheckoutRow + 1) * COMMIT_ROW_HEIGHT < virtualScrollTop ? "up"
-    : (
-      currentCheckoutRow * COMMIT_ROW_HEIGHT + headerHeight >=
-      virtualScrollTop + scroll.height
-    ) ?
-      "down"
+    !checkoutItem || scroll.height === 0 ? null
+    : checkoutItem.end - headerHeight < virtualScrollTop ? "up"
+    : checkoutItem.start >= virtualScrollTop + scroll.height ? "down"
     : null
   const squashMergeEdges = useMemo(() => {
     if (squashMergeInferences.length === 0) {
       return []
     }
+    const commitY = (index: number) =>
+      headerHeight + graphCommitY(rows, rowOfCommit(index))
     return squashMergeInferences.flatMap(([branchHash, targetHash]) => {
       const branchIndex = commitIndexesByHash.get(branchHash)
       const targetIndex = commitIndexesByHash.get(targetHash)
@@ -686,17 +708,19 @@ function CommitGraphPanelContent({
       return [
         {
           branchLane: commits[branchIndex].lane,
-          branchRow: rowOfCommit(branchIndex),
+          branchY: commitY(branchIndex),
           isLocal: unpushed.has(branchHash),
           targetLane: commits[targetIndex].lane,
-          targetRow: rowOfCommit(targetIndex),
+          targetY: commitY(targetIndex),
         },
       ]
     })
   }, [
     commitIndexesByHash,
     commits,
+    headerHeight,
     rowOfCommit,
+    rows,
     squashMergeInferences,
     unpushed,
   ])
@@ -874,14 +898,9 @@ function CommitGraphPanelContent({
   )
 
   function foldGraph(collapse: boolean) {
-    const top =
-      commits[
-        commitIndexAtRow(
-          Math.floor(
-            (scrollElement.current?.scrollTop ?? 0) / COMMIT_ROW_HEIGHT,
-          ),
-        )
-      ]
+    const offset = (scrollElement.current?.scrollTop ?? 0) + headerHeight
+    const row = rowVirtualizer.getVirtualItemForOffset(offset)
+    const top = commits[commitIndexAtRow(row?.index ?? 0)]
     pendingScrollHash.current = top?.hash ?? null
     setRevealed(new Set())
     setCollapseUnmarked(collapse)
@@ -1051,16 +1070,9 @@ function CommitGraphPanelContent({
 
     const focusIndexAt = () => {
       const offset =
-        scroll.scrollTop +
-        pointerY -
-        scroll.getBoundingClientRect().top -
-        headerHeight
-      return commitIndexAtRow(
-        Math.max(
-          0,
-          Math.min(rowCount - 1, Math.floor(offset / COMMIT_ROW_HEIGHT)),
-        ),
-      )
+        scroll.scrollTop + pointerY - scroll.getBoundingClientRect().top
+      const row = rowVirtualizer.getVirtualItemForOffset(offset)
+      return commitIndexAtRow(row?.index ?? 0)
     }
 
     const autoScroll = () => {
@@ -1465,7 +1477,6 @@ function CommitGraphPanelContent({
                   laneWidth={laneWidth}
                   measurements={rowVirtualizer.measurementsCache}
                   pixelRatio={pixelRatio}
-                  rowHeight={COMMIT_ROW_HEIGHT}
                   rows={rows}
                   squashMergeEdges={squashMergeEdges}
                   unpushed={unpushed}
@@ -1482,7 +1493,7 @@ function CommitGraphPanelContent({
               return null
             }
             const ariaRowIndex = row.index + (compact ? 1 : 2)
-            if (graphRow && (graphRow.hidden > 0 || isRunHeader(graphRow))) {
+            if (graphRow && isRunRow(graphRow)) {
               const collapsed = graphRow.hidden > 0
               const count = collapsed ? graphRow.hidden : graphRow.revealed
               return (
@@ -1496,6 +1507,7 @@ function CommitGraphPanelContent({
                   role="row"
                   style={{
                     gridTemplateColumns: rowColumns,
+                    height: row.size,
                     transform: `translateY(${row.start - headerHeight}px)`,
                   }}
                 >
@@ -1658,6 +1670,7 @@ function CommitGraphPanelContent({
                       {
                         "--commit-ref-color": refColor,
                         gridTemplateColumns: rowColumns,
+                        height: row.size,
                         transform: `translateY(${row.start - headerHeight}px)`,
                       } as CSSProperties
                     }

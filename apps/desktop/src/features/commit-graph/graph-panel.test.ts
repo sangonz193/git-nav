@@ -8,6 +8,7 @@ const modes = [
   "offline",
   "browser",
   "refresh",
+  "short-run-refresh",
   "resize",
   "compact-toolbar",
   "touch-tap",

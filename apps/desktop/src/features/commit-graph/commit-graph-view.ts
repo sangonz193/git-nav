@@ -754,6 +754,53 @@ export function isRunHeader(row: GraphRow | undefined) {
   return row?.revealed !== undefined
 }
 
+export const COMMIT_ROW_HEIGHT = 52
+export const RUN_ROW_HEIGHT = 32
+// Leave room for branch lines to join inside a collapsed run.
+export const RUN_SPLIT = RUN_ROW_HEIGHT / 4
+
+export function isRunRow(row: GraphRow | undefined) {
+  return row !== undefined && (row.hidden > 0 || isRunHeader(row))
+}
+
+export function graphRowHeight(row: GraphRow | undefined) {
+  return isRunRow(row) ? RUN_ROW_HEIGHT : COMMIT_ROW_HEIGHT
+}
+
+export function graphRowTop(rows: GraphRow[] | null, row: number) {
+  if (!rows) {
+    return row * COMMIT_ROW_HEIGHT
+  }
+  let top = 0
+  for (let index = 0; index < row; index += 1) {
+    top += graphRowHeight(rows[index])
+  }
+  return top
+}
+
+export function graphCommitY(rows: GraphRow[] | null, row: number) {
+  return (
+    graphRowTop(rows, row) +
+    ((rows?.[row]?.hidden ?? 0) > 0 ?
+      RUN_SPLIT
+    : graphRowHeight(rows?.[row]) / 2)
+  )
+}
+
+export function graphRowAtOffset(rows: GraphRow[] | null, offset: number) {
+  if (!rows) {
+    return Math.max(0, Math.floor(offset / COMMIT_ROW_HEIGHT))
+  }
+  let bottom = 0
+  for (let index = 0; index < rows.length; index += 1) {
+    bottom += graphRowHeight(rows[index])
+    if (bottom > offset) {
+      return index
+    }
+  }
+  return Math.max(0, rows.length - 1)
+}
+
 // Rows are ordered by the commit they start at, so the row holding a commit is the last one starting at or
 // before it.
 export function rowIndexOfCommit(rows: GraphRow[], commitIndex: number) {

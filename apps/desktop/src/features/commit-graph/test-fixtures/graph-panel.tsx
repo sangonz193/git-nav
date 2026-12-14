@@ -16,6 +16,7 @@ import type { PickerCandidate } from "../ref-picker-search"
 const mode = process.argv[2]
 const linked = mode === "linked"
 const rename = mode.startsWith("rename-")
+const shortRunRefresh = mode === "short-run-refresh"
 const testingStash = mode === "stash"
 const testingCompactToolbar = mode === "compact-toolbar"
 const movingSelection = mode === "moving-selection"
@@ -29,6 +30,7 @@ const touchWithBranch = mode === "touch-hold-narrow-branch"
 const touchOutsideRange = mode === "touch-hold-narrow-range"
 const testingRefresh =
   mode === "refresh" ||
+  shortRunRefresh ||
   mode === "resize" ||
   filtered ||
   testingMenus ||
@@ -82,7 +84,8 @@ const mainWorktree = { branch: "main", head: "def456", path: repoPath }
 const graphPath = "/app"
 // The wide branch fills the ref budget on its own, which folds the dirty worktree's branch into the overflow.
 const wideWorktree = {
-  branch: "feature/a-branch-name-long-enough-to-fill-the-row-alone",
+  branch:
+    "feature/a-branch-name-long-enough-to-fill-the-whole-commit-column-alone-with-room-to-spare",
   head: "commit-5",
   name: "wide",
   path: graphPath,
@@ -327,7 +330,7 @@ const mockCommands = {
       case "stash_list":
         return stashes
       case "inferred_squash_merge_edges":
-        return []
+        return shortRunRefresh ? [["commit-2", "commit-3"]] : []
       case "settings":
         return {}
       case "set_setting":
@@ -351,7 +354,7 @@ const mockCommands = {
         if (testingRefresh) {
           const invoke = Promise.withResolvers<void>()
           streams.push({ id: onBatch.id, reject: invoke.reject })
-          if (streams.length !== 2) invoke.resolve()
+          if (streams.length !== 2 || shortRunRefresh) invoke.resolve()
           return invoke.promise
         }
         Reflect.get(window, "__TAURI_INTERNALS__").runCallback(onBatch.id, {
@@ -605,6 +608,10 @@ async function testFastForwardPreview() {
 }
 
 function refs(n: number) {
+  if (shortRunRefresh)
+    return streams.length > 1 && (n === 1 || n === 2) ?
+        []
+      : [`tag: refs/tags/v${n}`]
   if ((touchWithBranch || touchOutsideRange) && n === 0)
     return ["refs/heads/feature"]
   if (testingMenus && n === 5)
@@ -1275,6 +1282,10 @@ async function testMenus(
 }
 
 async function testRefresh() {
+  const draw =
+    shortRunRefresh ?
+      spyOn(await import("../commit-graph-canvas"), "drawCommitGraph")
+    : null
   const { CommitGraphPanel } = await import("../commit-graph-panel")
   const { TooltipProvider } =
     await import("@workspace/shadcn/components/tooltip")
@@ -1292,7 +1303,9 @@ async function testRefresh() {
     params: {
       name: "app",
       path: graphPath,
-      userPreferences: { collapseUnmarked: filtered && mode !== "filtered" },
+      userPreferences: {
+        collapseUnmarked: shortRunRefresh || (filtered && mode !== "filtered"),
+      },
     },
   } as unknown as IDockviewPanelProps<GraphPanelParams>
   function send(
@@ -1376,6 +1389,31 @@ async function testRefresh() {
       </QueryClientProvider>,
     )
   })
+  if (draw) {
+    const edges = () => draw.mock.calls.at(-1)?.[0].squashMergeEdges
+    await act(async () => {
+      send(0, 0, batch(0, 12))
+      send(0, 1, done)
+    })
+    await waitUntil(() => Boolean(edges()?.length))
+    assert.ok(row(1))
+    assert.ok(row(2))
+    await scrollTo(52 + 40)
+    await act(async () => refresh())
+    await act(async () => {
+      send(1, 0, batch(0, 12))
+      send(1, 1, done)
+    })
+    assert.equal(row(1), undefined)
+    assert.equal(row(2), undefined)
+    assert.deepEqual(
+      edges()?.map(({ branchY, targetY }) => [branchY, targetY]),
+      [[32 + 52 + 8, 32 + 52 + 32 + 26]],
+    )
+    assert.equal(grid().scrollTop, 52 + 31)
+    draw.mockRestore()
+    return
+  }
   if (mode === "search-shortcut") {
     const pressFind = async () => {
       const mac = window.navigator.userAgent.includes("Macintosh")
@@ -1611,22 +1649,22 @@ async function testRefresh() {
   assert.ok(row(0), "initial batches render before completion")
   await act(async () => send(0, 1, batch(500, 500)))
   if (mode === "resize") {
-    await scrollTo(500 * 32 + 24)
+    await scrollTo(500 * 52 + 24)
     const commit = row(500)!
     assert.equal(commit.getAttribute("aria-rowindex"), "502")
     await act(async () => {
       width = 719
       resize()
     })
-    assert.equal(grid().scrollTop, 500 * 52 + 39)
+    assert.equal(grid().scrollTop, 500 * 52 + 24)
     assert.equal(commit.style.transform, `translateY(${500 * 52}px)`)
     assert.equal(commit.getAttribute("aria-rowindex"), "501")
     await act(async () => {
       width = 720
       resize()
     })
-    assert.equal(grid().scrollTop, 500 * 32 + 24)
-    assert.equal(commit.style.transform, `translateY(${500 * 32}px)`)
+    assert.equal(grid().scrollTop, 500 * 52 + 24)
+    assert.equal(commit.style.transform, `translateY(${500 * 52}px)`)
     assert.equal(commit.getAttribute("aria-rowindex"), "502")
     return
   }
@@ -1674,13 +1712,16 @@ async function testRefresh() {
 
     assert.deepEqual(scales(), [1])
     await changeRatio(2)
-    await scrollTo(25 * 32)
+    await scrollTo(25 * 52)
     assert.equal(laneCanvases()[0], first)
     assert.deepEqual(scales(), [2, 2])
     await changeRatio(1)
     assert.deepEqual(scales(), [1, 1])
   }
-  const initialTop = (filtered ? 898 : 900) * 32 + 7
+  const initialTop = (filtered ? 897 * 52 + 32 : 900 * 52) + 7
+  const runsAbove = filtered ? 2 : 0
+  const rowTop = (row: number) => (row - runsAbove) * 52 + runsAbove * 32
+  const refreshedTop = rowTop(1000) + 7
   await scrollTo(initialTop)
   const visible = row(900)!
   assert.ok(visible)
@@ -1719,11 +1760,11 @@ async function testRefresh() {
   assert.equal(openMenu(), menu)
   await act(async () => send(2, 1, batch(400, 600)))
   if (filtered && mode !== "rename-status-first") {
-    assert.equal(grid().scrollTop, initialTop + (rename ? 0 : 100 * 32))
+    assert.equal(grid().scrollTop, initialTop + (rename ? 0 : 100 * 52))
     assert.equal(openMenu(), menu)
     await resolveStatus()
   }
-  assert.equal(grid().scrollTop, 1000 * 32 + 7)
+  assert.equal(grid().scrollTop, refreshedTop)
   assert.ok(row(900) === visible)
   assert.equal(openMenu(), menu)
   assert.equal(visible.getAttribute("aria-selected"), "true")
@@ -1731,7 +1772,7 @@ async function testRefresh() {
     [...container.querySelectorAll("canvas")].map(
       (canvas) => canvas.style.transform,
     ),
-    ["translateY(30720px)", "translateY(31744px)"],
+    [`translateY(${rowTop(960)}px)`, `translateY(${rowTop(992)}px)`],
   )
   await act(async () => refresh())
   await act(async () => send(3, 0, batch(-300, 500)))
@@ -1739,7 +1780,7 @@ async function testRefresh() {
     refresh()
     send(3, 1, done)
   })
-  assert.equal(grid().scrollTop, 1000 * 32 + 7)
+  assert.equal(grid().scrollTop, refreshedTop)
   await act(async () => menu.dispatchEvent(key("Escape")))
   assert.ok(!openMenu())
   assert.equal(streams.length, 5)

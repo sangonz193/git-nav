@@ -16,12 +16,18 @@ import {
   branchFilterMetadataKey,
   branchFiltersKey,
   commitChips,
+  COMMIT_ROW_HEIGHT,
   DEFAULT_BRANCH_FILTERS,
   describeBranchFilters,
+  graphCommitY,
+  graphRowAtOffset,
+  graphRowTop,
   DEFAULT_VIEW_CONFIG,
   isMarkedCommit,
   loadViewConfig,
   rowIndexOfCommit,
+  RUN_ROW_HEIGHT,
+  RUN_SPLIT,
   searchGraph,
   type ChipContext,
   viewConfigSettingKeys,
@@ -1546,6 +1552,39 @@ describe("rowIndexOfCommit", () => {
   test("finds the run a hidden commit sits in", () => {
     expect(rowIndexOfCommit(rows, 1)).toBe(1)
     expect(rowIndexOfCommit(rows, 3)).toBe(1)
+  })
+})
+
+describe("graph row offsets", () => {
+  const rows = [
+    { hidden: 0, index: 0, lanes: 0 },
+    { hidden: 3, index: 1, lanes: 1 },
+    { hidden: 0, index: 4, lanes: 0, revealed: 1 },
+    { hidden: 0, index: 4, lanes: 0 },
+  ]
+
+  test("stacks commit rows and shorter run rows", () => {
+    expect(graphRowTop(rows, 0)).toBe(0)
+    expect(graphRowTop(rows, 2)).toBe(COMMIT_ROW_HEIGHT + RUN_ROW_HEIGHT)
+    expect(graphRowTop(rows, 3)).toBe(COMMIT_ROW_HEIGHT + RUN_ROW_HEIGHT * 2)
+    expect(graphRowTop(null, 3)).toBe(COMMIT_ROW_HEIGHT * 3)
+  })
+
+  test("finds the row under an offset", () => {
+    expect(graphRowAtOffset(rows, 0)).toBe(0)
+    expect(graphRowAtOffset(rows, COMMIT_ROW_HEIGHT - 1)).toBe(0)
+    expect(graphRowAtOffset(rows, COMMIT_ROW_HEIGHT)).toBe(1)
+    expect(graphRowAtOffset(rows, COMMIT_ROW_HEIGHT + RUN_ROW_HEIGHT)).toBe(2)
+    expect(graphRowAtOffset(rows, 10_000)).toBe(3)
+    expect(graphRowAtOffset(null, COMMIT_ROW_HEIGHT * 2 + 1)).toBe(2)
+  })
+
+  test("places a folded commit where its run takes over the lines above it", () => {
+    expect(graphCommitY(rows, 0)).toBe(COMMIT_ROW_HEIGHT / 2)
+    expect(graphCommitY(rows, 1)).toBe(COMMIT_ROW_HEIGHT + RUN_SPLIT)
+    expect(graphCommitY(rows, 3)).toBe(
+      graphRowTop(rows, 3) + COMMIT_ROW_HEIGHT / 2,
+    )
   })
 })
 

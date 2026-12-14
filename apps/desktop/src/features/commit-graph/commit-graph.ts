@@ -95,7 +95,6 @@ export type RefSelection = {
 
 export type Selection = CommitSelection | RefSelection
 
-export const ROW_HEIGHT = 32
 export const GRAPH_HEADER_HEIGHT = 32
 export const GRAPH_WIDTH = 112
 export const GRAPH_GUTTER = 18

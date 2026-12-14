@@ -5,7 +5,7 @@ import { drawCommitGraph, type CommitGraphDrawing } from "./commit-graph-canvas"
 
 type CommitGraphLanesProps = Omit<
   CommitGraphDrawing,
-  "canvas" | "headerHeight" | "height" | "items" | "top"
+  "canvas" | "height" | "items" | "top"
 > & {
   chunk: number
   headerHeight: number
@@ -19,7 +19,6 @@ export function CommitGraphLanes({
   laneWidth,
   measurements,
   pixelRatio,
-  rowHeight,
   rows,
   squashMergeEdges,
   unpushed,
@@ -36,12 +35,10 @@ export function CommitGraphLanes({
     drawCommitGraph({
       canvas: canvas.current!,
       commits,
-      headerHeight,
       height,
       items,
       laneWidth,
       pixelRatio,
-      rowHeight,
       rows,
       squashMergeEdges,
       top,
@@ -51,12 +48,10 @@ export function CommitGraphLanes({
     })
   }, [
     commits,
-    headerHeight,
     height,
     items,
     laneWidth,
     pixelRatio,
-    rowHeight,
     rows,
     squashMergeEdges,
     top,
