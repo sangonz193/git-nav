@@ -23,9 +23,22 @@ import {
   type Selection,
 } from "./commit-graph"
 
-type RangeDrag = { anchorIndex: number; focusIndex: number }
 type SelectedRef = { ref: DisplayRef; sha: string }
 type SelectionRange = { anchorHash: string; focusHash: string }
+
+function rangeIndexes(commits: Commit[], range: SelectionRange) {
+  return {
+    anchor: commits.findIndex((commit) => commit.hash === range.anchorHash),
+    focus: commits.findIndex((commit) => commit.hash === range.focusHash),
+  }
+}
+
+export function rangeSelection(commits: Commit[], range: SelectionRange) {
+  const { anchor, focus } = rangeIndexes(commits, range)
+  return anchor === -1 || focus === -1 ?
+      null
+    : commitSelection(commits, anchor, focus)
+}
 
 export function findSelectedRef(
   ref: DisplayRef,
@@ -82,7 +95,7 @@ export function useGraphSelection({
     null,
   )
   const [selectedRefState, setSelectedRef] = useState<SelectedRef | null>(null)
-  const [rangeDrag, setRangeDrag] = useState<RangeDrag | null>(null)
+  const [rangeDrag, setRangeDrag] = useState<SelectionRange | null>(null)
   const [selectionRestore] = useState(() =>
     createUserWinningRestore(persistedHashes !== undefined),
   )
@@ -98,25 +111,8 @@ export function useGraphSelection({
     setSelectedRef(null)
   }, [beginUserSelection])
   const commitsSelection = useMemo(() => {
-    if (rangeDrag) {
-      return commitSelection(
-        commits,
-        rangeDrag.anchorIndex,
-        rangeDrag.focusIndex,
-      )
-    }
-    if (!selectionRange) {
-      return null
-    }
-    const anchorIndex = commits.findIndex(
-      (commit) => commit.hash === selectionRange.anchorHash,
-    )
-    const focusIndex = commits.findIndex(
-      (commit) => commit.hash === selectionRange.focusHash,
-    )
-    return anchorIndex === -1 || focusIndex === -1 ?
-        null
-      : commitSelection(commits, anchorIndex, focusIndex)
+    const range = rangeDrag ?? selectionRange
+    return range && rangeSelection(commits, range)
   }, [commits, rangeDrag, selectionRange])
   const resolvedRef = useMemo(
     () =>
@@ -197,17 +193,7 @@ export function useGraphSelection({
     setSelectedRef(null)
   }, [isGraphWindowLoading, resolvedRef, selectedRefState])
   const selectionEndpointIndexes = useMemo(
-    () =>
-      selectionRange ?
-        {
-          anchor: commits.findIndex(
-            (commit) => commit.hash === selectionRange.anchorHash,
-          ),
-          focus: commits.findIndex(
-            (commit) => commit.hash === selectionRange.focusHash,
-          ),
-        }
-      : null,
+    () => selectionRange && rangeIndexes(commits, selectionRange),
     [commits, selectionRange],
   )
   // The dragged end can be either the newer or the older one, so the brackets follow the rows, not the anchor.
@@ -217,17 +203,15 @@ export function useGraphSelection({
       return null
     }
     const ends =
-      rangeDrag ?
-        { anchor: rangeDrag.anchorIndex, focus: rangeDrag.focusIndex }
-      : selectionEndpointIndexes
-    if (!ends || ends.anchor === -1 || ends.focus === -1) {
+      rangeDrag ? rangeIndexes(commits, rangeDrag) : selectionEndpointIndexes
+    if (!ends) {
       return null
     }
     return {
       top: Math.min(ends.anchor, ends.focus),
       bottom: Math.max(ends.anchor, ends.focus),
     }
-  }, [commitsSelection, rangeDrag, selectionEndpointIndexes])
+  }, [commits, commitsSelection, rangeDrag, selectionEndpointIndexes])
 
   useEffect(() => {
     if (!selection) {

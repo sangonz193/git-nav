@@ -66,7 +66,6 @@ import {
 import { BranchCleanupDialog } from "./branch-cleanup-dialog"
 import { BranchFastForwardDialog } from "./branch-fast-forward-dialog"
 import {
-  ancestryPath,
   clampGraphWidth,
   commitSelection,
   defaultBranchHistory,
@@ -145,7 +144,7 @@ import { useBranchCleanup } from "./use-branch-cleanup"
 import { useBranchFastForward } from "./use-branch-fast-forward"
 import { useGraphData } from "./use-graph-data"
 import { useGraphSearch } from "./use-graph-search"
-import { useGraphSelection } from "./use-graph-selection"
+import { rangeSelection, useGraphSelection } from "./use-graph-selection"
 import { repositoryReferencesOptions } from "./use-repository-references"
 import {
   CONTEXT_MENU_MIN_WIDTH,
@@ -655,7 +654,6 @@ function CommitGraphPanelContent({
     commits,
     rows,
     layout,
-    commitIndexesByHash,
     graphOffset,
     filters,
     revealed,
@@ -1099,17 +1097,14 @@ function CommitGraphPanelContent({
     const originX = event.clientX
     const originY = event.clientY
     const anchorHash = commits[rangeAnchorIndex].hash
+    let focusHash = commits[index].hash
     let pointerY = event.clientY
     let dragging = false
     let frame: number | null = null
 
     // A refresh can move rows during a drag.
-    const dragRange = () => {
-      const { commitIndexesByHash, commits, layout, rows } = viewport.current
-      const anchorIndex = commitIndexesByHash.get(anchorHash)
-      if (anchorIndex === undefined) {
-        return null
-      }
+    const dragToPointer = () => {
+      const { commits, layout, rows } = viewport.current
       const row = layoutRowAt(
         layout,
         scroll.scrollTop +
@@ -1117,20 +1112,9 @@ function CommitGraphPanelContent({
           scroll.getBoundingClientRect().top -
           headerHeight,
       )
-      return {
-        anchorIndex,
-        commits,
-        focusIndex: rows ? (rows[row]?.index ?? 0) : row,
-      }
-    }
-    const previewDrag = () => {
-      const range = dragRange()
-      setRangeDrag(
-        range && {
-          anchorIndex: range.anchorIndex,
-          focusIndex: range.focusIndex,
-        },
-      )
+      focusHash =
+        commits[rows ? (rows[row]?.index ?? 0) : row]?.hash ?? focusHash
+      setRangeDrag({ anchorHash, focusHash })
     }
 
     const autoScroll = () => {
@@ -1147,7 +1131,7 @@ function CommitGraphPanelContent({
           -AUTOSCROLL_STEP,
           Math.min(AUTOSCROLL_STEP, distance),
         )
-        previewDrag()
+        dragToPointer()
       }
       frame = requestAnimationFrame(autoScroll)
     }
@@ -1168,7 +1152,7 @@ function CommitGraphPanelContent({
         window.getSelection()?.removeAllRanges()
         frame = requestAnimationFrame(autoScroll)
       }
-      previewDrag()
+      dragToPointer()
     }
 
     const cleanUp = () => {
@@ -1185,22 +1169,11 @@ function CommitGraphPanelContent({
       if (upEvent.pointerId !== event.pointerId) {
         return
       }
-      pointerY = upEvent.clientY
       cleanUp()
-      // A refresh during the press can move the rows under a pointer that never moved.
-      const range =
-        dragging ? dragRange() : (
-          { anchorIndex: rangeAnchorIndex, commits, focusIndex: index }
-        )
-      const path =
-        range ?
-          ancestryPath(range.commits, range.anchorIndex, range.focusIndex)
-        : []
-      if (range && path.length > 0) {
-        setSelectionRange({
-          anchorHash,
-          focusHash: range.commits[range.focusIndex].hash,
-        })
+      // A refresh can move a different commit under a stationary pointer.
+      const range = { anchorHash, focusHash }
+      if (rangeSelection(viewport.current.commits, range)) {
+        setSelectionRange(range)
       } else if (anchorIndex === undefined && !event.shiftKey) {
         setSelectionRange(null)
       }

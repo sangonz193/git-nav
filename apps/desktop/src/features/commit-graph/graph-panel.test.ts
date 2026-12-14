@@ -12,6 +12,7 @@ const modes = [
   "click-during-refresh",
   "click-during-refresh-collapsed",
   "drag-during-refresh",
+  "drag-during-refresh-shrinking",
   "chip-visibility-anchor",
   "late-upstream",
   "late-remotes",

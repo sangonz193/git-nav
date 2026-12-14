@@ -19,7 +19,8 @@ const rename = mode.startsWith("rename-")
 const shortRunRefresh = mode === "short-run-refresh"
 const clickDuringRefresh = mode.startsWith("click-during-refresh")
 const clickDuringCollapsedRefresh = mode === "click-during-refresh-collapsed"
-const dragDuringRefresh = mode === "drag-during-refresh"
+const dragDuringRefresh = mode.startsWith("drag-during-refresh")
+const dragDuringShrinkingRefresh = mode === "drag-during-refresh-shrinking"
 const chipVisibilityAnchor = mode === "chip-visibility-anchor"
 const lateUpstream = mode === "late-upstream"
 const lateRemotes = mode === "late-remotes"
@@ -1473,6 +1474,10 @@ async function testRefresh() {
     return
   }
   if (dragDuringRefresh) {
+    const selectedSubjects = () =>
+      [...grid().querySelectorAll('article[aria-selected="true"]')].map(
+        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+      )
     await act(async () => {
       send(0, 0, batch(0, 20))
       send(0, 1, done)
@@ -1482,26 +1487,36 @@ async function testRefresh() {
     })
     await scrollTo(32 * 5)
     const rowY = (subject: number) => 32 + 32 * (subject - 5) + 10
+    const focus = dragDuringShrinkingRefresh ? 12 : 11
+    const dragged =
+      dragDuringShrinkingRefresh ? ["10", "11", "12"] : ["10", "11"]
     await act(async () =>
       row(10)!.dispatchEvent(pointer("pointerdown", "mouse", rowY(10))),
     )
     await act(async () =>
-      window.dispatchEvent(pointer("pointermove", "mouse", rowY(11))),
+      window.dispatchEvent(pointer("pointermove", "mouse", rowY(focus))),
     )
     await act(async () => refresh())
     await act(async () => {
-      send(1, 0, batch(-3, 23))
+      send(1, 0, dragDuringShrinkingRefresh ? batch(8, 12) : batch(-3, 23))
       send(1, 1, done)
     })
-    assert.equal(grid().scrollTop, 32 * 8)
+    if (!dragDuringShrinkingRefresh) assert.equal(grid().scrollTop, 32 * 8)
+    assert.deepEqual(selectedSubjects(), dragged)
+    if (dragDuringShrinkingRefresh) {
+      await act(async () => refresh())
+      await act(async () => {
+        send(2, 0, batch(11, 9))
+        send(2, 1, done)
+      })
+      assert.deepEqual(selectedSubjects(), [])
+    }
     await act(async () =>
-      window.dispatchEvent(pointer("pointerup", "mouse", rowY(11))),
+      window.dispatchEvent(pointer("pointerup", "mouse", rowY(focus))),
     )
     assert.deepEqual(
-      [...grid().querySelectorAll('article[aria-selected="true"]')].map(
-        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
-      ),
-      ["10", "11"],
+      selectedSubjects(),
+      dragDuringShrinkingRefresh ? [] : dragged,
     )
     return
   }
