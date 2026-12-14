@@ -95,7 +95,6 @@ export type RefSelection = {
 
 export type Selection = CommitSelection | RefSelection
 
-export const ROW_HEIGHT = 32
 export const GRAPH_HEADER_HEIGHT = 32
 export const GRAPH_WIDTH = 112
 export const GRAPH_GUTTER = 18
@@ -129,8 +128,6 @@ const CHIP_MORE_WIDTH = 28
 // A name cut shorter than this no longer tells one branch from another.
 const CHIP_READABLE_CHARACTERS = REF_TAIL_LENGTH * 2
 export const CHIP_GAP = 3
-// Refs share the commit column with the subject, which keeps the rest of it.
-export const REF_BUDGET_SHARE = 0.5
 
 export const GRAPH_CHUNK_ROWS = 32
 // A row's lines reach the middle of the second row on either side when a run header sits between them.

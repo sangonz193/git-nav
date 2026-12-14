@@ -103,27 +103,24 @@ export function branchFiltersKey(filters: BranchFilters) {
   ].join(":")
 }
 
-// A local branch carries the pull request of the upstream it is paired with, so the pairing is read by the
-// pull request filter as much as by the upstream one.
+// Upstream pairing can suppress a remote chip even with filters off.
 export function branchFilterMetadataKey(
   filters: BranchFilters,
   branchSync: Map<string, BranchSync>,
   pullRequests: Map<string, BranchPullRequest[]>,
 ) {
-  const readsSync = filters.upstream !== "any" || filters.pullRequest !== "any"
   return JSON.stringify([
-    readsSync ?
-      [...branchSync]
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([branch, sync]) => [branch, sync.upstream, sync.isGone])
-    : [],
+    [...branchSync]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([branch, sync]) => [branch, sync.upstream, sync.isGone]),
     filters.pullRequest === "any" ?
       []
     : [...pullRequests]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([ref, requests]) => [
           ref,
-          requests.map((request) => request.state),
+          // Untracked branches can inherit a PR when remote URLs agree.
+          requests.map(({ state, url }) => [state, url]),
         ]),
   ])
 }
@@ -514,9 +511,10 @@ export function commitChips(
 // cheap answer, and the rest are answered by the chips the row would actually draw so that collapsing and
 // drawing never disagree.
 export function isMarkedCommit(commit: Commit, context: ChipContext) {
-  if (isCurrentCheckout(commit.refs)) {
-    return true
-  }
+  return isCurrentCheckout(commit.refs) || hasChips(commit, context)
+}
+
+export function hasChips(commit: Commit, context: ChipContext) {
   if (
     commit.refs.length === 0 &&
     !context.stashesByBase.has(commit.hash) &&
@@ -752,6 +750,70 @@ export function appendGraphRows(
 
 export function isRunHeader(row: GraphRow | undefined) {
   return row?.revealed !== undefined
+}
+
+export const ROW_HEIGHT = 32
+export const REFS_ROW_HEIGHT = 52
+// Leave room for branch lines to join inside a collapsed run.
+export const RUN_SPLIT = ROW_HEIGHT / 4
+
+export function isRunRow(row: GraphRow | undefined) {
+  return row !== undefined && (row.hidden > 0 || isRunHeader(row))
+}
+
+export type GraphLayout = Float64Array
+
+export function graphLayout(
+  commits: Commit[],
+  rows: GraphRow[] | null,
+  hasRefs: (commit: Commit) => boolean,
+) {
+  const count = rows ? rows.length : commits.length
+  const layout = new Float64Array(count + 1)
+  for (let index = 0; index < count; index += 1) {
+    const row = rows?.[index]
+    const commit = commits[row ? row.index : index]
+    layout[index + 1] =
+      layout[index] +
+      (!isRunRow(row) && commit && hasRefs(commit) ?
+        REFS_ROW_HEIGHT
+      : ROW_HEIGHT)
+  }
+  return layout
+}
+
+// Lane lines can extend beyond the loaded commits.
+export function layoutRowHeight(layout: GraphLayout, row: number) {
+  return row >= 0 && row < layout.length - 1 ?
+      layout[row + 1] - layout[row]
+    : ROW_HEIGHT
+}
+
+export function layoutCommitY(
+  layout: GraphLayout,
+  rows: GraphRow[] | null,
+  row: number,
+) {
+  return (
+    layout[row] +
+    ((rows?.[row]?.hidden ?? 0) > 0 ?
+      RUN_SPLIT
+    : layoutRowHeight(layout, row) / 2)
+  )
+}
+
+export function layoutRowAt(layout: GraphLayout, offset: number) {
+  let low = 0
+  let high = layout.length - 2
+  while (low < high) {
+    const middle = (low + high + 1) >> 1
+    if (layout[middle] <= offset) {
+      low = middle
+    } else {
+      high = middle - 1
+    }
+  }
+  return Math.max(0, low)
 }
 
 // Rows are ordered by the commit they start at, so the row holding a commit is the last one starting at or

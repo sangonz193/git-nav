@@ -1,15 +1,19 @@
 import {
   GRAPH_GUTTER,
-  GRAPH_HEADER_HEIGHT,
   GRAPH_WIDTH,
   LANE_WIDTH,
   laneColor,
   parentEdgeColor,
-  ROW_HEIGHT,
   startsLane,
   type Commit,
 } from "./commit-graph"
-import { isRunHeader, type GraphRow } from "./commit-graph-view"
+import {
+  isRunHeader,
+  layoutRowHeight,
+  RUN_SPLIT,
+  type GraphLayout,
+  type GraphRow,
+} from "./commit-graph-view"
 
 // Unpushed work keeps the colour of the branch it belongs to and gives up some of its weight instead.
 const UNPUSHED_ALPHA = 0.45
@@ -21,16 +25,17 @@ let unpushedLayer: HTMLCanvasElement | null = null
 
 type SquashMergeEdge = {
   branchLane: number
-  branchRow: number
+  branchY: number
   isLocal: boolean
   targetLane: number
-  targetRow: number
+  targetY: number
 }
 
 export type CommitGraphDrawing = {
   canvas: HTMLCanvasElement
   commits: Commit[]
   items: { index: number; start: number }[]
+  layout: GraphLayout
   pixelRatio: number
   top: number
   height: number
@@ -40,9 +45,6 @@ export type CommitGraphDrawing = {
   unpushedLanes?: number[]
   width?: number
   laneWidth?: number
-  rowHeight?: number
-  // Row starts are offset by the header above the rows, which squash merge edges place themselves past.
-  headerHeight?: number
 }
 
 function unpushedContext(
@@ -74,6 +76,7 @@ export function drawCommitGraph({
   canvas,
   commits,
   items,
+  layout,
   pixelRatio: ratio,
   top,
   height,
@@ -83,9 +86,8 @@ export function drawCommitGraph({
   unpushedLanes,
   width = GRAPH_WIDTH,
   laneWidth = LANE_WIDTH,
-  rowHeight = ROW_HEIGHT,
-  headerHeight = GRAPH_HEADER_HEIGHT,
 }: CommitGraphDrawing) {
+  const rowHeight = (row: number) => layoutRowHeight(layout, row)
   const pixelHeight = Math.max(1, Math.ceil(height * ratio))
   const pixelWidth = Math.ceil(width * ratio)
   const laneScale = laneWidth / LANE_WIDTH
@@ -124,13 +126,13 @@ export function drawCommitGraph({
   }
   for (const {
     branchLane,
-    branchRow,
+    branchY: branchStart,
     isLocal,
     targetLane,
-    targetRow,
+    targetY: targetStart,
   } of squashMergeEdges) {
-    const branchY = headerHeight + branchRow * rowHeight - top + rowHeight / 2
-    const targetY = headerHeight + targetRow * rowHeight - top + rowHeight / 2
+    const branchY = branchStart - top
+    const targetY = targetStart - top
     if (Math.max(branchY, targetY) < 0 || Math.min(branchY, targetY) > height) {
       continue
     }
@@ -158,11 +160,13 @@ export function drawCommitGraph({
       continue
     }
 
-    const startY = item.start - top + rowHeight / 2
+    const rowTop = item.start - top
     const startX = laneX(commit.lane)
     const isLocal = unpushed?.has(commit.hash) ?? false
 
     if (row && row.hidden > 0) {
+      const splitY = rowTop + RUN_SPLIT
+      const footY = rowTop + rowHeight(item.index)
       const localLanes = unpushedLanes?.[commitIndex] ?? 0
       for (let lane = 0; lane < 31; lane += 1) {
         if (!(row.lanes & (1 << lane))) {
@@ -175,14 +179,13 @@ export function drawCommitGraph({
         )
         target.strokeStyle = laneColor(lane)
         target.beginPath()
-        target.moveTo(x, startY)
-        target.lineTo(x, startY + rowHeight / 2)
+        target.moveTo(x, splitY)
+        target.lineTo(x, footY)
         target.stroke()
         target.setLineDash([])
       }
       const lastIndex = commitIndex + row.hidden - 1
-      const footY = startY + rowHeight / 2
-      const middleY = (startY + footY) / 2
+      const middleY = (splitY + footY) / 2
       for (const { from, merge, opens, to } of row.joins ?? []) {
         const branchLane = opens ? to : from
         const branchLanes =
@@ -197,7 +200,7 @@ export function drawCommitGraph({
         target.setLineDash(COLLAPSED_DASH)
         target.strokeStyle = laneColor(branchLane)
         target.beginPath()
-        target.moveTo(fromX, startY)
+        target.moveTo(fromX, splitY)
         target.bezierCurveTo(fromX, middleY, toX, middleY, toX, footY)
         target.stroke()
         target.setLineDash([])
@@ -212,11 +215,18 @@ export function drawCommitGraph({
     const aboveRun =
       (rows?.[item.index - (aboveHeader ? 2 : 1)]?.hidden ?? 0) > 0
     const belowRun = (rows?.[item.index + 1]?.hidden ?? 0) > 0
+    const startY = rowTop + rowHeight(item.index) / 2
+    const rowBottom = rowTop + rowHeight(item.index)
     const topY =
-      startY -
-      rowHeight * (aboveHeader ? 2 : 1) +
-      (aboveRun ? rowHeight / 2 : 0)
-    const endY = startY + rowHeight * (belowHeader ? 2 : 1)
+      rowTop -
+      (aboveHeader ? rowHeight(item.index - 1) : 0) -
+      (aboveRun ? 0 : rowHeight(item.index - (aboveHeader ? 2 : 1)) / 2)
+    const endY =
+      belowRun ?
+        rowBottom + RUN_SPLIT
+      : rowBottom +
+        (belowHeader ? rowHeight(item.index + 1) : 0) +
+        rowHeight(item.index + (belowHeader ? 2 : 1)) / 2
     const topMiddleY = (topY + startY) / 2
     const bottomMiddleY = (startY + endY) / 2
 
