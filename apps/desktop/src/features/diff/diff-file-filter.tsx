@@ -99,7 +99,9 @@ export function DiffFileFilter({
           <PanelSection>
             <div className="flex items-center gap-2 px-1.5 text-xs">
               <span className="text-muted-foreground">
-                All {allFileTotals.count.toLocaleString()} changed files
+                {allFileTotals.count === 1 ?
+                  "1 changed file"
+                : `All ${allFileTotals.count.toLocaleString()} changed files`}
               </span>
               <FileStat
                 additions={allFileTotals.additions}

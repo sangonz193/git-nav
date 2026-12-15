@@ -148,6 +148,11 @@ try {
 
   render(["splash.css"], [".ts"], null)
   assert.equal(popover().firstElementChild?.textContent, statusText)
+
+  render(["splash.css"], [], { count: 1, additions: 1, deletions: 1 })
+  assert.ok(
+    popover().firstElementChild?.textContent?.startsWith("1 changed file+"),
+  )
 } finally {
   await act(() => root.unmount())
   await window.close()

@@ -1111,9 +1111,7 @@ function DiffPanelContent({
         {!isDrawerLayout && fileTreeToggle}
         <DiffFileFilter
           allFileTotals={
-            files.length < changedCount ?
-              { count: changedCount, ...allLines }
-            : null
+            changedCount > 0 ? { count: changedCount, ...allLines } : null
           }
           excludedTypes={excludedFileTypes}
           filteredOutCount={filteredOutCount}
