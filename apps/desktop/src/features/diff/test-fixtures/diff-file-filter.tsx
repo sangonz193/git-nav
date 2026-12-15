@@ -24,7 +24,8 @@ Object.assign(globalThis, {
 const { createRoot } = await import("react-dom/client")
 const { TooltipProvider } = await import("@workspace/shadcn/components/tooltip")
 const { DiffFileFilter } = await import("../diff-file-filter")
-const { excludedTypesPresent } = await import("../diff-file-types")
+const { excludedTypesPresent, isExcludedType } =
+  await import("../diff-file-types")
 
 const container = document.body.appendChild(document.createElement("div"))
 const root = createRoot(container)
@@ -45,6 +46,10 @@ const render = (
         <DiffFileFilter
           allFileTotals={allFileTotals}
           excludedTypes={excludedTypes}
+          filteredOutCount={
+            paths.filter((path) => isExcludedType(path, new Set(excludedTypes)))
+              .length
+          }
           hideUnchangedRenames={false}
           hideViewed={false}
           onExcludedTypesChange={(types) => excludedChanges.push(types)}
