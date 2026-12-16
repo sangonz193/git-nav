@@ -426,10 +426,7 @@ function DiffPanelContent({
     () => excludedTypesPresent(changedPaths, excludedFileTypes),
     [changedPaths, excludedFileTypes],
   )
-  const activeFilterCount =
-    presentExcludedFileTypes.length +
-    (hideViewed ? 1 : 0) +
-    (hideUnchangedRenames ? 1 : 0)
+  const filteredOutCount = changedCount - shownFiles.length
 
   const isFolded = useCallback(
     (file: ChangedFile) =>
@@ -1102,8 +1099,8 @@ function DiffPanelContent({
         variant="outline"
       >
         <PanelLeft />
-        {!showSidebar && activeFilterCount > 0 && (
-          <CountBadge count={activeFilterCount} />
+        {!showSidebar && filteredOutCount > 0 && (
+          <CountBadge count={filteredOutCount} />
         )}
       </Button>
     </Hinted>
@@ -1114,11 +1111,10 @@ function DiffPanelContent({
         {!isDrawerLayout && fileTreeToggle}
         <DiffFileFilter
           allFileTotals={
-            files.length < changedCount ?
-              { count: changedCount, ...allLines }
-            : null
+            changedCount > 0 ? { count: changedCount, ...allLines } : null
           }
           excludedTypes={excludedFileTypes}
+          filteredOutCount={filteredOutCount}
           hideUnchangedRenames={hideUnchangedRenames}
           hideViewed={hideViewed}
           onExcludedTypesChange={setPreferredExcludedFileTypes}

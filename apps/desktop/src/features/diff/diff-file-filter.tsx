@@ -33,6 +33,7 @@ import { FileStat } from "./file-stat"
 export function DiffFileFilter({
   allFileTotals,
   excludedTypes,
+  filteredOutCount,
   hideUnchangedRenames,
   hideViewed,
   onExcludedTypesChange,
@@ -45,6 +46,7 @@ export function DiffFileFilter({
 }: {
   allFileTotals: { count: number; additions: number; deletions: number } | null
   excludedTypes: readonly string[]
+  filteredOutCount: number
   hideUnchangedRenames: boolean
   hideViewed: boolean
   onExcludedTypesChange: (types: string[]) => void
@@ -65,11 +67,6 @@ export function DiffFileFilter({
       ),
     [options],
   )
-  const activeCount =
-    presentExcludedTypes.length +
-    (hideViewed ? 1 : 0) +
-    (hideUnchangedRenames ? 1 : 0)
-
   function toggleCollapsed(type: string) {
     setCollapsed((current) => {
       const next = new Set(current)
@@ -91,7 +88,7 @@ export function DiffFileFilter({
               variant="outline"
             >
               <ListFilter />
-              {activeCount > 0 && <CountBadge count={activeCount} />}
+              {filteredOutCount > 0 && <CountBadge count={filteredOutCount} />}
             </Button>
           </TooltipTrigger>
         </PopoverTrigger>
@@ -102,7 +99,9 @@ export function DiffFileFilter({
           <PanelSection>
             <div className="flex items-center gap-2 px-1.5 text-xs">
               <span className="text-muted-foreground">
-                All {allFileTotals.count.toLocaleString()} changed files
+                {allFileTotals.count === 1 ?
+                  "1 changed file"
+                : `All ${allFileTotals.count.toLocaleString()} changed files`}
               </span>
               <FileStat
                 additions={allFileTotals.additions}

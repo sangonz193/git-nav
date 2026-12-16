@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 
-test("shows full totals in the filter popover only while files are hidden", async () => {
+test("lists file types and full totals in the filter popover", async () => {
   const child = Bun.spawn(
     [
       process.execPath,

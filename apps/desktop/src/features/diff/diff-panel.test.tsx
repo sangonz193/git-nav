@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import * as preferences from "@/lib/last-used-preferences"
+import type { LastUsedPreferences } from "@/lib/last-used-preferences"
 import { WorkingTreePanel } from "../working-tree/working-tree-panel"
 import { DiffPanel } from "./diff-panel"
 
@@ -23,6 +24,7 @@ async function withPanel(
     compare: () => Response
     refresh: (response: Response) => Promise<void>
   }) => Promise<void>,
+  diffPreferences: LastUsedPreferences["diff"] = {},
 ) {
   const window = new Window({ url: "http://localhost" })
   Object.defineProperties(window.HTMLElement.prototype, {
@@ -116,7 +118,10 @@ async function withPanel(
   const preferencesMock = spyOn(
     preferences,
     "useLastUsedPreferences",
-  ).mockReturnValue([{ diff: {}, graph: {}, workingTree: {} }, () => {}])
+  ).mockReturnValue([
+    { diff: diffPreferences, graph: {}, workingTree: {} },
+    () => {},
+  ])
   try {
     getOrCreateWorkerPoolSingleton({
       poolOptions: {
@@ -226,5 +231,24 @@ test.each(["diff", "working tree"] as const)(
         expect(document.activeElement).toBe(toggle())
       }
     })
+  },
+)
+
+test.each([
+  [{ hideViewed: true, excludedFileTypes: [".md"] }, ""],
+  [{ excludedFileTypes: [".css"] }, "1"],
+])(
+  "counts the files the filters hide on the filter button for %o",
+  async (diffPreferences, badge) => {
+    await withPanel(
+      "diff",
+      async ({ container }) => {
+        expect(
+          container.querySelector('[aria-label="Filter changed files"]')
+            ?.textContent,
+        ).toBe(badge)
+      },
+      diffPreferences,
+    )
   },
 )
