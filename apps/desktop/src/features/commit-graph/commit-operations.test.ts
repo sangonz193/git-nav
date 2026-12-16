@@ -646,6 +646,51 @@ describe("deleting a remote branch", () => {
   })
 })
 
+describe("renaming a branch", () => {
+  const rename = (label: string, name: string) => {
+    const { operation, request } = entryFor(
+      null,
+      ref([label], "b"),
+      "renameBranch",
+    )
+    return operation.plan(request, { name }, IDLE)
+  }
+
+  test("moves the branch to its new name", () => {
+    expect(rename("refs/heads/Feature/x", " feature/y ")).toEqual({
+      argv: ["git", "branch", "--move", "Feature/x", "feature/y"],
+      command: "rename_branch",
+      args: { branch: "Feature/x", name: "feature/y" },
+    })
+  })
+
+  test("changes only the letter case through a temporary name", () => {
+    expect(rename("refs/heads/Feature/x", "Feature/X").argv).toEqual([
+      "git",
+      "branch",
+      "--move",
+      "Feature/x",
+      "Feature/x-renaming",
+      "&&",
+      "git",
+      "branch",
+      "--move",
+      "Feature/x-renaming",
+      "Feature/X",
+    ])
+  })
+
+  test("moves directly when the case of a folder changes", () => {
+    expect(rename("refs/heads/Feature/x", "feature/x").argv).toEqual([
+      "git",
+      "branch",
+      "--move",
+      "Feature/x",
+      "feature/x",
+    ])
+  })
+})
+
 describe("creating a local branch from a remote ref", () => {
   test.each([
     ["origin/release", true],
