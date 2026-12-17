@@ -1,5 +1,5 @@
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { Reference } from "@/lib/generated/Reference"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { Reference } from "@workspace/ipc/generated/Reference"
 import { describe, expect, test } from "bun:test"
 
 import type { Commit } from "../commit-graph/commit-graph"
@@ -11,7 +11,7 @@ import {
   worktreeRefLabels,
   type ReferenceSources,
 } from "./reference-search"
-import { WORKTREE_REF } from "@/lib/repository-constants"
+import { WORKTREE_REF } from "@workspace/ipc/constants"
 
 function commit(hash: string, subject: string, refs: string[] = []): Commit {
   return {

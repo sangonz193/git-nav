@@ -9,9 +9,10 @@ import type {
   WorkingTreePanelUserPreferences,
 } from "./panel-params"
 
-import { invoke, type CommandArgs } from "./ipc"
+import type { CommandArgs } from "@workspace/ipc/commands"
+import { invoke } from "./ipc"
 import { createUserWinningRestore } from "./pending-restore"
-import { EMPTY_TREE_REF, WORKTREE_REF } from "./repository-constants"
+import { EMPTY_TREE_REF, WORKTREE_REF } from "@workspace/ipc/constants"
 
 export const REPOSITORY_LAYOUT_VERSION = 1
 

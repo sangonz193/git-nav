@@ -1,4 +1,4 @@
-import type { JsonValue } from "@/lib/generated/serde_json/JsonValue"
+import type { JsonValue } from "@workspace/ipc/generated/serde_json/JsonValue"
 import type {
   DiffPanelUserPreferences,
   GraphPanelUserPreferences,

@@ -1,6 +1,6 @@
-import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
-import type { BranchSync } from "@/lib/generated/BranchSync"
-import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
+import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
 import { describe, expect, test } from "bun:test"
 
 import {

@@ -1,8 +1,8 @@
-import type { PullRequestState } from "@/lib/generated/PullRequestState"
-import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
-import type { BranchSync } from "@/lib/generated/BranchSync"
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
+import type { PullRequestState } from "@workspace/ipc/generated/PullRequestState"
+import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
+import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { CleanupOptions } from "@workspace/ipc/generated/CleanupOptions"
 import { isDemo } from "@/lib/ipc"
 import { createSettingsStore, loadSettings, saveSetting } from "@/lib/settings"
 

@@ -1,7 +1,7 @@
 import type { DemoHandlers } from "./handlers"
-import { autoFetchSetting } from "@workspace/app/features/commit-graph/repository-sync"
-import type { SyncStatus } from "@workspace/app/lib/generated/SyncStatus"
-import type { TrackStatus } from "@workspace/app/lib/generated/TrackStatus"
+import { autoFetchSetting } from "@workspace/ipc/constants"
+import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
+import type { TrackStatus } from "@workspace/ipc/generated/TrackStatus"
 import { fetchRemotes } from "./remote-writes"
 import { worktreeAt, type Repository } from "./repository"
 

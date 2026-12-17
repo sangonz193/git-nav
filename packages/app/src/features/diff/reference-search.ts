@@ -1,7 +1,7 @@
-import type { RefKind } from "@/lib/generated/RefKind"
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { Reference } from "@/lib/generated/Reference"
-import type { ResolvedRevision } from "@/lib/generated/ResolvedRevision"
+import type { RefKind } from "@workspace/ipc/generated/RefKind"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { Reference } from "@workspace/ipc/generated/Reference"
+import type { ResolvedRevision } from "@workspace/ipc/generated/ResolvedRevision"
 import { refRevision, type Commit } from "../commit-graph/commit-graph"
 import { searchGraph } from "../commit-graph/commit-graph-view"
 import {
@@ -10,7 +10,7 @@ import {
   worktreeName,
 } from "../working-tree/working-tree-state"
 import type { SelectedRefs } from "./diff-title"
-import { WORKTREE_REF } from "@/lib/repository-constants"
+import { WORKTREE_REF } from "@workspace/ipc/constants"
 
 const HIT_LIMIT = 50
 // Anything that reads as a revision expression rather than a name to complete: `HEAD~1`, `main^2`,

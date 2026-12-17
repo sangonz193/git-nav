@@ -1,13 +1,13 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
-import type { WorkingTree } from "@/lib/generated/WorkingTree"
-import type { WorktreeStatus } from "@/lib/generated/WorktreeStatus"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import type { WorkingTree } from "@workspace/ipc/generated/WorkingTree"
+import type { WorktreeStatus } from "@workspace/ipc/generated/WorktreeStatus"
 import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
 import {
   type LastUsedPreferencesChange,
   useLastUsedPreferences,
 } from "@/lib/last-used-preferences"
-import { INDEX_REF, WORKTREE_REF } from "@/lib/repository-constants"
+import { INDEX_REF, WORKTREE_REF } from "@workspace/ipc/constants"
 import type { IDockviewPanelProps } from "dockview-react"
 import {
   AppWindow,

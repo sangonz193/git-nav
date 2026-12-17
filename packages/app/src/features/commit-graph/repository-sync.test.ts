@@ -1,14 +1,7 @@
-import type { SyncStatus } from "@/lib/generated/SyncStatus"
+import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
 import { describe, expect, test } from "bun:test"
 
-import { autoFetchSetting, completedKinds } from "./repository-sync"
-
-test("auto-fetch settings are scoped to the shared repository ID", () => {
-  expect(autoFetchSetting("/first/.git")).toBe("sync.autoFetch:/first/.git")
-  expect(autoFetchSetting("/first/.git")).not.toBe(
-    autoFetchSetting("/second/.git"),
-  )
-})
+import { completedKinds } from "./repository-sync"
 
 function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
   return {

@@ -1,5 +1,5 @@
-import type { Project } from "@/lib/generated/Project"
-import type { WindowSession } from "@/lib/generated/WindowSession"
+import type { Project } from "@workspace/ipc/generated/Project"
+import type { WindowSession } from "@workspace/ipc/generated/WindowSession"
 
 export type WorkspaceState = Pick<WindowSession, "active">
 

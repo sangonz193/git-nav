@@ -1,4 +1,4 @@
-import { EMPTY_TREE_REF } from "@/lib/repository-constants"
+import { EMPTY_TREE_REF } from "@workspace/ipc/constants"
 import { refLabel } from "../diff/diff-title"
 
 import {

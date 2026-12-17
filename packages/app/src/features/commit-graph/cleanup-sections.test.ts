@@ -1,5 +1,5 @@
-import type { CleanupCandidate } from "@/lib/generated/CleanupCandidate"
-import type { CleanupReason } from "@/lib/generated/CleanupReason"
+import type { CleanupCandidate } from "@workspace/ipc/generated/CleanupCandidate"
+import type { CleanupReason } from "@workspace/ipc/generated/CleanupReason"
 import { describe, expect, test } from "bun:test"
 
 import { cleanupSections } from "./cleanup-sections"

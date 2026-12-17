@@ -1,5 +1,5 @@
-import type { CompletedOperation } from "@/lib/generated/CompletedOperation"
-import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
+import type { CompletedOperation } from "@workspace/ipc/generated/CompletedOperation"
+import type { CleanupOptions } from "@workspace/ipc/generated/CleanupOptions"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"

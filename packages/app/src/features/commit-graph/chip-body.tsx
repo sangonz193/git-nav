@@ -1,4 +1,4 @@
-import type { PullRequestState } from "@/lib/generated/PullRequestState"
+import type { PullRequestState } from "@workspace/ipc/generated/PullRequestState"
 import { cn } from "@workspace/shadcn/lib/utils"
 import {
   AppWindow,

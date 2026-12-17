@@ -1,5 +1,5 @@
-import type { Project } from "@/lib/generated/Project"
-import type { ActiveProject } from "@/lib/generated/ActiveProject"
+import type { Project } from "@workspace/ipc/generated/Project"
+import type { ActiveProject } from "@workspace/ipc/generated/ActiveProject"
 import { useMutation } from "@tanstack/react-query"
 import { Command as CommandPrimitive } from "cmdk"
 import {

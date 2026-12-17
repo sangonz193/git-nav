@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { expect, test } from "bun:test"
-import { WORKTREE_REF } from "@workspace/app/lib/repository-constants"
+import { WORKTREE_REF } from "@workspace/ipc/constants"
 import { createDemoBackend } from "./backend"
 import { fingerprint } from "./fingerprint"
 import { gitObject } from "./objects"

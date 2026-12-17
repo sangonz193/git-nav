@@ -5,8 +5,8 @@ import {
   type Identity,
   type TreeEntry,
 } from "./objects"
-import type { BranchPullRequest } from "@workspace/app/lib/generated/BranchPullRequest"
-import type { StashEntry } from "@workspace/app/lib/generated/StashEntry"
+import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
 
 export type FileEntry = Pick<TreeEntry, "mode" | "oid">
 export type Files = Map<string, FileEntry>

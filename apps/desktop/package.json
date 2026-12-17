@@ -12,6 +12,7 @@
     "tauri": "tauri",
     "lint": "eslint",
     "typecheck": "tsc -b",
+    "test": "bun test",
     "preview": "bun run --bun vite preview"
   },
   "dependencies": {

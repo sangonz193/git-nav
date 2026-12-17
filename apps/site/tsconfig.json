@@ -37,6 +37,9 @@
   "references": [
     {
       "path": "../../packages/app/tsconfig.app.json"
+    },
+    {
+      "path": "../../packages/ipc"
     }
   ]
 }

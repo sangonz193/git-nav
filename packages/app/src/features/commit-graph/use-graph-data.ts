@@ -1,7 +1,7 @@
-import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
-import type { BranchSync } from "@/lib/generated/BranchSync"
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { SyncKind } from "@/lib/generated/SyncKind"
+import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
+import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
 import { useQueryClient } from "@tanstack/react-query"
 import { invoke, isDesktop, stream } from "@/lib/ipc"
 import {

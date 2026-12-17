@@ -1,5 +1,5 @@
-import type { CleanupCandidate } from "@/lib/generated/CleanupCandidate"
-import type { CleanupReason } from "@/lib/generated/CleanupReason"
+import type { CleanupCandidate } from "@workspace/ipc/generated/CleanupCandidate"
+import type { CleanupReason } from "@workspace/ipc/generated/CleanupReason"
 
 const sections: { label: string; reason: CleanupReason }[] = [
   { label: "Squash-merged pull requests", reason: "squashMergedPullRequest" },

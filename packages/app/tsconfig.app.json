@@ -31,6 +31,9 @@
   "include": ["src", "vite.ts", "vite.test.ts"],
   "references": [
     {
+      "path": "../ipc"
+    },
+    {
       "path": "../shadcn/tsconfig.app.json"
     }
   ]

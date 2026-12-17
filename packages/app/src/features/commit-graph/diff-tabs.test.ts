@@ -1,4 +1,4 @@
-import { WORKTREE_REF } from "@/lib/repository-constants"
+import { WORKTREE_REF } from "@workspace/ipc/constants"
 import { expect, mock, test } from "bun:test"
 import type { DockviewApi } from "dockview-react"
 

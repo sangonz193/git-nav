@@ -1,4 +1,4 @@
-import type { SharingState } from "@/lib/generated/SharingState"
+import type { SharingState } from "@workspace/ipc/generated/SharingState"
 import {
   Copy,
   LoaderCircle,

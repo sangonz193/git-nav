@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import type { GroupviewPanelState } from "dockview-react"
-import { readFileSync } from "node:fs"
 
 import {
   closeRepositoryWindowAfterSaving,
@@ -12,7 +11,7 @@ import {
   unresolvablePanelIds,
   usableRepositoryLayout,
 } from "./repository-layout"
-import { EMPTY_TREE_REF } from "./repository-constants"
+import { EMPTY_TREE_REF } from "@workspace/ipc/constants"
 
 const path = "/projects/git-nav"
 
@@ -771,23 +770,6 @@ describe("repository window close", () => {
     )
 
     expect(destroyed).toBe(true)
-  })
-
-  test("grants destroy permission to every window that can register the close handler", () => {
-    const capability = JSON.parse(
-      readFileSync(
-        new URL(
-          "../../../../apps/desktop/src-tauri/capabilities/default.json",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    )
-
-    expect(capability.windows).toContain("main")
-    expect(capability.windows).toContain("window-*")
-    expect(capability.permissions).toContain("core:window:allow-destroy")
-    expect(capability.permissions).toContain("core:window:allow-set-title")
   })
 })
 

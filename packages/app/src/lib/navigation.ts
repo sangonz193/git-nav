@@ -1,4 +1,4 @@
-import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
+import type { OpenedRepository } from "@workspace/ipc/generated/OpenedRepository"
 import { invoke, isDemo, isDesktop } from "./ipc"
 
 export type WorktreeTarget = "vscode" | "terminal" | "finder"

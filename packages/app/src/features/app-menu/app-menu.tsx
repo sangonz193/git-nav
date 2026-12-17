@@ -21,7 +21,7 @@ import {
 } from "@workspace/shadcn/components/dropdown-menu"
 import { toast } from "sonner"
 import { Button } from "@workspace/shadcn/components/button"
-import type { CommandLineLinkState } from "@/lib/generated/CommandLineLinkState"
+import type { CommandLineLinkState } from "@workspace/ipc/generated/CommandLineLinkState"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { commandLineLinkOptions } from "./command-line-link"
 import { NetworkSharingDialog } from "../sharing/sharing-controls"

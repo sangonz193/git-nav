@@ -1,4 +1,4 @@
-import type { CompletedOperation } from "@/lib/generated/CompletedOperation"
+import type { CompletedOperation } from "@workspace/ipc/generated/CompletedOperation"
 import { useMutation } from "@tanstack/react-query"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"

@@ -1,4 +1,4 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
 import { describe, expect, test } from "bun:test"
 
 import {

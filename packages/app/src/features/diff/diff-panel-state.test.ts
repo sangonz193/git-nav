@@ -1,8 +1,8 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
-import type { Comparison } from "@/lib/generated/Comparison"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import type { Comparison } from "@workspace/ipc/generated/Comparison"
 import { describe, expect, test } from "bun:test"
 
-import { WORKTREE_REF } from "@/lib/repository-constants"
+import { IMAGE_PREVIEW_LIMIT, WORKTREE_REF } from "@workspace/ipc/constants"
 import { workingTreeFileKey } from "../working-tree/working-tree-state"
 import {
   carriedFolds,
@@ -11,7 +11,6 @@ import {
   fileIdentity,
   fileKey,
   formatBytes,
-  IMAGE_PREVIEW_LIMIT,
   initialDiffLayout,
   isFoldedFile,
   isImagePath,

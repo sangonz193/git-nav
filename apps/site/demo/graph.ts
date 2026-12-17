@@ -1,6 +1,6 @@
-import type { CommitTuple } from "@workspace/app/lib/generated/CommitTuple"
+import type { CommitTuple } from "@workspace/ipc/generated/CommitTuple"
 import type { DemoHandlers } from "./handlers"
-import type { GraphWindowComplete } from "@workspace/app/lib/generated/GraphWindowComplete"
+import type { GraphWindowComplete } from "@workspace/ipc/generated/GraphWindowComplete"
 import { newestFirst, peel, primaryRef, reachable, tryResolve } from "./history"
 import { isoDate, subject, worktreeAt, type Repository } from "./repository"
 

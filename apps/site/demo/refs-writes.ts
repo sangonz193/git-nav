@@ -1,4 +1,4 @@
-import type { CommandArgs } from "@workspace/app/lib/ipc"
+import type { CommandArgs } from "@workspace/ipc/commands"
 import type { DemoHandlers } from "./handlers"
 import { resolve } from "./history"
 import {

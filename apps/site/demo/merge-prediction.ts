@@ -1,5 +1,5 @@
 import type { DemoHandlers } from "./handlers"
-import type { ConflictPrediction } from "@workspace/app/lib/generated/ConflictPrediction"
+import type { ConflictPrediction } from "@workspace/ipc/generated/ConflictPrediction"
 import { commonAncestor, resolve } from "./history"
 import { subject, type Repository } from "./repository"
 import { mergeTrees } from "./tree-merge"

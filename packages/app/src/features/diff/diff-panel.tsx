@@ -1,16 +1,16 @@
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { Reference } from "@/lib/generated/Reference"
-import type { ResolvedRevision } from "@/lib/generated/ResolvedRevision"
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
-import type { Comparison } from "@/lib/generated/Comparison"
-import type { ComparisonResult } from "@/lib/generated/ComparisonResult"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { Reference } from "@workspace/ipc/generated/Reference"
+import type { ResolvedRevision } from "@workspace/ipc/generated/ResolvedRevision"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import type { Comparison } from "@workspace/ipc/generated/Comparison"
+import type { ComparisonResult } from "@workspace/ipc/generated/ComparisonResult"
 import { useStableCallback, VirtualizerContext } from "@pierre/diffs/react"
 import { invoke } from "@/lib/ipc"
 import {
   type LastUsedPreferencesChange,
   useLastUsedPreferences,
 } from "@/lib/last-used-preferences"
-import { EMPTY_TREE_REF, WORKTREE_REF } from "@/lib/repository-constants"
+import { EMPTY_TREE_REF, WORKTREE_REF } from "@workspace/ipc/constants"
 import type { IDockviewPanelProps } from "dockview-react"
 import {
   Archive,

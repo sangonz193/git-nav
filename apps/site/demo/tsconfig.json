@@ -3,7 +3,7 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
-    "types": ["vite/client", "bun"],
+    "types": ["bun"],
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -14,10 +14,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true,
-    "paths": {
-      "@/*": ["../../../packages/app/src/*"]
-    }
+    "noFallthroughCasesInSwitch": true
   },
-  "include": [".", "../../../packages/app/src/lib/demo-backend.d.ts"]
+  "include": ["."]
 }

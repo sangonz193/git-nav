@@ -1,4 +1,4 @@
-import type { Project } from "@/lib/generated/Project"
+import type { Project } from "@workspace/ipc/generated/Project"
 import { describe, expect, test } from "bun:test"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fileURLToPath } from "node:url"

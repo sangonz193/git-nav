@@ -1,13 +1,13 @@
 import type { DemoHandlers } from "./handlers"
-import type { DiffStatFile } from "@workspace/app/lib/generated/DiffStatFile"
-import type { FileDiff } from "@workspace/app/lib/generated/FileDiff"
-import type { Comparison } from "@workspace/app/lib/generated/Comparison"
-import { IMAGE_PREVIEW_LIMIT } from "@workspace/app/features/diff/diff-panel-state"
+import type { DiffStatFile } from "@workspace/ipc/generated/DiffStatFile"
+import type { FileDiff } from "@workspace/ipc/generated/FileDiff"
+import type { Comparison } from "@workspace/ipc/generated/Comparison"
 import {
   EMPTY_TREE_REF,
+  IMAGE_PREVIEW_LIMIT,
   INDEX_REF,
   WORKTREE_REF,
-} from "@workspace/app/lib/repository-constants"
+} from "@workspace/ipc/constants"
 import {
   decodeText,
   differences,

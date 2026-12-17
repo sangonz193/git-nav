@@ -1,4 +1,4 @@
-import type { ConflictPrediction } from "@/lib/generated/ConflictPrediction"
+import type { ConflictPrediction } from "@workspace/ipc/generated/ConflictPrediction"
 import {
   InputGroup,
   InputGroupAddon,

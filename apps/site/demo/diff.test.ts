@@ -4,7 +4,7 @@ import {
   EMPTY_TREE_REF,
   INDEX_REF,
   WORKTREE_REF,
-} from "@workspace/app/lib/repository-constants"
+} from "@workspace/ipc/constants"
 import { imageUrl, createDemoBackend } from "./backend"
 import { fixedSeedAnchor, seedRepository } from "./seed"
 

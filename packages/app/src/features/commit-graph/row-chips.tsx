@@ -1,5 +1,5 @@
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { RepositoryState } from "@/lib/generated/RepositoryState"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { RepositoryState } from "@workspace/ipc/generated/RepositoryState"
 import { type WorktreeTarget } from "@/lib/navigation"
 import type { ReactNode } from "react"
 import {

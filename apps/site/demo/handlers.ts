@@ -1,4 +1,4 @@
-import type { Command, CommandArgs, DemoResults } from "@workspace/app/lib/ipc"
+import type { Command, CommandArgs, DemoResults } from "@workspace/ipc/commands"
 
 export type DemoHandlers = {
   [C in Command]?: (

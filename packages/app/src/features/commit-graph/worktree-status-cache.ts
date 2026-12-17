@@ -1,7 +1,7 @@
-import type { Worktree } from "@/lib/generated/Worktree"
-import type { WorktreeStatus } from "@/lib/generated/WorktreeStatus"
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { RepositoryState } from "@/lib/generated/RepositoryState"
+import type { Worktree } from "@workspace/ipc/generated/Worktree"
+import type { WorktreeStatus } from "@workspace/ipc/generated/WorktreeStatus"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { RepositoryState } from "@workspace/ipc/generated/RepositoryState"
 import { invoke } from "@/lib/ipc"
 
 import { worktreeBranch } from "../working-tree/working-tree-state"

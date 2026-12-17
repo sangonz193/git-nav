@@ -1,4 +1,4 @@
-import type { SharingState } from "@/lib/generated/SharingState"
+import type { SharingState } from "@workspace/ipc/generated/SharingState"
 import { listen } from "@tauri-apps/api/event"
 import { useEffect, useState } from "react"
 

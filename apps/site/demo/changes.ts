@@ -1,5 +1,5 @@
 import { structuredPatch } from "diff"
-import type { ChangedFile } from "@workspace/app/lib/generated/ChangedFile"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
 import type { FileEntry, Files, Repository } from "./repository"
 
 export const decodeText = new TextDecoder("utf-8", { ignoreBOM: true })

@@ -1,5 +1,5 @@
-import type { JsonValue } from "@/lib/generated/serde_json/JsonValue"
-import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
+import type { JsonValue } from "@workspace/ipc/generated/serde_json/JsonValue"
+import type { OpenedRepository } from "@workspace/ipc/generated/OpenedRepository"
 import { useMutation } from "@tanstack/react-query"
 import {
   DockviewReact,
@@ -60,7 +60,8 @@ import {
   type TabCloseScope,
 } from "../../lib/tab-closing"
 import { useTabShortcuts } from "../../lib/tab-shortcuts"
-import { invoke, isDesktop, type CommandArgs } from "../../lib/ipc"
+import type { CommandArgs } from "@workspace/ipc/commands"
+import { invoke, isDesktop } from "../../lib/ipc"
 import {
   listenForRepositoryLayoutPageHide,
   repositoryLayoutRestoreController,

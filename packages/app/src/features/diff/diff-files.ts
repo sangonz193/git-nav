@@ -1,6 +1,6 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
-import type { BinaryContent as ServedBinary } from "@/lib/generated/BinaryContent"
-import type { FileDiff } from "@/lib/generated/FileDiff"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import type { BinaryContent as ServedBinary } from "@workspace/ipc/generated/BinaryContent"
+import type { FileDiff } from "@workspace/ipc/generated/FileDiff"
 import {
   DEFAULT_COLLAPSED_CONTEXT_THRESHOLD,
   DEFAULT_VIRTUAL_FILE_METRICS,

@@ -1,5 +1,5 @@
-import type { BranchSync } from "@/lib/generated/BranchSync"
-import type { RepositoryState } from "@/lib/generated/RepositoryState"
+import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
+import type { RepositoryState } from "@workspace/ipc/generated/RepositoryState"
 import { describe, expect, test } from "bun:test"
 
 import {

@@ -1,4 +1,4 @@
-import type { ActiveProject } from "@/lib/generated/ActiveProject"
+import type { ActiveProject } from "@workspace/ipc/generated/ActiveProject"
 import assert from "node:assert/strict"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { emit } from "@tauri-apps/api/event"

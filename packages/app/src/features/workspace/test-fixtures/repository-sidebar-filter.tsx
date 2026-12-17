@@ -1,4 +1,4 @@
-import type { Project } from "@/lib/generated/Project"
+import type { Project } from "@workspace/ipc/generated/Project"
 import assert from "node:assert/strict"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Window } from "happy-dom"

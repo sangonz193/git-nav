@@ -1,4 +1,4 @@
-import type { CleanupOptions } from "@/lib/generated/CleanupOptions"
+import type { CleanupOptions } from "@workspace/ipc/generated/CleanupOptions"
 import {
   AlertDialog,
   AlertDialogCancel,

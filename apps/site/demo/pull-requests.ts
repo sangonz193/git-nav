@@ -1,5 +1,5 @@
 import type { DemoHandlers } from "./handlers"
-import type { BranchPullRequest } from "@workspace/app/lib/generated/BranchPullRequest"
+import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
 import { worktreeAt, type Repository } from "./repository"
 
 export function pullRequestHandlers(repo: Repository) {

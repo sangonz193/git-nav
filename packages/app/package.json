@@ -8,10 +8,6 @@
     "typecheck": "tsc -b",
     "test": "bun test"
   },
-  "exports": {
-    "./lib/*": "./src/lib/*.ts",
-    "./features/*": "./src/features/*.ts"
-  },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
@@ -24,6 +20,7 @@
     "@tauri-apps/plugin-process": "^2",
     "@tauri-apps/plugin-updater": "2.11.0",
     "@vitejs/plugin-react": "^6",
+    "@workspace/ipc": "workspace:*",
     "@workspace/shadcn": "workspace:*",
     "cmdk": "1.1.1",
     "dockview-react": "^8.11.1",

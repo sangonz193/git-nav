@@ -4,5 +4,5 @@ coverage/
 bun.lock
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/schemas/
-packages/app/src/lib/generated/
+packages/ipc/src/generated/
 apps/site/public/demo/

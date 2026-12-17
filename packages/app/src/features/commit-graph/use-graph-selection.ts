@@ -1,5 +1,5 @@
-import type { BranchPullRequest } from "@/lib/generated/BranchPullRequest"
-import type { BranchSync } from "@/lib/generated/BranchSync"
+import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
+import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
 import { createUserWinningRestore } from "@/lib/pending-restore"
 import {
   type KeyboardEvent as ReactKeyboardEvent,

@@ -1,10 +1,7 @@
-import type { SyncKind } from "@/lib/generated/SyncKind"
-import type { SyncStatus } from "@/lib/generated/SyncStatus"
+import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
+import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
 
 export const SYNCED_EVENT = "repository-synced"
-export function autoFetchSetting(projectId: string) {
-  return `sync.autoFetch:${projectId}`
-}
 /** How often a window renews its watch; the backend forgets a watcher that misses three renewals. */
 export const WATCH_INTERVAL = 20_000
 export const FOCUS_DEBOUNCE = 150

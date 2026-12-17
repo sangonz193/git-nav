@@ -1,4 +1,4 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { Window } from "happy-dom"
 import { act, useCallback, type ComponentProps } from "react"

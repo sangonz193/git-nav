@@ -1,4 +1,4 @@
-import type { DemoBackend } from "@workspace/app/lib/ipc"
+import type { DemoBackend } from "@workspace/ipc/commands"
 import { createDemoBackend, imageUrl } from "./backend"
 import { seedRepository } from "./seed"
 

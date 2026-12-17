@@ -1,17 +1,16 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
-import type { Comparison } from "@/lib/generated/Comparison"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import type { Comparison } from "@workspace/ipc/generated/Comparison"
 import type {
   DiffPanelParams,
   DiffPanelUserPreferences,
   RepositoryPanelParams,
 } from "@/lib/panel-params"
-import { WORKTREE_REF } from "@/lib/repository-constants"
+import { IMAGE_PREVIEW_LIMIT, WORKTREE_REF } from "@workspace/ipc/constants"
 import type { SelectedRefs } from "./diff-title"
 import { worktreeRefLabels } from "./reference-search"
 
 export const NARROW_DIFF_PANEL_WIDTH = 620
 export const WIDE_DIFF_PANEL_WIDTH = 900
-export const IMAGE_PREVIEW_LIMIT = 64 * 1024 * 1024
 
 const IMAGE_EXTENSIONS = new Set([
   "png",

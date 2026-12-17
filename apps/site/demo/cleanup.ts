@@ -1,10 +1,10 @@
 import type { DemoHandlers } from "./handlers"
-import type { CommandArgs } from "@workspace/app/lib/ipc"
-import type { CleanupCandidate } from "@workspace/app/lib/generated/CleanupCandidate"
-import type { CleanupReason } from "@workspace/app/lib/generated/CleanupReason"
-import type { BranchCleanup } from "@workspace/app/lib/generated/BranchCleanup"
-import type { FastForwardCandidate } from "@workspace/app/lib/generated/FastForwardCandidate"
-import type { BranchFastForward } from "@workspace/app/lib/generated/BranchFastForward"
+import type { CommandArgs } from "@workspace/ipc/commands"
+import type { CleanupCandidate } from "@workspace/ipc/generated/CleanupCandidate"
+import type { CleanupReason } from "@workspace/ipc/generated/CleanupReason"
+import type { BranchCleanup } from "@workspace/ipc/generated/BranchCleanup"
+import type { FastForwardCandidate } from "@workspace/ipc/generated/FastForwardCandidate"
+import type { BranchFastForward } from "@workspace/ipc/generated/BranchFastForward"
 import {
   hasTrackedEdits,
   moveBranch,

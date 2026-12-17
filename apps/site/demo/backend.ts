@@ -1,4 +1,4 @@
-import type { Command } from "@workspace/app/lib/ipc"
+import type { Command } from "@workspace/ipc/commands"
 import { createDispatcher } from "./handlers"
 import { cleanupHandlers } from "./cleanup"
 import { branchHistoryHandlers } from "./branch-history"

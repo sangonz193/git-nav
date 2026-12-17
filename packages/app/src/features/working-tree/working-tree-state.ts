@@ -1,6 +1,6 @@
-import type { PendingOperation } from "@/lib/generated/PendingOperation"
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
-import type { WorkingTree } from "@/lib/generated/WorkingTree"
+import type { PendingOperation } from "@workspace/ipc/generated/PendingOperation"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import type { WorkingTree } from "@workspace/ipc/generated/WorkingTree"
 import type {
   RepositoryPanelParams,
   WorkingTreePanelParams,

@@ -1,4 +1,5 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
+import { IMAGE_PREVIEW_LIMIT } from "@workspace/ipc/constants"
 import {
   CheckIcon,
   ChevronDown,
@@ -22,7 +23,6 @@ import { copyToClipboard } from "@/lib/clipboard"
 import {
   fileName,
   formatBytes,
-  IMAGE_PREVIEW_LIMIT,
   isImagePath,
   isSvgPath,
   markLineBreaks,

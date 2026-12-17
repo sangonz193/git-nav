@@ -1,11 +1,11 @@
 import type { DemoHandlers } from "./handlers"
-import type { BranchSelection } from "@workspace/app/lib/generated/BranchSelection"
-import type { CommitDetails } from "@workspace/app/lib/generated/CommitDetails"
-import type { RefDivergence } from "@workspace/app/lib/generated/RefDivergence"
-import type { TagDetails } from "@workspace/app/lib/generated/TagDetails"
-import type { Reference } from "@workspace/app/lib/generated/Reference"
-import type { ResolvedRevision } from "@workspace/app/lib/generated/ResolvedRevision"
-import { WORKTREE_REF } from "@workspace/app/lib/repository-constants"
+import type { BranchSelection } from "@workspace/ipc/generated/BranchSelection"
+import type { CommitDetails } from "@workspace/ipc/generated/CommitDetails"
+import type { RefDivergence } from "@workspace/ipc/generated/RefDivergence"
+import type { TagDetails } from "@workspace/ipc/generated/TagDetails"
+import type { Reference } from "@workspace/ipc/generated/Reference"
+import type { ResolvedRevision } from "@workspace/ipc/generated/ResolvedRevision"
+import { WORKTREE_REF } from "@workspace/ipc/constants"
 import {
   body,
   isoDate,

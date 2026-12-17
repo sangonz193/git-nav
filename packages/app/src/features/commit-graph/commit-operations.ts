@@ -1,15 +1,15 @@
-import type { RefKind } from "@/lib/generated/RefKind"
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { OperationResult } from "@/lib/generated/OperationResult"
-import type { RepositoryState } from "@/lib/generated/RepositoryState"
-import type { BranchOperability } from "@/lib/generated/BranchOperability"
-import type { ConflictPrediction } from "@/lib/generated/ConflictPrediction"
-import {
-  invoke,
-  type Command,
-  type CommandArgs,
-  type CommandResult,
-} from "@/lib/ipc"
+import type { RefKind } from "@workspace/ipc/generated/RefKind"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { OperationResult } from "@workspace/ipc/generated/OperationResult"
+import type { RepositoryState } from "@workspace/ipc/generated/RepositoryState"
+import type { BranchOperability } from "@workspace/ipc/generated/BranchOperability"
+import type { ConflictPrediction } from "@workspace/ipc/generated/ConflictPrediction"
+import type {
+  Command,
+  CommandArgs,
+  CommandResult,
+} from "@workspace/ipc/commands"
+import { invoke } from "@/lib/ipc"
 import {
   AppWindow,
   Archive,

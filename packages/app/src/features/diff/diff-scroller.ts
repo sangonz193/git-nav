@@ -1,4 +1,4 @@
-import type { ChangedFile } from "@/lib/generated/ChangedFile"
+import type { ChangedFile } from "@workspace/ipc/generated/ChangedFile"
 import { Virtualizer } from "@pierre/diffs"
 import { useStableCallback } from "@pierre/diffs/react"
 import {

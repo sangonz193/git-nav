@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { WORKTREE_REF } from "./repository-constants"
+import { WORKTREE_REF } from "@workspace/ipc/constants"
 import { newTabParams } from "./panel-params"
 
 describe("newTabParams", () => {

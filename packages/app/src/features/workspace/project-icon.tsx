@@ -1,4 +1,4 @@
-import type { Project } from "@/lib/generated/Project"
+import type { Project } from "@workspace/ipc/generated/Project"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 

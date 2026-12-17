@@ -1,14 +1,14 @@
-import type { SyncKind } from "@/lib/generated/SyncKind"
-import type { SyncReason } from "@/lib/generated/SyncReason"
-import type { SyncStatus } from "@/lib/generated/SyncStatus"
-import type { SyncedEvent } from "@/lib/generated/SyncedEvent"
+import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
+import type { SyncReason } from "@workspace/ipc/generated/SyncReason"
+import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
+import type { SyncedEvent } from "@workspace/ipc/generated/SyncedEvent"
+import { autoFetchSetting } from "@workspace/ipc/constants"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { saveSetting } from "@/lib/settings"
 import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import {
-  autoFetchSetting,
   completedKinds,
   createClientId,
   FOCUS_DEBOUNCE,

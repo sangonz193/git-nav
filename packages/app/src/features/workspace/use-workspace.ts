@@ -1,6 +1,6 @@
-import type { Project } from "@/lib/generated/Project"
-import type { ActiveProject } from "@/lib/generated/ActiveProject"
-import type { OpenedRepository } from "@/lib/generated/OpenedRepository"
+import type { Project } from "@workspace/ipc/generated/Project"
+import type { ActiveProject } from "@workspace/ipc/generated/ActiveProject"
+import type { OpenedRepository } from "@workspace/ipc/generated/OpenedRepository"
 import {
   queryOptions,
   useMutation,

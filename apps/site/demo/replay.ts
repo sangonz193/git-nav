@@ -1,7 +1,7 @@
-import type { CommandArgs } from "@workspace/app/lib/ipc"
+import type { CommandArgs } from "@workspace/ipc/commands"
 import type { DemoHandlers } from "./handlers"
 import { structuredPatch } from "diff"
-import type { ConflictPrediction } from "@workspace/app/lib/generated/ConflictPrediction"
+import type { ConflictPrediction } from "@workspace/ipc/generated/ConflictPrediction"
 import {
   checkCleanBranch,
   moveBranch,

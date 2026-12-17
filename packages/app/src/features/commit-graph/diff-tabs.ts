@@ -1,8 +1,8 @@
-import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
 import { showErrorToast } from "@/lib/error-toast"
 import { invoke } from "@/lib/ipc"
 import { panelId } from "@/lib/panel-id"
-import { EMPTY_TREE_REF, WORKTREE_REF } from "@/lib/repository-constants"
+import { EMPTY_TREE_REF, WORKTREE_REF } from "@workspace/ipc/constants"
 import type { DockviewApi } from "dockview-react"
 
 import {

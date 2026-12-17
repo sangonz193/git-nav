@@ -2,7 +2,7 @@ import {
   EMPTY_TREE_REF,
   INDEX_REF,
   WORKTREE_REF,
-} from "@/lib/repository-constants"
+} from "@workspace/ipc/constants"
 
 const REF_NAMESPACE = /^refs\/(?:heads|remotes|tags)\//
 const HEAD_RELATIVE = /^(?:HEAD|@)(?:$|[~^:@{])/

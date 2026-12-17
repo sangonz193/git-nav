@@ -1,6 +1,6 @@
-import type { PullRequestState } from "@/lib/generated/PullRequestState"
-import type { StashEntry } from "@/lib/generated/StashEntry"
-import type { SyncStatus } from "@/lib/generated/SyncStatus"
+import type { PullRequestState } from "@workspace/ipc/generated/PullRequestState"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
 import { Hinted } from "@/components/hinted"
 import { SearchMenu } from "@/components/search-menu"
 import {

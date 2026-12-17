@@ -1,4 +1,4 @@
-import type { StashEntry } from "@/lib/generated/StashEntry"
+import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
 import { GitCompareArrows } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 

@@ -1,5 +1,5 @@
-import type { OperationResult } from "@workspace/app/lib/generated/OperationResult"
-import type { RefUpdate } from "@workspace/app/lib/generated/RefUpdate"
+import type { OperationResult } from "@workspace/ipc/generated/OperationResult"
+import type { RefUpdate } from "@workspace/ipc/generated/RefUpdate"
 import { peel } from "./history"
 import type { Repository, Worktree, FileEntry, Files } from "./repository"
 

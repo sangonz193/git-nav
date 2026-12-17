@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { EMPTY_TREE_REF } from "@/lib/repository-constants"
+import { EMPTY_TREE_REF } from "@workspace/ipc/constants"
 
 import { persistedDiffPanelParams } from "../diff/diff-panel-state"
 import { branchRangeTitle, selectedRefs } from "../diff/diff-title"

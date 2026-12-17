@@ -1,5 +1,5 @@
-import type { CompletedOperation } from "@/lib/generated/CompletedOperation"
-import type { RefUpdate } from "@/lib/generated/RefUpdate"
+import type { CompletedOperation } from "@workspace/ipc/generated/CompletedOperation"
+import type { RefUpdate } from "@workspace/ipc/generated/RefUpdate"
 import {
   columnResizingFeature,
   columnSizingFeature,
