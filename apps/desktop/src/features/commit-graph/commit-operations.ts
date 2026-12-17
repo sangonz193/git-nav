@@ -1424,6 +1424,15 @@ const createBranch: Operation = {
   },
 }
 
+function isCaseOnlyRename(branch: string, name: string) {
+  return (
+    branch !== name &&
+    branch.toLowerCase() === name.toLowerCase() &&
+    branch.slice(0, branch.lastIndexOf("/") + 1) ===
+      name.slice(0, name.lastIndexOf("/") + 1)
+  )
+}
+
 const renameBranch: Operation = {
   id: "renameBranch",
   icon: Pencil,
@@ -1444,11 +1453,31 @@ const renameBranch: Operation = {
     values.name.trim() ? [] : [{ reason: "name the branch" }],
   warnings: () => [],
   action: () => "Rename",
-  plan: ({ target }, values) => ({
-    argv: ["git", "branch", "--move", operandName(target), values.name.trim()],
-    command: "rename_branch",
-    args: { branch: operandName(target), name: values.name.trim() },
-  }),
+  plan: ({ target }, values) => {
+    const branch = operandName(target)
+    const name = values.name.trim()
+    const temporary = `${branch}-renaming`
+    return {
+      argv:
+        isCaseOnlyRename(branch, name) ?
+          [
+            "git",
+            "branch",
+            "--move",
+            branch,
+            temporary,
+            "&&",
+            "git",
+            "branch",
+            "--move",
+            temporary,
+            name,
+          ]
+        : ["git", "branch", "--move", branch, name],
+      command: "rename_branch",
+      args: { branch, name },
+    }
+  },
 }
 
 const createTag: Operation = {

@@ -125,7 +125,16 @@ fn restore_refs(repo_path: &str, updates: &[RefUpdate]) -> Result<(), String> {
         }
         worktrees.push(worktree);
     }
-    for update in updates {
+    let mut ordered = updates.iter().collect::<Vec<_>>();
+    // A case-insensitive filesystem would delete the ref we just restored.
+    ordered.sort_by_cached_key(|update| {
+        if !update.before.is_empty() {
+            return true;
+        }
+        let reference = update.reference.to_lowercase();
+        !updates.iter().any(|other| !other.before.is_empty() && other.reference.to_lowercase() == reference)
+    });
+    for update in ordered {
         let arguments = match (update.before.as_str(), update.after.as_str()) {
             ("", after) => vec!["update-ref", "-d", &update.reference, after],
             (before, "") => vec!["update-ref", &update.reference, before],
@@ -537,18 +546,53 @@ pub(crate) async fn create_branch(repo_path: String, name: String, start_point: 
         .map_err(|error| error.to_string())?
 }
 
+fn is_case_only_rename(branch: &str, name: &str) -> bool {
+    branch != name
+        && branch.to_lowercase() == name.to_lowercase()
+        && branch.rsplit_once('/').map(|(folder, _)| folder) == name.rsplit_once('/').map(|(folder, _)| folder)
+}
+
+// A case-insensitive filesystem finds the old spelling's loose ref under the new name, so Git refuses a direct move.
+fn rename_through_temporary_branch(repo_path: &str, branch: &str, name: &str, summary: String) -> Result<OperationResult, String> {
+    let folded_name = name.to_lowercase();
+    let before = ref_shas(repo_path)?;
+    let colliding = before
+        .keys()
+        .filter_map(|reference| std::str::from_utf8(reference).ok()?.strip_prefix("refs/heads/"))
+        .filter(|other| *other != branch && other.to_lowercase() == folded_name)
+        .min();
+    // A loose ref resolves under any spelling, so moving the branch away could delete a case-colliding one.
+    if let Some(other) = colliding {
+        return Ok(OperationResult::Failed(FailedOperation {
+            files: Vec::new(),
+            message: format!("A branch named {other} already exists."),
+        }));
+    }
+    let temporary = format!("{branch}-renaming");
+    let moved = git_result(repo_path, &["branch", "--move", branch, &temporary])?;
+    if !moved.status.success() {
+        return Ok(failed_operation(&moved, Vec::new()));
+    }
+    let renamed = git_result(repo_path, &["branch", "--move", &temporary, name])?;
+    if renamed.status.success() {
+        return completed_operation(repo_path, summary, &before);
+    }
+    git_output_allow_empty(repo_path, &["branch", "--move", &temporary, branch])
+        .map_err(|error| format!("{branch} was left as {temporary}: {error}"))?;
+    Ok(failed_operation(&renamed, Vec::new()))
+}
+
 #[git_nav_macros::http_command]
 #[tauri::command]
 pub(crate) async fn rename_branch(repo_path: String, branch: String, name: String) -> Result<OperationResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ensure_ref_name(&repo_path, "refs/heads/", &name)?;
-        let result = run_worktree_operation(
-            &repo_path,
-            &repo_path,
-            format!("Renamed {branch} to {name}."),
-            &["branch", "--move", &branch, &name],
-            None,
-        )?;
+        let summary = format!("Renamed {branch} to {name}.");
+        let result = if is_case_only_rename(&branch, &name) {
+            rename_through_temporary_branch(&repo_path, &branch, &name, summary)?
+        } else {
+            run_worktree_operation(&repo_path, &repo_path, summary, &["branch", "--move", &branch, &name], None)?
+        };
         if matches!(result, OperationResult::Completed(_))
             && default_branch_override(&repo_path).as_deref() == Some(&format!("refs/heads/{branch}"))
         {
@@ -675,7 +719,172 @@ mod tests {
         assert_eq!(default_branch_override(&path), Some(reference));
         assert!(matches!(rename("release").await.unwrap(), OperationResult::Completed(_)));
         assert_eq!(crate::git::primary_revision(&path).unwrap(), "refs/heads/release");
+        let renamed = rename_branch(path.clone(), "release".to_string(), "Release".to_string()).await.unwrap();
+        assert!(matches!(renamed, OperationResult::Completed(_)));
+        assert_eq!(crate::git::primary_revision(&path).unwrap(), "refs/heads/Release");
         remove_scratch_repository(&path);
+    }
+
+    #[tokio::test]
+    async fn renames_a_branch_to_a_different_case_and_undoes_it() {
+        let (path, run) = scratch_repository("rename-branch-case");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["switch", "--quiet", "--create", "Topic"]);
+        run(&["branch", "Dev"]);
+        let branches =
+            || git_output_allow_empty(&path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).unwrap();
+
+        let checked_out = rename_branch(path.clone(), "Topic".to_string(), "topic".to_string()).await.unwrap();
+        let OperationResult::Completed(completed) =
+            rename_branch(path.clone(), "Dev".to_string(), "dev".to_string()).await.unwrap()
+        else {
+            panic!("a case-only rename should complete");
+        };
+        let renamed = branches();
+        let head = current_branch(&path);
+        restore_refs(&path, &completed.updates).unwrap();
+        let restored = branches();
+        remove_scratch_repository(&path);
+
+        assert!(matches!(checked_out, OperationResult::Completed(_)));
+        assert_eq!(renamed, "dev\nmain\ntopic\n");
+        assert_eq!(head.as_deref(), Some("topic"));
+        assert_eq!(restored, "Dev\nmain\ntopic\n");
+    }
+
+    #[tokio::test]
+    async fn a_case_only_rename_does_not_overwrite_a_distinct_branch() {
+        let (path, run) = scratch_repository("rename-branch-case-collision");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "Dev"]);
+        run(&["pack-refs", "--all"]);
+        run(&["commit", "--quiet", "--allow-empty", "--message", "newer"]);
+        run(&["branch", "dev"]);
+        let before = ref_shas(&path).unwrap();
+
+        let result = rename_branch(path.clone(), "Dev".to_string(), "dev".to_string()).await.unwrap();
+        let after = ref_shas(&path).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(matches!(result, OperationResult::Failed(_)));
+        assert_eq!(after, before);
+    }
+
+    #[tokio::test]
+    async fn renames_a_branch_to_a_different_case_beside_an_invalid_utf8_branch_name() {
+        let (path, run) = scratch_repository("rename-branch-case-invalid-ref");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "Dev"]);
+        run(&["pack-refs", "--all"]);
+        let head = resolve_commit(&path, "HEAD").unwrap();
+        let packed_refs = Path::new(&path).join(".git/packed-refs");
+        let mut packed = fs::read(&packed_refs).unwrap();
+        packed.extend_from_slice(head.as_bytes());
+        packed.extend_from_slice(b" refs/heads/z-invalid-\xff\n");
+        fs::write(packed_refs, packed).unwrap();
+
+        let result = rename_branch(path.clone(), "Dev".to_string(), "dev".to_string()).await.unwrap();
+        let refs = ref_shas(&path).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(matches!(result, OperationResult::Completed(_)));
+        assert!(refs.contains_key(b"refs/heads/dev".as_slice()));
+        assert!(!refs.contains_key(b"refs/heads/Dev".as_slice()));
+        assert!(refs.contains_key(b"refs/heads/z-invalid-\xff".as_slice()));
+    }
+
+    #[tokio::test]
+    async fn a_failed_case_only_rename_moves_the_branch_back() {
+        let (path, run) = scratch_repository("rename-branch-case-move-back");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "Dev"]);
+        let hooks = Path::new(&path).join(".git/hooks");
+        fs::create_dir_all(&hooks).unwrap();
+        run(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
+        let script = hooks.join("reference-transaction");
+        let rejection = "#!/bin/sh\n[ \"$1\" = prepared ] && grep -q ' refs/heads/Dev-renaming$' && mkdir .git/rejected 2>/dev/null && echo 'move rejected' >&2 && exit 1\nexit 0\n";
+        fs::write(&script, rejection).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let before = ref_shas(&path).unwrap();
+
+        let result = rename_branch(path.clone(), "Dev".to_string(), "dev".to_string()).await.unwrap();
+        let after = ref_shas(&path).unwrap();
+        remove_scratch_repository(&path);
+
+        let OperationResult::Failed(failure) = result else {
+            panic!("a rejected second move should fail");
+        };
+        assert!(failure.message.contains("move rejected"), "{}", failure.message);
+        assert_eq!(after, before);
+    }
+
+    #[tokio::test]
+    async fn a_case_only_rename_does_not_replace_an_existing_temporary_branch() {
+        let (path, run) = scratch_repository("rename-branch-case-temporary");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "Dev-renaming"]);
+        run(&["commit", "--quiet", "--allow-empty", "--message", "newer"]);
+        run(&["branch", "Dev"]);
+        let before = ref_shas(&path).unwrap();
+
+        let result = rename_branch(path.clone(), "Dev".to_string(), "dev".to_string()).await.unwrap();
+        let after = ref_shas(&path).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(matches!(result, OperationResult::Failed(_)));
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn treats_only_a_case_change_in_the_last_branch_component_as_case_only() {
+        assert!(is_case_only_rename("Feature/x", "Feature/X"));
+        assert!(!is_case_only_rename("Feature/x", "feature/x"));
+        assert!(!is_case_only_rename("Feature/x", "feature/X"));
+        assert!(!is_case_only_rename("Feature/x", "Feature/x"));
+        assert!(!is_case_only_rename("Feature/x", "Feature/y"));
+    }
+
+    #[tokio::test]
+    async fn renaming_a_folder_to_a_different_case_does_not_keep_the_old_spelling() {
+        let (path, run) = scratch_repository("rename-branch-folder-case");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "Feature/x"]);
+        run(&["branch", "Feature/y"]);
+
+        let result = rename_branch(path.clone(), "Feature/x".to_string(), "feature/x".to_string()).await.unwrap();
+        let branches = git_output_allow_empty(&path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).unwrap();
+        remove_scratch_repository(&path);
+
+        if matches!(result, OperationResult::Completed(_)) {
+            assert!(branches.lines().any(|branch| branch == "feature/x"), "{branches}");
+        } else {
+            assert_eq!(branches, "Feature/x\nFeature/y\nmain\n");
+        }
+    }
+
+    #[tokio::test]
+    async fn undoing_a_rename_keeps_the_branch_if_the_original_name_is_blocked() {
+        let (path, run) = scratch_repository("undo-rename-blocked");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "alpha"]);
+        let OperationResult::Completed(completed) =
+            rename_branch(path.clone(), "alpha".to_string(), "beta".to_string()).await.unwrap()
+        else {
+            panic!("renaming an unchecked-out branch should complete");
+        };
+        run(&["branch", "alpha/other"]);
+        let before = ref_shas(&path).unwrap();
+
+        let restored = restore_refs(&path, &completed.updates);
+        let after = ref_shas(&path).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(restored.is_err());
+        assert_eq!(after, before);
     }
 
     #[tokio::test]
