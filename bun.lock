@@ -90,7 +90,6 @@
         "@types/react": "^19",
         "@types/react-dom": "^19",
         "happy-dom": "^21.0.3",
-        "typescript": "~6",
       },
     },
     "packages/cli": {
@@ -113,7 +112,6 @@
       "version": "0.0.0",
       "devDependencies": {
         "@types/bun": "^1.4.0",
-        "typescript": "~6",
       },
     },
     "packages/shadcn": {
@@ -141,7 +139,6 @@
         "@types/react": "^19",
         "@types/react-dom": "^19",
         "tailwindcss": "^4",
-        "typescript": "~6",
       },
     },
   },

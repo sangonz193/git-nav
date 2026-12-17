@@ -6,12 +6,10 @@
   "scripts": {
     "dev": "bun run --bun vite",
     "dev:web": "bun run scripts/dev-web.ts",
-    "build": "bun run typecheck && bun run --bun vite build",
+    "build": "tsc -b && bun run --bun vite build",
     "build:app": "bun scripts/build-app.ts",
     "icons": "bun scripts/icons.ts",
     "tauri": "tauri",
-    "typecheck": "tsc -b",
-    "test": "bun test",
     "preview": "bun run --bun vite preview"
   },
   "dependencies": {
