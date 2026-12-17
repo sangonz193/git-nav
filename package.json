@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "test": "bun test scripts/create-update-release.test.ts && bun run --workspaces --if-present test",
     "tauri": "bun --filter=desktop run tauri",
-    "typecheck": "tsc -b && tsc -b apps/desktop/tsconfig.node.json",
+    "typecheck": "tsc -b && tsc -b apps/desktop/tsconfig.node.json apps/site/demo",
     "update-ts-references": "update-ts-references --configName tsconfig.app.json",
     "check-ts-references": "update-ts-references --configName tsconfig.app.json --check",
     "postinstall": "bun run update-ts-references",

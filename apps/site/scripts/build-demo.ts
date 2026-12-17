@@ -3,7 +3,7 @@ import { posix } from "node:path"
 
 const entry = "/demo"
 const base = `${entry}/`
-await $`bun run --cwd ../desktop build:demo --base ${base} --outDir ../site/public/demo --emptyOutDir`
+await $`bun run --bun vite build --config demo/vite.config.ts --base ${base}`
 
 const manifestFile = file("public/demo/manifest.webmanifest")
 const manifest = await manifestFile.json()

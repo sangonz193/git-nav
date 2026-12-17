@@ -121,11 +121,11 @@ See [the deployment guide](docs/deploy.md) for CI releases.
 
 `apps/site` holds [git-nav.dev](https://git-nav.dev). Run it with `bun --filter=site run dev`.
 
-UI components come from shadcn, added at the root of the `desktop` app and placed in
+UI components come from shadcn, added at the root of `packages/app` and placed in
 `packages/shadcn/src/components`:
 
 ```sh
-bunx --bun shadcn@latest add button -c apps/desktop
+bunx --bun shadcn@latest add button -c packages/app
 ```
 
 ```tsx

@@ -33,5 +33,10 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "demo"],
+  "references": [
+    {
+      "path": "../../packages/app/tsconfig.app.json"
+    }
+  ]
 }
