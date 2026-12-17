@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use std::fs;
 use crate::git::{
-    CompletedOperation, FailedOperation, OperationResult, RefUpdate, completed_operation, conflicted_files,
+    CompletedOperation, FailedOperation, OperationResult, RefSnapshot, RefUpdate, completed_operation, conflicted_files,
     default_branch_override, failed_operation, git_error_message, git_output, git_output_allow_empty, git_result,
     git_result_with_stdin, is_ancestor, ref_label, ref_shas, resolve_commit, undone_operation,
     set_repository_default_branch, worktree_path,
@@ -106,6 +106,38 @@ pub(crate) fn rebase_branch_onto(repo_path: &str, onto: &str, upstream: &str, br
 }
 
 fn restore_refs(repo_path: &str, updates: &[RefUpdate]) -> Result<(), String> {
+    if let Some((branch, name, sha)) = reversed_branch_rename(updates) {
+        let before = ref_shas(repo_path)?;
+        if before.get(format!("refs/heads/{branch}").as_bytes()).map(String::as_str) != Some(sha) {
+            return Err(format!("{branch} no longer points to {sha}."));
+        }
+        move_branch(repo_path, branch, name, &before)?;
+    } else {
+        restore_ref_updates(repo_path, updates)?;
+    }
+    if let Some(reference) = renamed_back_default_branch(repo_path, updates) {
+        set_repository_default_branch(repo_path.to_string(), Some(reference))
+            .map_err(|error| format!("Restored the branches, but could not update the default branch: {error}"))?;
+    }
+    Ok(())
+}
+
+fn reversed_branch_rename(updates: &[RefUpdate]) -> Option<(&str, &str, &str)> {
+    let [first, second] = updates else {
+        return None;
+    };
+    let (created, removed) = if first.before.is_empty() { (first, second) } else { (second, first) };
+    if !created.before.is_empty() || created.after.is_empty() || !removed.after.is_empty() || removed.before != created.after {
+        return None;
+    }
+    Some((
+        created.reference.strip_prefix("refs/heads/")?,
+        removed.reference.strip_prefix("refs/heads/")?,
+        &created.after,
+    ))
+}
+
+fn restore_ref_updates(repo_path: &str, updates: &[RefUpdate]) -> Result<(), String> {
     let mut worktrees = Vec::new();
     for update in updates {
         let Some(branch) = update.reference.strip_prefix("refs/heads/") else {
@@ -144,10 +176,6 @@ fn restore_refs(repo_path: &str, updates: &[RefUpdate]) -> Result<(), String> {
     }
     for worktree in worktrees {
         git_output_allow_empty(&worktree, &["reset", "--hard"])?;
-    }
-    if let Some(reference) = renamed_back_default_branch(repo_path, updates) {
-        set_repository_default_branch(repo_path.to_string(), Some(reference))
-            .map_err(|error| format!("Restored the branches, but could not update the default branch: {error}"))?;
     }
     Ok(())
 }
@@ -546,16 +574,23 @@ pub(crate) async fn create_branch(repo_path: String, name: String, start_point: 
         .map_err(|error| error.to_string())?
 }
 
+fn differs_only_in_case(branch: &str, name: &str) -> bool {
+    branch != name && branch.to_lowercase() == name.to_lowercase()
+}
+
 fn is_case_only_rename(branch: &str, name: &str) -> bool {
-    branch != name
-        && branch.to_lowercase() == name.to_lowercase()
+    differs_only_in_case(branch, name)
         && branch.rsplit_once('/').map(|(folder, _)| folder) == name.rsplit_once('/').map(|(folder, _)| folder)
 }
 
-// A case-insensitive filesystem finds the old spelling's loose ref under the new name, so Git refuses a direct move.
-fn rename_through_temporary_branch(repo_path: &str, branch: &str, name: &str, summary: String) -> Result<OperationResult, String> {
+fn move_branch(repo_path: &str, branch: &str, name: &str, before: &RefSnapshot) -> Result<(), String> {
+    let tip = before.get(format!("refs/heads/{branch}").as_bytes());
+    if !differs_only_in_case(branch, name) {
+        let tip = tip.filter(|_| !before.contains_key(format!("refs/heads/{name}").as_bytes()));
+        return move_branch_ref(repo_path, branch, name, tip);
+    }
+
     let folded_name = name.to_lowercase();
-    let before = ref_shas(repo_path)?;
     let colliding = before
         .keys()
         .filter_map(|reference| std::str::from_utf8(reference).ok()?.strip_prefix("refs/heads/"))
@@ -563,23 +598,35 @@ fn rename_through_temporary_branch(repo_path: &str, branch: &str, name: &str, su
         .min();
     // A loose ref resolves under any spelling, so moving the branch away could delete a case-colliding one.
     if let Some(other) = colliding {
-        return Ok(OperationResult::Failed(FailedOperation {
-            files: Vec::new(),
-            message: format!("A branch named {other} already exists."),
-        }));
+        return Err(format!("A branch named {other} already exists."));
     }
+    // A case-insensitive filesystem finds the old spelling's loose ref under the new name, so Git refuses a direct move.
     let temporary = format!("{branch}-renaming");
-    let moved = git_result(repo_path, &["branch", "--move", branch, &temporary])?;
-    if !moved.status.success() {
-        return Ok(failed_operation(&moved, Vec::new()));
+    let temporary_tip = tip.filter(|_| !before.contains_key(format!("refs/heads/{temporary}").as_bytes()));
+    move_branch_ref(repo_path, branch, &temporary, temporary_tip)?;
+    if let Err(error) = move_branch_ref(repo_path, &temporary, name, tip) {
+        git_output_allow_empty(repo_path, &["branch", "--move", "--", &temporary, branch])
+            .map_err(|rollback| format!("{error}\nCould not move {temporary} back to {branch}: {rollback}"))?;
+        return Err(error);
     }
-    let renamed = git_result(repo_path, &["branch", "--move", &temporary, name])?;
-    if renamed.status.success() {
-        return completed_operation(repo_path, summary, &before);
+    Ok(())
+}
+
+fn move_branch_ref(repo_path: &str, branch: &str, name: &str, tip: Option<&String>) -> Result<(), String> {
+    let Err(error) = git_output_allow_empty(repo_path, &["branch", "--move", "--", branch, name]) else {
+        return Ok(());
+    };
+    // Git can move the ref before failing to update HEAD or config.
+    if let Some(tip) = tip {
+        let after = ref_shas(repo_path).map_err(|inspect| format!("{error}\nCould not check the branch refs: {inspect}"))?;
+        if !after.contains_key(format!("refs/heads/{branch}").as_bytes())
+            && after.get(format!("refs/heads/{name}").as_bytes()) == Some(tip)
+        {
+            git_output_allow_empty(repo_path, &["branch", "--move", "--", name, branch])
+                .map_err(|rollback| format!("{error}\nGit reported an error moving {name} back to {branch}: {rollback}"))?;
+        }
     }
-    git_output_allow_empty(repo_path, &["branch", "--move", &temporary, branch])
-        .map_err(|error| format!("{branch} was left as {temporary}: {error}"))?;
-    Ok(failed_operation(&renamed, Vec::new()))
+    Err(error)
 }
 
 #[git_nav_macros::http_command]
@@ -589,7 +636,11 @@ pub(crate) async fn rename_branch(repo_path: String, branch: String, name: Strin
         ensure_ref_name(&repo_path, "refs/heads/", &name)?;
         let summary = format!("Renamed {branch} to {name}.");
         let result = if is_case_only_rename(&branch, &name) {
-            rename_through_temporary_branch(&repo_path, &branch, &name, summary)?
+            let before = ref_shas(&repo_path)?;
+            match move_branch(&repo_path, &branch, &name, &before) {
+                Ok(()) => completed_operation(&repo_path, summary, &before)?,
+                Err(message) => OperationResult::Failed(FailedOperation { files: Vec::new(), message }),
+            }
         } else {
             run_worktree_operation(&repo_path, &repo_path, summary, &["branch", "--move", &branch, &name], None)?
         };
@@ -726,15 +777,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn renames_a_branch_to_a_different_case_and_undoes_it() {
+    async fn undoing_a_rename_restores_tracking_and_reflog() {
+        let (path, run) = scratch_repository("undo-rename");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "--track", "alpha", "main"]);
+        let before = ref_shas(&path).unwrap();
+        let reflog = || git_output_allow_empty(&path, &["reflog", "show", "--format=%gs", "refs/heads/alpha"]).unwrap();
+        let original_reflog = reflog();
+
+        let OperationResult::Completed(completed) =
+            rename_branch(path.clone(), "alpha".to_string(), "beta".to_string()).await.unwrap()
+        else {
+            panic!("the rename should complete");
+        };
+        restore_refs(&path, &completed.updates).unwrap();
+        let restored = ref_shas(&path).unwrap();
+        let restored_reflog = reflog();
+        let upstream = git_output(&path, &["rev-parse", "--symbolic-full-name", "alpha@{upstream}"]);
+        let renamed_remote = git_output(&path, &["config", "--get", "branch.beta.remote"]);
+        remove_scratch_repository(&path);
+
+        assert_eq!(restored, before);
+        assert_eq!(upstream.as_deref(), Some("refs/heads/main"));
+        assert!(renamed_remote.is_none());
+        assert!(!original_reflog.is_empty());
+        assert!(restored_reflog.ends_with(&original_reflog), "{restored_reflog}");
+    }
+
+    #[tokio::test]
+    async fn undoing_a_case_only_rename_restores_tracking_reflog_and_head() {
         let (path, run) = scratch_repository("rename-branch-case");
         run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
-        run(&["switch", "--quiet", "--create", "Topic"]);
-        run(&["branch", "Dev"]);
+        run(&["switch", "--quiet", "--track", "--create", "Dev", "main"]);
         let branches =
             || git_output_allow_empty(&path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).unwrap();
+        let reflog = || git_output_allow_empty(&path, &["reflog", "show", "--format=%gs", "refs/heads/Dev"]).unwrap();
+        let original_reflog = reflog();
 
-        let checked_out = rename_branch(path.clone(), "Topic".to_string(), "topic".to_string()).await.unwrap();
         let OperationResult::Completed(completed) =
             rename_branch(path.clone(), "Dev".to_string(), "dev".to_string()).await.unwrap()
         else {
@@ -744,12 +823,20 @@ mod tests {
         let head = current_branch(&path);
         restore_refs(&path, &completed.updates).unwrap();
         let restored = branches();
+        let restored_head = current_branch(&path);
+        let restored_reflog = reflog();
+        let upstream = git_output(&path, &["rev-parse", "--symbolic-full-name", "Dev@{upstream}"]);
+        let renamed_remote = git_output(&path, &["config", "--get", "branch.dev.remote"]);
         remove_scratch_repository(&path);
 
-        assert!(matches!(checked_out, OperationResult::Completed(_)));
-        assert_eq!(renamed, "dev\nmain\ntopic\n");
-        assert_eq!(head.as_deref(), Some("topic"));
-        assert_eq!(restored, "Dev\nmain\ntopic\n");
+        assert_eq!(renamed, "dev\nmain\n");
+        assert_eq!(head.as_deref(), Some("dev"));
+        assert_eq!(restored, "Dev\nmain\n");
+        assert_eq!(restored_head.as_deref(), Some("Dev"));
+        assert_eq!(upstream.as_deref(), Some("refs/heads/main"));
+        assert!(renamed_remote.is_none());
+        assert!(!original_reflog.is_empty());
+        assert!(restored_reflog.ends_with(&original_reflog), "{restored_reflog}");
     }
 
     #[tokio::test]
@@ -885,6 +972,75 @@ mod tests {
 
         assert!(restored.is_err());
         assert_eq!(after, before);
+    }
+
+    #[tokio::test]
+    async fn undoing_a_folder_case_rename_of_a_packed_branch_restores_it() {
+        let (path, run) = scratch_repository("undo-rename-folder-case");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "--track", "Feature/x", "main"]);
+        run(&["pack-refs", "--all"]);
+        let before = ref_shas(&path).unwrap();
+        let OperationResult::Completed(completed) =
+            rename_branch(path.clone(), "Feature/x".to_string(), "feature/x".to_string()).await.unwrap()
+        else {
+            panic!("the rename should complete");
+        };
+
+        restore_refs(&path, &completed.updates).unwrap();
+        let restored = ref_shas(&path).unwrap();
+        let branches = git_output_allow_empty(&path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).unwrap();
+        let upstream = git_output(&path, &["rev-parse", "--symbolic-full-name", "Feature/x@{upstream}"]);
+        remove_scratch_repository(&path);
+
+        assert_eq!(restored, before);
+        assert_eq!(branches, "Feature/x\nmain\n");
+        assert_eq!(upstream.as_deref(), Some("refs/heads/main"));
+    }
+
+    #[tokio::test]
+    async fn undoing_a_rename_refuses_if_the_branch_has_moved() {
+        let (path, run) = scratch_repository("undo-rename-moved");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "alpha"]);
+        let OperationResult::Completed(completed) =
+            rename_branch(path.clone(), "alpha".to_string(), "beta".to_string()).await.unwrap()
+        else {
+            panic!("the rename should complete");
+        };
+        run(&["commit", "--quiet", "--allow-empty", "--message", "newer"]);
+        run(&["branch", "--force", "beta", "HEAD"]);
+        let before = ref_shas(&path).unwrap();
+
+        let error = restore_refs(&path, &completed.updates).unwrap_err();
+        let after = ref_shas(&path).unwrap();
+        remove_scratch_repository(&path);
+
+        assert!(error.contains("beta no longer points to"), "{error}");
+        assert_eq!(after, before);
+    }
+
+    #[tokio::test]
+    async fn undoing_a_rename_moves_the_ref_back_if_git_cannot_move_its_config() {
+        let (path, run) = scratch_repository("undo-rename-config-locked");
+        run(&["commit", "--quiet", "--allow-empty", "--message", "base"]);
+        run(&["branch", "--track", "alpha", "main"]);
+        let OperationResult::Completed(completed) =
+            rename_branch(path.clone(), "alpha".to_string(), "beta".to_string()).await.unwrap()
+        else {
+            panic!("the rename should complete");
+        };
+        fs::write(Path::new(&path).join(".git/config.lock"), "").unwrap();
+        let before = ref_shas(&path).unwrap();
+
+        let error = restore_refs(&path, &completed.updates).unwrap_err();
+        let after = ref_shas(&path).unwrap();
+        let upstream = git_output(&path, &["rev-parse", "--symbolic-full-name", "beta@{upstream}"]);
+        remove_scratch_repository(&path);
+
+        assert!(error.contains("could not lock config file"), "{error}");
+        assert_eq!(after, before);
+        assert_eq!(upstream.as_deref(), Some("refs/heads/main"));
     }
 
     #[tokio::test]
