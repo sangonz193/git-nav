@@ -10,7 +10,6 @@
     "build:app": "bun scripts/build-app.ts",
     "icons": "bun scripts/icons.ts",
     "tauri": "tauri",
-    "lint": "eslint",
     "typecheck": "tsc -b",
     "test": "bun test",
     "preview": "bun run --bun vite preview"
@@ -19,14 +18,10 @@
     "@workspace/app": "workspace:*"
   },
   "devDependencies": {
-    "@eslint/js": "^10",
     "@tauri-apps/cli": "^2.13.0",
     "@types/bun": "^1.4.0",
     "@types/node": "^24",
-    "eslint": "^10",
-    "globals": "^17",
     "typescript": "~6",
-    "typescript-eslint": "^8",
     "vite": "^8"
   }
 }

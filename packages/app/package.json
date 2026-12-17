@@ -4,7 +4,6 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "lint": "eslint",
     "typecheck": "tsc -b",
     "test": "bun test"
   },
@@ -32,17 +31,11 @@
     "vite": "^8"
   },
   "devDependencies": {
-    "@eslint/js": "^10",
     "@types/bun": "^1.4.0",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^10",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.2",
-    "globals": "^17",
     "happy-dom": "^21.0.3",
-    "typescript": "~6",
-    "typescript-eslint": "^8"
+    "typescript": "~6"
   }
 }

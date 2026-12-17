@@ -44,11 +44,7 @@
   "scripts": {
     "build:package": "bun run --cwd ../../apps/desktop build:app && bun scripts/package-platform.ts",
     "bootstrap:platform-packages": "bun scripts/bootstrap-platform-packages.ts",
-    "lint": "eslint bin",
     "test": "bun test",
     "release": "bun scripts/publish.ts"
-  },
-  "devDependencies": {
-    "eslint": "^10"
   }
 }
