@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "test": "bun test",
     "tauri": "bun --filter=desktop run tauri",
-    "typecheck": "tsc -b && tsc -b apps/desktop/tsconfig.node.json apps/site/demo tsconfig.eslint.json",
+    "typecheck": "tsc -b && tsc -b apps/desktop/tsconfig.node.json apps/site/demo tsconfig.node.json",
     "update-ts-references": "update-ts-references --configName tsconfig.app.json",
     "check-ts-references": "update-ts-references --configName tsconfig.app.json --check",
     "postinstall": "bun run update-ts-references",
@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10",
+    "@types/bun": "^1.4.0",
     "@types/node": "^24",
     "eslint": "^10",
     "eslint-plugin-react-hooks": "^7.1.1",

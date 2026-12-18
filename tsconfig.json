@@ -6,6 +6,9 @@
     },
     {
       "path": "apps/site"
+    },
+    {
+      "path": "packages/cli"
     }
   ]
 }

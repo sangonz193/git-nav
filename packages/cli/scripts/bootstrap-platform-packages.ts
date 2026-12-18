@@ -5,6 +5,14 @@ const cliRoot = resolve(import.meta.dir, "..")
 const packagesRoot = resolve(cliRoot, "dist", "bootstrap-packages")
 export const bootstrapTag = "bootstrap"
 
+type CliPackage = {
+  binaryScope: string
+  version: string
+  optionalDependencies: Record<string, string>
+  publishConfig: { access: string }
+  repository: { type: string; url: string; directory?: string }
+}
+
 if (import.meta.main) {
   const publish = parseArguments(Bun.argv.slice(2))
   const cliPackage = await Bun.file(resolve(cliRoot, "package.json")).json()
@@ -38,7 +46,7 @@ if (import.meta.main) {
   }
 }
 
-export function platformPackages(cliPackage) {
+export function platformPackages(cliPackage: CliPackage) {
   const scope = `${cliPackage.binaryScope}/`
 
   return Object.keys(cliPackage.optionalDependencies).map((name) => {
@@ -68,7 +76,10 @@ export function platformPackages(cliPackage) {
   })
 }
 
-export async function packageExists(name, request = fetch) {
+export async function packageExists(
+  name: string,
+  request: (url: string) => Promise<Response> = fetch,
+) {
   const response = await request(
     `https://registry.npmjs.org/${encodeURIComponent(name)}`,
   )
@@ -80,7 +91,7 @@ export async function packageExists(name, request = fetch) {
   )
 }
 
-export function parseArguments(arguments_) {
+export function parseArguments(arguments_: string[]) {
   if (arguments_.length === 0) return false
 
   if (arguments_.length === 1 && arguments_[0] === "--publish") return true
@@ -89,7 +100,7 @@ export function parseArguments(arguments_) {
   )
 }
 
-async function publishPackage(cwd) {
+async function publishPackage(cwd: string) {
   const proc = Bun.spawn(publishCommand(), {
     cwd,
     stdio: ["inherit", "inherit", "inherit"],
