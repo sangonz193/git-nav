@@ -4,10 +4,10 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
-    "types": ["node"],
+    "types": ["node", "bun"],
     "skipLibCheck": true,
     "strict": true,
     "noEmit": true
   },
-  "files": ["eslint.config.ts"]
+  "include": ["eslint.config.ts", "scripts"]
 }

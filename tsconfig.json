@@ -2,10 +2,19 @@
   "files": [],
   "references": [
     {
-      "path": "apps/desktop/tsconfig.app.json"
+      "path": "./apps/desktop"
     },
     {
-      "path": "apps/site"
+      "path": "./apps/site"
+    },
+    {
+      "path": "./apps/site/demo"
+    },
+    {
+      "path": "./packages/cli"
+    },
+    {
+      "path": "./tsconfig.node.json"
     }
   ]
 }

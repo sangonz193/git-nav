@@ -20,7 +20,7 @@ const platformTargets = {
 
 await mkdir(releaseDirectory, { recursive: true })
 
-const platforms = {}
+const platforms: Record<string, { signature: string; url: string }> = {}
 for (const [platform, target] of Object.entries(platformTargets)) {
   const bundleDirectory = resolve(artifactsDirectory, `installer-${platform}`)
   const files = await bundledFiles(bundleDirectory)
@@ -72,14 +72,14 @@ await writeFile(
 
 // GitHub rewrites anything outside this set when it takes an asset, so a name that survives the
 // upload unchanged is the only one the manifest can point at.
-function assetName(name) {
+function assetName(name: string) {
   return name.replace(/[^A-Za-z0-9._-]/g, ".")
 }
 
 // Each bundle type writes its outputs one level down. Deeper files are bundler scratch, such as
 // the linuxdeploy AppImages Tauri copies into appimage/tools.
-async function bundledFiles(directory, depth = 0) {
-  const files = []
+async function bundledFiles(directory: string, depth = 0) {
+  const files: string[] = []
   for (const entry of await readdir(directory)) {
     const path = join(directory, entry)
     if ((await stat(path)).isDirectory()) {
@@ -93,7 +93,11 @@ async function bundledFiles(directory, depth = 0) {
   return files
 }
 
-function updaterArtifactsFor(platform, target, files) {
+function updaterArtifactsFor(
+  platform: string,
+  target: string,
+  files: string[],
+) {
   if (platform.startsWith("linux-")) {
     return [
       [target, only(files, (file) => file.endsWith(".AppImage"), platform)],
@@ -105,17 +109,21 @@ function updaterArtifactsFor(platform, target, files) {
   return [[target, updaterArtifactFor(platform, files)]]
 }
 
-function updaterArtifactFor(platform, files) {
+function updaterArtifactFor(platform: string, files: string[]) {
   if (platform.startsWith("darwin-"))
     return only(files, (file) => file.endsWith(".app.tar.gz"), platform)
   return only(files, (file) => file.endsWith(".exe"), platform)
 }
 
-function isInstaller(file) {
+function isInstaller(file: string) {
   return /\.(dmg|deb|rpm|AppImage|exe)$/.test(file)
 }
 
-function only(files, matches, platform) {
+function only(
+  files: string[],
+  matches: (file: string) => boolean,
+  platform: string,
+) {
   const matching = files.filter(matches)
   if (matching.length !== 1) {
     throw new Error(
