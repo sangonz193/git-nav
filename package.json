@@ -13,9 +13,9 @@
     "format": "prettier --write .",
     "test": "bun test",
     "tauri": "bun --filter=desktop run tauri",
-    "typecheck": "tsc -b && tsc -b apps/desktop/tsconfig.node.json apps/site/demo tsconfig.node.json",
-    "update-ts-references": "update-ts-references --configName tsconfig.app.json",
-    "check-ts-references": "update-ts-references --configName tsconfig.app.json --check",
+    "typecheck": "tsc -b",
+    "update-ts-references": "update-ts-references --configName tsconfig.app.json --withoutRootConfig",
+    "check-ts-references": "update-ts-references --configName tsconfig.app.json --withoutRootConfig --check",
     "postinstall": "bun run update-ts-references",
     "format:check": "prettier --check ."
   },
