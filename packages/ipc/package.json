@@ -3,18 +3,10 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
-  "scripts": {
-    "lint": "eslint",
-    "test": "bun test"
-  },
   "exports": {
     "./*": "./src/*.ts"
   },
   "devDependencies": {
-    "@eslint/js": "^10",
-    "@types/bun": "^1.4.0",
-    "eslint": "^10",
-    "typescript": "~6",
-    "typescript-eslint": "^8"
+    "@types/bun": "^1.4.0"
   }
 }

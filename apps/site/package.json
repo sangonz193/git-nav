@@ -10,9 +10,6 @@
     "dev:demo": "bun run --bun vite --config demo/vite.config.ts",
     "demo:contract": "bun demo/scripts/demo-contract.ts",
     "start": "next start",
-    "lint": "eslint",
-    "test": "bun test",
-    "typecheck": "tsc --noEmit",
     "check:discovery": "bun scripts/check-discovery.ts"
   },
   "dependencies": {
@@ -25,7 +22,6 @@
     "react-dom": "^19.2.6"
   },
   "devDependencies": {
-    "@eslint/js": "^10",
     "@noble/hashes": "^2.0.0",
     "@tailwindcss/postcss": "^4",
     "@types/bun": "^1.4.0",
@@ -35,12 +31,8 @@
     "@workspace/app": "workspace:*",
     "@workspace/ipc": "workspace:*",
     "diff": "9.0.0",
-    "eslint": "^10",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17",
     "tailwindcss": "^4",
     "typescript": "~6",
-    "typescript-eslint": "^8",
     "vite": "^8"
   }
 }
