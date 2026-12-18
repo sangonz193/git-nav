@@ -4,7 +4,7 @@ import { join, resolve } from "node:path"
 import { $ } from "bun"
 
 const desktopRoot = resolve(import.meta.dir, "..")
-const source = join(desktopRoot, "public/app-icon.svg")
+const source = join(desktopRoot, "../../packages/app/public/app-icon.svg")
 const wrapper = join(import.meta.dir, "app-icon-macos.svg")
 const icons = join(desktopRoot, "src-tauri/icons")
 const staging = await mkdtemp(join(tmpdir(), "git-nav-icons-"))
