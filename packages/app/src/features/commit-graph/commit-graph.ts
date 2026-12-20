@@ -118,7 +118,7 @@ const DEFAULT_REMOTES = ["origin"]
 const CHIP_PRIORITY = { worktree: 2, branch: 3, stash: 4, remote: 5, tag: 6 }
 // Border, padding, the kind icon and the gaps around it, none of which depend on the label.
 const CHIP_FIXED_WIDTH = 32
-const CHIP_CHARACTER_WIDTH = 6.6
+const CHIP_CHARACTER_WIDTH = 6.1
 const CHIP_HEAD_WIDTH = 34
 const CHIP_ICON_WIDTH = 15
 // The divider and its padding, the state glyph and the gap after it, none of which depend on the number.

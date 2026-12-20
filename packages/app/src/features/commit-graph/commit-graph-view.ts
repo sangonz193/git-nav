@@ -753,7 +753,7 @@ export function isRunHeader(row: GraphRow | undefined) {
 }
 
 export const ROW_HEIGHT = 32
-export const REFS_ROW_HEIGHT = 52
+export const REFS_ROW_HEIGHT = 55
 // Leave room for branch lines to join inside a collapsed run.
 export const RUN_SPLIT = ROW_HEIGHT / 4
 

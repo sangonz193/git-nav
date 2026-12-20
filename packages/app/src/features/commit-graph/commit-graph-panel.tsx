@@ -169,6 +169,8 @@ const ROW_CLASS =
   "absolute inset-x-0 top-0 grid items-center border-b border-b-[color-mix(in_oklch,var(--foreground)_4%,transparent)] select-none [-webkit-touch-callout:none] *:min-w-0 *:pr-[16px] *:pl-[8px] *:whitespace-nowrap hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>:not(:first-child)]:truncate"
 // The left and right padding ROW_CLASS gives each cell.
 const ROW_CELL_PADDING = 24
+// Painted as an image so the hover and selection colours still show beneath it.
+const ROW_STRIPE_CLASS = "bg-linear-to-b from-foreground/3 to-foreground/3"
 const GRAPH_CELL_CLASS = "relative h-full"
 const SELECTION_HANDLE_CLASS =
   "absolute inset-x-2.5 z-2 h-0.5 touch-none cursor-ns-resize rounded-[2px] border-none border-current bg-foreground/45 p-0 after:absolute after:inset-x-0 after:-inset-y-[9px] pointer-coarse:h-[3px] pointer-coarse:after:-inset-y-[14.5px]"
@@ -1541,6 +1543,7 @@ function CommitGraphPanelContent({
                   className={cn(
                     ROW_CLASS,
                     "cursor-pointer bg-transparent text-left text-muted-foreground hover:text-foreground",
+                    row.index % 2 === 1 && ROW_STRIPE_CLASS,
                   )}
                   key={`run-${commit.hash}`}
                   role="row"
@@ -1672,6 +1675,7 @@ function CommitGraphPanelContent({
                     aria-selected={selected}
                     className={cn(
                       ROW_CLASS,
+                      row.index % 2 === 1 && ROW_STRIPE_CLASS,
                       (selected ||
                         chipsContainSelectedRef(
                           chips,
@@ -1742,7 +1746,7 @@ function CommitGraphPanelContent({
                       )}
                     </div>
                     <div
-                      className="flex flex-col justify-center gap-1"
+                      className="flex flex-col justify-center gap-0.5"
                       role="gridcell"
                     >
                       {chips.length > 0 && (
