@@ -3,7 +3,6 @@ use std::{
     process::Stdio,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use tauri::ipc::Channel;
 use crate::process::external_command;
 use crate::git::{
@@ -50,19 +49,9 @@ pub(crate) struct CommitTuple(
 
 fn avatar_url(email: &[u8]) -> Option<String> {
     let email = std::str::from_utf8(email).ok()?.trim().to_ascii_lowercase();
-    if email.is_empty() {
-        return None;
-    }
-    let github_id = email
-        .strip_suffix("@users.noreply.github.com")
-        .and_then(|local| local.split_once('+'))
-        .map(|(id, _)| id)
-        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()));
-    if let Some(id) = github_id {
-        return Some(format!("https://avatars.githubusercontent.com/u/{id}?s={AVATAR_SIZE}"));
-    }
-    let hash: String = Sha256::digest(email.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(format!("https://gravatar.com/avatar/{hash}?s={AVATAR_SIZE}&d=404"))
+    let (id, _) = email.strip_suffix("@users.noreply.github.com")?.split_once('+')?;
+    (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| format!("https://avatars.githubusercontent.com/u/{id}?s={AVATAR_SIZE}"))
 }
 
 pub(crate) fn parse_commit(
@@ -700,19 +689,14 @@ mod tests {
     }
 
     #[test]
-    fn derives_avatar_urls_from_author_emails() {
+    fn derives_avatar_urls_only_from_github_noreply_emails() {
         assert_eq!(
-            avatar_url(b"1234+ada@users.noreply.github.com").as_deref(),
+            avatar_url(b" 1234+Ada@Users.Noreply.GitHub.com ").as_deref(),
             Some("https://avatars.githubusercontent.com/u/1234?s=48"),
         );
-        assert_eq!(
-            avatar_url(b" MyEmailAddress@example.com ").as_deref(),
-            Some("https://gravatar.com/avatar/84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee?s=48&d=404"),
-        );
-        assert_eq!(
-            avatar_url(b"ada@users.noreply.github.com").as_deref(),
-            Some("https://gravatar.com/avatar/c835ed8c366bd5ef7c13e641f13145a79fa49eb98f90736b6f0a2c8c2da2548f?s=48&d=404"),
-        );
+        assert_eq!(avatar_url(b"ada@example.com"), None);
+        assert_eq!(avatar_url(b"ada@users.noreply.github.com"), None);
+        assert_eq!(avatar_url(b"+ada@users.noreply.github.com"), None);
         assert_eq!(avatar_url(b""), None);
     }
 
