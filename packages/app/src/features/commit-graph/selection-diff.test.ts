@@ -29,7 +29,7 @@ function commit(hash: string, parents: string[] = [], refs: string[] = []) {
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [],
-    avatarUrl: null,
+    authorGithubId: null,
   }
 }
 

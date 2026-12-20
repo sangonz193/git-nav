@@ -23,6 +23,7 @@ import {
   GRAPH_CHUNK_ROWS,
   graphChunk,
   graphChunks,
+  githubAvatarUrl,
   indexPullRequests,
   initials,
   isCurrentCheckout,
@@ -82,7 +83,7 @@ function commit(hash: string, parents: string[] = [], refs: string[] = []) {
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [],
-    avatarUrl: null,
+    authorGithubId: null,
   }
 }
 
@@ -1967,4 +1968,10 @@ describe("initials", () => {
     expect(initials("😀 Smile")).toBe("😀S")
     expect(initials("")).toBe("")
   })
+})
+
+test("builds a GitHub avatar URL from an account ID", () => {
+  expect(githubAvatarUrl(1234)).toBe(
+    "https://avatars.githubusercontent.com/u/1234?s=48",
+  )
 })

@@ -11,7 +11,6 @@ use crate::git::{
 
 const COMMIT_BATCH_SIZE: usize = 500;
 pub(crate) const COMMIT_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s%x00%ae";
-const AVATAR_SIZE: u32 = 48;
 
 fn lane_for(lanes: &mut Vec<Option<String>>, hash: &str, reserve_first: bool) -> usize {
     if let Some(index) = lanes
@@ -44,14 +43,13 @@ pub(crate) struct CommitTuple(
     usize,
     Vec<usize>,
     Vec<bool>,
-    Option<String>,
+    Option<u64>,
 );
 
-fn avatar_url(email: &[u8]) -> Option<String> {
+fn github_account_id(email: &[u8]) -> Option<u64> {
     let email = std::str::from_utf8(email).ok()?.trim().to_ascii_lowercase();
     let (id, _) = email.strip_suffix("@users.noreply.github.com")?.split_once('+')?;
-    (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| format!("https://avatars.githubusercontent.com/u/{id}?s={AVATAR_SIZE}"))
+    id.parse().ok()
 }
 
 pub(crate) fn parse_commit(
@@ -122,7 +120,7 @@ pub(crate) fn parse_commit(
         lanes.len(),
         incoming_lanes,
         active_lanes,
-        avatar_url(fields[6]),
+        github_account_id(fields[6]),
     ))
 }
 
@@ -689,15 +687,13 @@ mod tests {
     }
 
     #[test]
-    fn derives_avatar_urls_only_from_github_noreply_emails() {
-        assert_eq!(
-            avatar_url(b" 1234+Ada@Users.Noreply.GitHub.com ").as_deref(),
-            Some("https://avatars.githubusercontent.com/u/1234?s=48"),
-        );
-        assert_eq!(avatar_url(b"ada@example.com"), None);
-        assert_eq!(avatar_url(b"ada@users.noreply.github.com"), None);
-        assert_eq!(avatar_url(b"+ada@users.noreply.github.com"), None);
-        assert_eq!(avatar_url(b""), None);
+    fn reads_github_account_ids_from_noreply_emails() {
+        assert_eq!(github_account_id(b" 1234+Ada@Users.Noreply.GitHub.com "), Some(1234));
+        assert_eq!(github_account_id(b"ada@example.com"), None);
+        assert_eq!(github_account_id(b"ada@users.noreply.github.com"), None);
+        assert_eq!(github_account_id(b"+ada@users.noreply.github.com"), None);
+        assert_eq!(github_account_id(b"12a+ada@users.noreply.github.com"), None);
+        assert_eq!(github_account_id(b""), None);
     }
 
     #[test]

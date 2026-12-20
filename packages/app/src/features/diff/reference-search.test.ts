@@ -26,7 +26,7 @@ function commit(hash: string, subject: string, refs: string[] = []): Commit {
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [true],
-    avatarUrl: null,
+    authorGithubId: null,
   }
 }
 

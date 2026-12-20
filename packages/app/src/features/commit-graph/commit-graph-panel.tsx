@@ -78,6 +78,7 @@ import {
   fitGraphWidth,
   GRAPH_HEADER_HEIGHT,
   GRAPH_WIDTH,
+  githubAvatarUrl,
   graphChunks,
   initials,
   isCurrentCheckout,
@@ -1787,8 +1788,11 @@ function CommitGraphPanelContent({
                           role="gridcell"
                         >
                           <Avatar aria-hidden size="sm">
-                            {commit.avatarUrl && (
-                              <AvatarImage alt="" src={commit.avatarUrl} />
+                            {commit.authorGithubId !== null && (
+                              <AvatarImage
+                                alt=""
+                                src={githubAvatarUrl(commit.authorGithubId)}
+                              />
                             )}
                             <AvatarFallback>
                               {initials(commit.author)}

@@ -2506,7 +2506,7 @@ async function testFailedBranchLookup() {
   const { OperationDialog } = await import("../commit-operation-menu")
   const commit = {
     activeLanes: [],
-    avatarUrl: null,
+    authorGithubId: null,
     author: "Ada",
     date: "2026-01-01T00:00:00Z",
     hash: "commit-1",

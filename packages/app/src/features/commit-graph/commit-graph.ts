@@ -20,7 +20,7 @@ export type Commit = {
   laneCount: number
   incomingLanes: number[]
   activeLanes: boolean[]
-  avatarUrl: string | null
+  authorGithubId: number | null
 }
 
 export type SquashMergeInference =
@@ -301,6 +301,11 @@ export function unpushedLanes(commits: Commit[], unpushed: Set<string>) {
   })
 }
 
+// Twice the size the avatar is drawn at, so it stays sharp on high-density screens.
+export function githubAvatarUrl(accountId: number) {
+  return `https://avatars.githubusercontent.com/u/${accountId}?s=48`
+}
+
 export function initials(name: string) {
   return name
     .split(/\s+/)
@@ -323,7 +328,7 @@ export function commitFromTuple([
   laneCount,
   incomingLanes,
   activeLanes,
-  avatarUrl,
+  authorGithubId,
 ]: CommitTuple): Commit {
   return {
     hash,
@@ -337,7 +342,7 @@ export function commitFromTuple([
     laneCount,
     incomingLanes,
     activeLanes,
-    avatarUrl,
+    authorGithubId,
   }
 }
 
