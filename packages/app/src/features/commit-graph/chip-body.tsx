@@ -112,8 +112,11 @@ export function chipClassName(
     chip.kind !== "stash" &&
     chip.kind !== "worktree" &&
     chip.ref.checkedOut
+  // In a row only the checked-out ref keeps its box, so the commit message stays the strongest line.
+  const quiet = !inMenu && !selected && !current
   return cn(
-    "commit-ref inline-flex min-w-0 overflow-hidden rounded-[3px_5px_5px_3px] border py-px pr-[4px] whitespace-nowrap pointer-coarse:min-h-[24px] pointer-coarse:px-[6px] pointer-coarse:py-[2px]",
+    "commit-ref inline-flex min-w-0 overflow-hidden rounded-[3px_5px_5px_3px] border pr-[4px] whitespace-nowrap pointer-coarse:min-h-[24px] pointer-coarse:px-[6px] pointer-coarse:py-[2px]",
+    inMenu ? "py-px" : "py-0 text-xs leading-4",
     kind === "branch" && "commit-ref-branch",
     kind === "stash" && "commit-ref-stash",
     inMenu ? "max-w-[20rem]" : "cursor-pointer",
@@ -123,7 +126,7 @@ export function chipClassName(
       "shrink-0 last:shrink has-[+button[aria-haspopup]]:shrink",
     kind === "worktree" ? WORKTREE_MARKER : "items-baseline gap-[3px]",
     kind === "worktree" ? MUTED_REF_COLOR
-    : kind === "remote" || more ? "text-muted-foreground"
+    : kind === "remote" || more || quiet ? "text-muted-foreground"
     : "text-foreground",
     current ? "border-l-[5px] pl-[4px]" : "border-l-[3px] pl-[6px]",
     current && inMenu && "font-[650]",
@@ -134,7 +137,7 @@ export function chipClassName(
     selected ? "border-[color-mix(in_srgb,var(--foreground)_45%,transparent)]"
     : current ?
       "border-[color-mix(in_srgb,var(--commit-ref-color)_30%,transparent)]"
-    : more ? "border-[color-mix(in_srgb,var(--foreground)_18%,transparent)]"
+    : quiet ? "border-transparent"
     : "border-[color-mix(in_srgb,var(--foreground)_12%,transparent)]",
     selected || current ? "border-l-(--commit-ref-color)"
     : more ? "border-l-[color-mix(in_srgb,var(--foreground)_28%,transparent)]"
@@ -145,7 +148,7 @@ export function chipClassName(
       "bg-[color-mix(in_srgb,var(--foreground)_18%,transparent)] translucent:bg-accent translucent:aria-expanded:bg-accent"
     : current ?
       "bg-[color-mix(in_srgb,var(--commit-ref-color)_12%,transparent)]"
-    : more || kind === "remote" || kind === "tag" ? "bg-transparent"
+    : quiet || kind === "remote" || kind === "tag" ? "bg-transparent"
     : "bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)]",
     current ?
       "aria-expanded:bg-[color-mix(in_srgb,var(--commit-ref-color)_22%,transparent)]"

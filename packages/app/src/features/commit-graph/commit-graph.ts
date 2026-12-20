@@ -20,6 +20,7 @@ export type Commit = {
   laneCount: number
   incomingLanes: number[]
   activeLanes: boolean[]
+  authorGithubId: number | null
 }
 
 export type SquashMergeInference =
@@ -117,7 +118,7 @@ const DEFAULT_REMOTES = ["origin"]
 const CHIP_PRIORITY = { worktree: 2, branch: 3, stash: 4, remote: 5, tag: 6 }
 // Border, padding, the kind icon and the gaps around it, none of which depend on the label.
 const CHIP_FIXED_WIDTH = 32
-const CHIP_CHARACTER_WIDTH = 6.6
+const CHIP_CHARACTER_WIDTH = 6.1
 const CHIP_HEAD_WIDTH = 34
 const CHIP_ICON_WIDTH = 15
 // The divider and its padding, the state glyph and the gap after it, none of which depend on the number.
@@ -300,6 +301,21 @@ export function unpushedLanes(commits: Commit[], unpushed: Set<string>) {
   })
 }
 
+// Twice the size the avatar is drawn at, so it stays sharp on high-density screens.
+export function githubAvatarUrl(accountId: number) {
+  return `https://avatars.githubusercontent.com/u/${accountId}?s=48`
+}
+
+export function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => [...word][0])
+    .join("")
+    .toUpperCase()
+}
+
 export function commitFromTuple([
   hash,
   parents,
@@ -312,6 +328,7 @@ export function commitFromTuple([
   laneCount,
   incomingLanes,
   activeLanes,
+  authorGithubId,
 ]: CommitTuple): Commit {
   return {
     hash,
@@ -325,6 +342,7 @@ export function commitFromTuple([
     laneCount,
     incomingLanes,
     activeLanes,
+    authorGithubId,
   }
 }
 

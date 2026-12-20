@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use crate::git::{
     WORKTREE_REF, git_display_text, git_output_bytes_allow_empty, git_result_with_stdin, ref_label, resolve_commit, worktree_path,
 };
-use crate::graph::{graph_revisions, parse_commit, CommitTuple};
+use crate::graph::{graph_revisions, parse_commit, CommitTuple, COMMIT_FORMAT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -46,7 +46,7 @@ fn picker_commits(repo_path: &str) -> Result<Vec<CommitTuple>, String> {
             "--decorate=full",
             "--max-count=250",
             "--encoding=UTF-8",
-            "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s",
+            COMMIT_FORMAT,
         ])
         .collect();
     let output = git_output_bytes_allow_empty(repo_path, &arguments)?;

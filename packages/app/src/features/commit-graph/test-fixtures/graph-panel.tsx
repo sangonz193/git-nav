@@ -514,6 +514,7 @@ const { createQueryClient } = await import("../../../lib/query-client")
 const { useGraphData } = await import("../use-graph-data")
 const { useBranchCleanup } = await import("../use-branch-cleanup")
 const { useBranchFastForward } = await import("../use-branch-fast-forward")
+const { REFS_ROW_HEIGHT } = await import("../commit-graph-view")
 
 export function Harness() {
   const graph = useGraphData({ onError: noop, repoPath })
@@ -673,6 +674,7 @@ function batch(start: number, count: number) {
         1,
         [0],
         [true],
+        null,
       ]
     }),
   }
@@ -1385,7 +1387,7 @@ async function testRefresh() {
     })
   const row = (subject: number) =>
     [...grid().querySelectorAll("article")].find((row) =>
-      row.textContent.includes(`Subject ${subject}Ada`),
+      row.textContent.includes(`Subject ${subject}AAda`),
     )
   const key = (value: string) =>
     new window.KeyboardEvent("keydown", { bubbles: true, key: value })
@@ -1429,7 +1431,7 @@ async function testRefresh() {
     await waitUntil(() => Boolean(edges()?.length))
     assert.ok(row(1))
     assert.ok(row(2))
-    await scrollTo(52 + 40)
+    await scrollTo(REFS_ROW_HEIGHT + 40)
     await act(async () => refresh())
     await act(async () => {
       send(1, 0, batch(0, 12))
@@ -1439,14 +1441,19 @@ async function testRefresh() {
     assert.equal(row(2), undefined)
     assert.deepEqual(
       edges()?.map(({ branchY, targetY }) => [branchY, targetY]),
-      [[32 + 52 + 8, 32 + 52 + 32 + 26]],
+      [
+        [
+          32 + REFS_ROW_HEIGHT + 8,
+          32 + REFS_ROW_HEIGHT + 32 + REFS_ROW_HEIGHT / 2,
+        ],
+      ],
     )
-    assert.equal(grid().scrollTop, 52 + 31)
+    assert.equal(grid().scrollTop, REFS_ROW_HEIGHT + 31)
     draw.mockRestore()
     return
   }
   if (clickDuringRefresh) {
-    const rowHeight = clickDuringCollapsedRefresh ? 52 : 32
+    const rowHeight = clickDuringCollapsedRefresh ? REFS_ROW_HEIGHT : 32
     await act(async () => {
       send(0, 0, batch(0, 20))
       send(0, 1, done)
@@ -1467,7 +1474,7 @@ async function testRefresh() {
     )
     assert.deepEqual(
       [...grid().querySelectorAll('article[aria-selected="true"]')].map(
-        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+        (article) => article.textContent.match(/Subject (-?\d+)AAda/)?.[1],
       ),
       ["10"],
     )
@@ -1476,7 +1483,7 @@ async function testRefresh() {
   if (dragDuringRefresh) {
     const selectedSubjects = () =>
       [...grid().querySelectorAll('article[aria-selected="true"]')].map(
-        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+        (article) => article.textContent.match(/Subject (-?\d+)AAda/)?.[1],
       )
     await act(async () => {
       send(0, 0, batch(0, 20))
@@ -1553,7 +1560,10 @@ async function testRefresh() {
         ]),
       )
       assert.ok(row(5)!.textContent.includes("origin/local"))
-      assert.equal(row(6)!.style.transform, `translateY(${5 * 32 + 52}px)`)
+      assert.equal(
+        row(6)!.style.transform,
+        `translateY(${5 * 32 + REFS_ROW_HEIGHT}px)`,
+      )
       return
     }
     if (lateRemotes) {
@@ -1577,18 +1587,21 @@ async function testRefresh() {
         }),
       )
       assert.ok(row(5)!.textContent.includes("origin/local"))
-      assert.equal(row(6)!.style.transform, `translateY(${5 * 32 + 52}px)`)
+      assert.equal(
+        row(6)!.style.transform,
+        `translateY(${5 * 32 + REFS_ROW_HEIGHT}px)`,
+      )
       return
     }
     await act(async () => {
       send(0, 0, batch(0, 100))
       send(0, 1, done)
     })
-    await scrollTo(30 * 52 + 7)
+    await scrollTo(30 * REFS_ROW_HEIGHT + 7)
     await toggleLocalBranches()
     assert.equal(grid().scrollTop, 30 * 32 + 7)
     await toggleLocalBranches()
-    assert.equal(grid().scrollTop, 30 * 52 + 7)
+    assert.equal(grid().scrollTop, 30 * REFS_ROW_HEIGHT + 7)
     await toggleView()
     await act(async () => button("Gone").click())
     await toggleView()
@@ -1600,7 +1613,7 @@ async function testRefresh() {
     await scrollTo(30 * 32 + 7)
     await toggleView()
     await act(async () => button("None").click())
-    assert.equal(grid().scrollTop, 30 * 52 + 7)
+    assert.equal(grid().scrollTop, 30 * REFS_ROW_HEIGHT + 7)
     return
   }
   if (mode === "search-shortcut") {
@@ -1915,8 +1928,8 @@ async function testRefresh() {
     await changeRatio(1)
     assert.deepEqual(scales(), [1, 1])
   }
-  const commitRowHeight = filtered ? 52 : 32
-  const initialTop = (filtered ? 897 * 52 + 32 : 900 * 32) + 7
+  const commitRowHeight = filtered ? REFS_ROW_HEIGHT : 32
+  const initialTop = (filtered ? 897 * REFS_ROW_HEIGHT + 32 : 900 * 32) + 7
   const runsAbove = filtered ? 2 : 0
   const rowTop = (row: number) =>
     (row - runsAbove) * commitRowHeight + runsAbove * 32
@@ -2493,6 +2506,7 @@ async function testFailedBranchLookup() {
   const { OperationDialog } = await import("../commit-operation-menu")
   const commit = {
     activeLanes: [],
+    authorGithubId: null,
     author: "Ada",
     date: "2026-01-01T00:00:00Z",
     hash: "commit-1",

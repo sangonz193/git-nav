@@ -25,6 +25,7 @@ function commit(overrides: Partial<Commit>): Commit {
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [],
+    authorGithubId: null,
     ...overrides,
   }
 }
@@ -135,31 +136,31 @@ test("fits the tenth compact lane with pixel-aligned strokes and readable dots",
       squashMergeEdges: [
         {
           branchLane: 9,
-          branchY: 78,
+          branchY: 82.5,
           isLocal: false,
           targetLane: 0,
-          targetY: 26,
+          targetY: 27.5,
         },
       ],
     },
   )
 
   const squash = [
-    { command: "moveTo", values: [71.5, 78] },
-    { command: "bezierCurveTo", values: [71.5, 52, 8.5, 52, 8.5, 26] },
+    { command: "moveTo", values: [71.5, 82.5] },
+    { command: "bezierCurveTo", values: [71.5, 55, 8.5, 55, 8.5, 27.5] },
   ]
   expect(paths).toEqual([
     squash,
     [
-      { command: "moveTo", values: [8.5, 26] },
-      { command: "bezierCurveTo", values: [8.5, 52, 71.5, 52, 71.5, 78] },
+      { command: "moveTo", values: [8.5, 27.5] },
+      { command: "bezierCurveTo", values: [8.5, 55, 71.5, 55, 71.5, 82.5] },
     ],
   ])
   expect(dashed).toEqual([squash])
   expect(strokeWidths).toEqual([0.75, 1])
   expect(dots).toEqual([
-    [8.5, 26, 3.5],
-    [71.5, 78, 3.5],
+    [8.5, 27.5, 3.5],
+    [71.5, 82.5, 3.5],
   ])
 })
 
@@ -184,18 +185,18 @@ test("does not redraw a merge parent lane as an incoming connector", () => {
   const sourceX = GRAPH_GUTTER
   const targetX = GRAPH_GUTTER + LANE_WIDTH
   const mergeEdge = [
-    { command: "moveTo", values: [sourceX, 78] },
+    { command: "moveTo", values: [sourceX, 82.5] },
     {
       command: "bezierCurveTo",
-      values: [sourceX, 104, targetX, 104, targetX, 130],
+      values: [sourceX, 110, targetX, 110, targetX, 137.5],
     },
   ]
   expect(
     paths.filter((path) => JSON.stringify(path) === JSON.stringify(mergeEdge)),
   ).toHaveLength(1)
   expect(paths).not.toContainEqual([
-    { command: "moveTo", values: [targetX, 78] },
-    { command: "lineTo", values: [targetX, 130] },
+    { command: "moveTo", values: [targetX, 82.5] },
+    { command: "lineTo", values: [targetX, 137.5] },
   ])
 })
 
@@ -212,8 +213,8 @@ test("does not redraw a newly opened lane when it continues on the same lane", (
 
   const x = GRAPH_GUTTER
   const continuation = [
-    { command: "moveTo", values: [x, 26] },
-    { command: "lineTo", values: [x, 78] },
+    { command: "moveTo", values: [x, 27.5] },
+    { command: "lineTo", values: [x, 82.5] },
   ]
   expect(
     paths.filter(
@@ -256,35 +257,35 @@ test("opens a lane above a collapsed run without a second line beside it", () =>
   const branchX = GRAPH_GUTTER + LANE_WIDTH
   expect(paths).toEqual([
     [
-      { command: "moveTo", values: [mainX, 26] },
-      { command: "lineTo", values: [mainX, 60] },
+      { command: "moveTo", values: [mainX, 27.5] },
+      { command: "lineTo", values: [mainX, 63] },
     ],
     [
-      { command: "moveTo", values: [mainX, 26] },
+      { command: "moveTo", values: [mainX, 27.5] },
       {
         command: "bezierCurveTo",
-        values: [mainX, 43, branchX, 43, branchX, 60],
+        values: [mainX, 45.25, branchX, 45.25, branchX, 63],
       },
     ],
     [
-      { command: "moveTo", values: [mainX, 60] },
-      { command: "lineTo", values: [mainX, 84] },
+      { command: "moveTo", values: [mainX, 63] },
+      { command: "lineTo", values: [mainX, 87] },
     ],
     [
-      { command: "moveTo", values: [branchX, 60] },
-      { command: "lineTo", values: [branchX, 84] },
+      { command: "moveTo", values: [branchX, 63] },
+      { command: "lineTo", values: [branchX, 87] },
     ],
     [
-      { command: "moveTo", values: [mainX, 84] },
-      { command: "lineTo", values: [mainX, 110] },
+      { command: "moveTo", values: [mainX, 87] },
+      { command: "lineTo", values: [mainX, 114.5] },
     ],
     [
-      { command: "moveTo", values: [branchX, 84] },
-      { command: "lineTo", values: [branchX, 110] },
+      { command: "moveTo", values: [branchX, 87] },
+      { command: "lineTo", values: [branchX, 114.5] },
     ],
     [
-      { command: "moveTo", values: [mainX, 110] },
-      { command: "lineTo", values: [mainX, 152] },
+      { command: "moveTo", values: [mainX, 114.5] },
+      { command: "lineTo", values: [mainX, 158] },
     ],
   ])
 })
@@ -310,12 +311,12 @@ test("breaks only the lines a collapsed run folds commits on", () => {
   )
 
   const passing = [
-    { command: "moveTo", values: [GRAPH_GUTTER, 60] },
-    { command: "lineTo", values: [GRAPH_GUTTER, 84] },
+    { command: "moveTo", values: [GRAPH_GUTTER, 63] },
+    { command: "lineTo", values: [GRAPH_GUTTER, 87] },
   ]
   const folded = [
-    { command: "moveTo", values: [GRAPH_GUTTER + LANE_WIDTH, 60] },
-    { command: "lineTo", values: [GRAPH_GUTTER + LANE_WIDTH, 84] },
+    { command: "moveTo", values: [GRAPH_GUTTER + LANE_WIDTH, 63] },
+    { command: "lineTo", values: [GRAPH_GUTTER + LANE_WIDTH, 87] },
   ]
   expect(paths).toContainEqual(passing)
   expect(dashed).not.toContainEqual(passing)
@@ -348,8 +349,8 @@ test("draws a line that ends inside a collapsed run down to the run's split", ()
   const { dashed, paths } = strokesFor(commits, rows)
   expect(paths).toEqual([
     [
-      { command: "moveTo", values: [GRAPH_GUTTER, 26] },
-      { command: "lineTo", values: [GRAPH_GUTTER, 60] },
+      { command: "moveTo", values: [GRAPH_GUTTER, 27.5] },
+      { command: "lineTo", values: [GRAPH_GUTTER, 63] },
     ],
   ])
   expect(dashed).toEqual([])
@@ -391,21 +392,21 @@ test("draws a line crossing a collapsed run past its lane mask down to the run's
   const x = GRAPH_GUTTER + 31 * LANE_WIDTH
   expect(paths.filter((path) => path[0]?.values[0] === x)).toEqual([
     [
-      { command: "moveTo", values: [x, 26] },
-      { command: "lineTo", values: [x, 60] },
+      { command: "moveTo", values: [x, 27.5] },
+      { command: "lineTo", values: [x, 63] },
     ],
     [
-      { command: "moveTo", values: [x, 84] },
-      { command: "lineTo", values: [x, 110] },
+      { command: "moveTo", values: [x, 87] },
+      { command: "lineTo", values: [x, 114.5] },
     ],
     [
-      { command: "moveTo", values: [x, 110] },
-      { command: "lineTo", values: [x, 152] },
+      { command: "moveTo", values: [x, 114.5] },
+      { command: "lineTo", values: [x, 158] },
     ],
   ])
   expect(dashed).toContainEqual([
-    { command: "moveTo", values: [GRAPH_GUTTER, 60] },
-    { command: "lineTo", values: [GRAPH_GUTTER, 84] },
+    { command: "moveTo", values: [GRAPH_GUTTER, 63] },
+    { command: "lineTo", values: [GRAPH_GUTTER, 87] },
   ])
 })
 
@@ -451,16 +452,19 @@ test("meets a squash merge edge on a folded commit with the run's join at the sp
   const mainX = GRAPH_GUTTER
   const branchX = GRAPH_GUTTER + LANE_WIDTH
   expect(dashed).toContainEqual([
-    { command: "moveTo", values: [branchX, 60] },
-    { command: "bezierCurveTo", values: [branchX, 43, mainX, 43, mainX, 26] },
+    { command: "moveTo", values: [branchX, 63] },
+    {
+      command: "bezierCurveTo",
+      values: [branchX, 45.25, mainX, 45.25, mainX, 27.5],
+    },
   ])
   expect(dashed).toContainEqual([
-    { command: "moveTo", values: [branchX, 60] },
-    { command: "bezierCurveTo", values: [branchX, 72, mainX, 72, mainX, 84] },
+    { command: "moveTo", values: [branchX, 63] },
+    { command: "bezierCurveTo", values: [branchX, 75, mainX, 75, mainX, 87] },
   ])
   expect(paths).toContainEqual([
-    { command: "moveTo", values: [branchX, 26] },
-    { command: "lineTo", values: [branchX, 60] },
+    { command: "moveTo", values: [branchX, 27.5] },
+    { command: "lineTo", values: [branchX, 63] },
   ])
 })
 
@@ -491,16 +495,16 @@ test("draws straight through the header of a revealed run", () => {
   const branchX = GRAPH_GUTTER + LANE_WIDTH
   expect(paths).toEqual([
     [
-      { command: "moveTo", values: [mainX, 26] },
-      { command: "lineTo", values: [mainX, 110] },
+      { command: "moveTo", values: [mainX, 27.5] },
+      { command: "lineTo", values: [mainX, 114.5] },
     ],
     [
-      { command: "moveTo", values: [branchX, 26] },
-      { command: "lineTo", values: [branchX, 110] },
+      { command: "moveTo", values: [branchX, 27.5] },
+      { command: "lineTo", values: [branchX, 114.5] },
     ],
     [
-      { command: "moveTo", values: [mainX, 110] },
-      { command: "lineTo", values: [mainX, 152] },
+      { command: "moveTo", values: [mainX, 114.5] },
+      { command: "lineTo", values: [mainX, 158] },
     ],
   ])
 })
@@ -538,12 +542,12 @@ test("joins a branch opened inside a collapsed run to the lane that merged it", 
   const mainX = GRAPH_GUTTER
   const branchX = GRAPH_GUTTER + LANE_WIDTH
   expect(paths).toContainEqual([
-    { command: "moveTo", values: [mainX, 60] },
-    { command: "bezierCurveTo", values: [mainX, 72, branchX, 72, branchX, 84] },
+    { command: "moveTo", values: [mainX, 63] },
+    { command: "bezierCurveTo", values: [mainX, 75, branchX, 75, branchX, 87] },
   ])
   expect(paths).toContainEqual([
-    { command: "moveTo", values: [branchX, 84] },
-    { command: "lineTo", values: [branchX, 110] },
+    { command: "moveTo", values: [branchX, 87] },
+    { command: "lineTo", values: [branchX, 114.5] },
   ])
 })
 
@@ -574,12 +578,12 @@ test("joins a branch closed inside a collapsed run to the lane it forked from", 
   const mainX = GRAPH_GUTTER
   const branchX = GRAPH_GUTTER + LANE_WIDTH
   expect(paths).toContainEqual([
-    { command: "moveTo", values: [branchX, 60] },
-    { command: "bezierCurveTo", values: [branchX, 72, mainX, 72, mainX, 84] },
+    { command: "moveTo", values: [branchX, 63] },
+    { command: "bezierCurveTo", values: [branchX, 75, mainX, 75, mainX, 87] },
   ])
   expect(paths).not.toContainEqual([
-    { command: "moveTo", values: [branchX, 60] },
-    { command: "lineTo", values: [branchX, 84] },
+    { command: "moveTo", values: [branchX, 63] },
+    { command: "lineTo", values: [branchX, 87] },
   ])
 })
 
@@ -614,19 +618,19 @@ test("keeps a line merged inside a collapsed run solid and dashes the merge into
   const mainX = GRAPH_GUTTER
   const branchX = GRAPH_GUTTER + LANE_WIDTH
   const passing = [
-    { command: "moveTo", values: [branchX, 60] },
-    { command: "lineTo", values: [branchX, 84] },
+    { command: "moveTo", values: [branchX, 63] },
+    { command: "lineTo", values: [branchX, 87] },
   ]
   const mergeEdge = [
-    { command: "moveTo", values: [mainX, 60] },
-    { command: "bezierCurveTo", values: [mainX, 72, branchX, 72, branchX, 84] },
+    { command: "moveTo", values: [mainX, 63] },
+    { command: "bezierCurveTo", values: [mainX, 75, branchX, 75, branchX, 87] },
   ]
   const pushed = draw()
   expect(pushed.paths).toContainEqual(passing)
   expect(pushed.dashed).not.toContainEqual(passing)
   expect(pushed.dashed).toContainEqual([
-    { command: "moveTo", values: [mainX, 60] },
-    { command: "lineTo", values: [mainX, 84] },
+    { command: "moveTo", values: [mainX, 63] },
+    { command: "lineTo", values: [mainX, 87] },
   ])
   expect(pushed.dashed).toContainEqual(mergeEdge)
 

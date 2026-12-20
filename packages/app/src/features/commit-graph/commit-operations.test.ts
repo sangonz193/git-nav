@@ -40,6 +40,7 @@ function commit(
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [],
+    authorGithubId: null,
   }
 }
 
