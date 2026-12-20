@@ -25,6 +25,7 @@ function commit(overrides: Partial<Commit>): Commit {
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [],
+    avatarUrl: null,
     ...overrides,
   }
 }

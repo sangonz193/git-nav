@@ -20,6 +20,7 @@ export type Commit = {
   laneCount: number
   incomingLanes: number[]
   activeLanes: boolean[]
+  avatarUrl: string | null
 }
 
 export type SquashMergeInference =
@@ -300,6 +301,16 @@ export function unpushedLanes(commits: Commit[], unpushed: Set<string>) {
   })
 }
 
+export function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => [...word][0])
+    .join("")
+    .toUpperCase()
+}
+
 export function commitFromTuple([
   hash,
   parents,
@@ -312,6 +323,7 @@ export function commitFromTuple([
   laneCount,
   incomingLanes,
   activeLanes,
+  avatarUrl,
 ]: CommitTuple): Commit {
   return {
     hash,
@@ -325,6 +337,7 @@ export function commitFromTuple([
     laneCount,
     incomingLanes,
     activeLanes,
+    avatarUrl,
   }
 }
 

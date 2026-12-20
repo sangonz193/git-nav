@@ -673,6 +673,7 @@ function batch(start: number, count: number) {
         1,
         [0],
         [true],
+        null,
       ]
     }),
   }
@@ -1385,7 +1386,7 @@ async function testRefresh() {
     })
   const row = (subject: number) =>
     [...grid().querySelectorAll("article")].find((row) =>
-      row.textContent.includes(`Subject ${subject}Ada`),
+      row.textContent.includes(`Subject ${subject}AAda`),
     )
   const key = (value: string) =>
     new window.KeyboardEvent("keydown", { bubbles: true, key: value })
@@ -1467,7 +1468,7 @@ async function testRefresh() {
     )
     assert.deepEqual(
       [...grid().querySelectorAll('article[aria-selected="true"]')].map(
-        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+        (article) => article.textContent.match(/Subject (-?\d+)AAda/)?.[1],
       ),
       ["10"],
     )
@@ -1476,7 +1477,7 @@ async function testRefresh() {
   if (dragDuringRefresh) {
     const selectedSubjects = () =>
       [...grid().querySelectorAll('article[aria-selected="true"]')].map(
-        (article) => article.textContent.match(/Subject (-?\d+)Ada/)?.[1],
+        (article) => article.textContent.match(/Subject (-?\d+)AAda/)?.[1],
       )
     await act(async () => {
       send(0, 0, batch(0, 20))
@@ -2493,6 +2494,7 @@ async function testFailedBranchLookup() {
   const { OperationDialog } = await import("../commit-operation-menu")
   const commit = {
     activeLanes: [],
+    avatarUrl: null,
     author: "Ada",
     date: "2026-01-01T00:00:00Z",
     hash: "commit-1",

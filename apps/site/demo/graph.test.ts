@@ -6,7 +6,7 @@ import { fixedSeedAnchor, seedRepository } from "./seed"
 test("reserves the default lane and joins both sides of a merge", () => {
   const layout = laneLayout("merge")
   const row = (sha: string, parents: string[]) =>
-    layout([sha, parents, "", "", [], ""]).slice(6)
+    layout([sha, parents, "", "", [], ""]).slice(6, 11)
 
   expect(row("topic", ["side"])).toEqual([1, [1], 2, [], [false, true]])
   expect(row("merge", ["first", "side"])).toEqual([

@@ -24,6 +24,7 @@ import {
   graphChunk,
   graphChunks,
   indexPullRequests,
+  initials,
   isCurrentCheckout,
   laneColor,
   LANE_WIDTH,
@@ -81,6 +82,7 @@ function commit(hash: string, parents: string[] = [], refs: string[] = []) {
     laneCount: 1,
     incomingLanes: [],
     activeLanes: [],
+    avatarUrl: null,
   }
 }
 
@@ -1955,5 +1957,14 @@ describe("stackParent", () => {
     ]
 
     expect(lookup(merged)("topic", "t")).toBeNull()
+  })
+})
+
+describe("initials", () => {
+  test("takes the first letter of the first two names", () => {
+    expect(initials("ada  king lovelace")).toBe("AK")
+    expect(initials("Ada")).toBe("A")
+    expect(initials("😀 Smile")).toBe("😀S")
+    expect(initials("")).toBe("")
   })
 })

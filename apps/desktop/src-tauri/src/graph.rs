@@ -3,6 +3,7 @@ use std::{
     process::Stdio,
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use tauri::ipc::Channel;
 use crate::process::external_command;
 use crate::git::{
@@ -10,6 +11,8 @@ use crate::git::{
 };
 
 const COMMIT_BATCH_SIZE: usize = 500;
+pub(crate) const COMMIT_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s%x00%ae";
+const AVATAR_SIZE: u32 = 48;
 
 fn lane_for(lanes: &mut Vec<Option<String>>, hash: &str, reserve_first: bool) -> usize {
     if let Some(index) = lanes
@@ -42,7 +45,25 @@ pub(crate) struct CommitTuple(
     usize,
     Vec<usize>,
     Vec<bool>,
+    Option<String>,
 );
+
+fn avatar_url(email: &[u8]) -> Option<String> {
+    let email = std::str::from_utf8(email).ok()?.trim().to_ascii_lowercase();
+    if email.is_empty() {
+        return None;
+    }
+    let github_id = email
+        .strip_suffix("@users.noreply.github.com")
+        .and_then(|local| local.split_once('+'))
+        .map(|(id, _)| id)
+        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()));
+    if let Some(id) = github_id {
+        return Some(format!("https://avatars.githubusercontent.com/u/{id}?s={AVATAR_SIZE}"));
+    }
+    let hash: String = Sha256::digest(email.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+    Some(format!("https://gravatar.com/avatar/{hash}?s={AVATAR_SIZE}&d=404"))
+}
 
 pub(crate) fn parse_commit(
     line: &[u8],
@@ -50,7 +71,7 @@ pub(crate) fn parse_commit(
     reserved_tip: &mut Option<String>,
 ) -> Option<CommitTuple> {
     let fields: Vec<_> = line.split(|&byte| byte == 0).collect();
-    if fields.len() != 6 || fields[0].is_empty() {
+    if fields.len() != 7 || fields[0].is_empty() {
         return None;
     }
 
@@ -112,6 +133,7 @@ pub(crate) fn parse_commit(
         lanes.len(),
         incoming_lanes,
         active_lanes,
+        avatar_url(fields[6]),
     ))
 }
 
@@ -207,7 +229,7 @@ pub(crate) fn walk_commit_graph_page(
                 "--date-order",
                 "--decorate=full",
                 "--encoding=UTF-8",
-                "--format=%H%x00%P%x00%an%x00%cI%x00%D%x00%s",
+                COMMIT_FORMAT,
             ])
             .stdout(Stdio::piped())
             .spawn()
@@ -678,10 +700,27 @@ mod tests {
     }
 
     #[test]
+    fn derives_avatar_urls_from_author_emails() {
+        assert_eq!(
+            avatar_url(b"1234+ada@users.noreply.github.com").as_deref(),
+            Some("https://avatars.githubusercontent.com/u/1234?s=48"),
+        );
+        assert_eq!(
+            avatar_url(b" MyEmailAddress@example.com ").as_deref(),
+            Some("https://gravatar.com/avatar/84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee?s=48&d=404"),
+        );
+        assert_eq!(
+            avatar_url(b"ada@users.noreply.github.com").as_deref(),
+            Some("https://gravatar.com/avatar/c835ed8c366bd5ef7c13e641f13145a79fa49eb98f90736b6f0a2c8c2da2548f?s=48&d=404"),
+        );
+        assert_eq!(avatar_url(b""), None);
+    }
+
+    #[test]
     fn assigns_a_lane_and_reuses_it_for_the_first_parent() {
         let mut lanes = Vec::new();
         let commit =
-            parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0first", &mut lanes, &mut None).unwrap();
+            parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0first\0ada@example.com", &mut lanes, &mut None).unwrap();
 
         assert_eq!(serde_json::to_value(&commit).unwrap()[6], 0);
         assert_eq!(serde_json::to_value(&commit).unwrap()[7], serde_json::json!([0]));
@@ -692,7 +731,7 @@ mod tests {
     fn assigns_additional_parents_to_separate_lanes() {
         let mut lanes = Vec::new();
         let commit = parse_commit(
-            b"a\0b c\0Ada\02026-01-01T00:00:00+00:00\0\0merge",
+            b"a\0b c\0Ada\02026-01-01T00:00:00+00:00\0\0merge\0ada@example.com",
             &mut lanes,
             &mut None,
         )
@@ -709,7 +748,7 @@ mod tests {
     fn frees_root_lanes() {
         let mut lanes = vec![Some("a".to_string())];
         let commit =
-            parse_commit(b"a\0\0Ada\02026-01-01T00:00:00+00:00\0\0root", &mut lanes, &mut None).unwrap();
+            parse_commit(b"a\0\0Ada\02026-01-01T00:00:00+00:00\0\0root\0ada@example.com", &mut lanes, &mut None).unwrap();
 
         assert_eq!(serde_json::to_value(&commit).unwrap()[8], 0);
         assert_eq!(serde_json::to_value(&commit).unwrap()[9], serde_json::json!([0]));
@@ -720,7 +759,7 @@ mod tests {
     #[test]
     fn frees_duplicate_lanes_after_a_commit_is_seen() {
         let mut lanes = vec![Some("a".to_string()), Some("a".to_string())];
-        parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0commit", &mut lanes, &mut None).unwrap();
+        parse_commit(b"a\0b\0Ada\02026-01-01T00:00:00+00:00\0\0commit\0ada@example.com", &mut lanes, &mut None).unwrap();
 
         assert_eq!(lanes, vec![Some("b".to_string())]);
     }
@@ -731,7 +770,7 @@ mod tests {
         let mut reserved_tip = Some("main".to_string());
 
         let feature = parse_commit(
-            b"feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
+            b"feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature\0ada@example.com",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -743,7 +782,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&feature).unwrap()[10], serde_json::json!([false, true]));
 
         let tip = parse_commit(
-            b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
+            b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip\0ada@example.com",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -764,14 +803,14 @@ mod tests {
         let mut lanes = Vec::new();
         let mut reserved_tip = Some("main".to_string());
         parse_commit(
-            b"feature\0main\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
+            b"feature\0main\0Ada\02026-01-01T00:00:00+00:00\0\0feature\0ada@example.com",
             &mut lanes,
             &mut reserved_tip,
         )
         .unwrap();
 
         let tip = parse_commit(
-            b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip",
+            b"main\0main-parent\0Ada\02026-01-01T00:00:00+00:00\0\0tip\0ada@example.com",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -788,7 +827,7 @@ mod tests {
         let mut reserved_tip = Some("main".to_string());
 
         let root = parse_commit(
-            b"feature\0\0Ada\02026-01-01T00:00:00+00:00\0\0root",
+            b"feature\0\0Ada\02026-01-01T00:00:00+00:00\0\0root\0ada@example.com",
             &mut lanes,
             &mut reserved_tip,
         )
@@ -806,7 +845,7 @@ mod tests {
         let mut reserved_tip = None;
 
         let commit = parse_commit(
-            b"feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature",
+            b"feature\0feature-parent\0Ada\02026-01-01T00:00:00+00:00\0\0feature\0ada@example.com",
             &mut lanes,
             &mut reserved_tip,
         )

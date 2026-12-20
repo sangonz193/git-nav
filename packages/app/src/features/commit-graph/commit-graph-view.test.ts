@@ -52,6 +52,7 @@ function commit(
     laneCount: activeLanes.length,
     incomingLanes: [0],
     activeLanes,
+    avatarUrl: null,
   }
 }
 

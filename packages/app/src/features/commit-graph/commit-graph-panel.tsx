@@ -22,6 +22,11 @@ import {
   openWorktree,
   type WorktreeTarget,
 } from "@/lib/navigation"
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@workspace/shadcn/components/avatar"
 import { Button } from "@workspace/shadcn/components/button"
 import { useIsMobile } from "@workspace/shadcn/hooks/use-mobile"
 import { cn } from "@workspace/shadcn/lib/utils"
@@ -74,6 +79,7 @@ import {
   GRAPH_HEADER_HEIGHT,
   GRAPH_WIDTH,
   graphChunks,
+  initials,
   isCurrentCheckout,
   laneColor,
   LANE_WIDTH,
@@ -1772,8 +1778,19 @@ function CommitGraphPanelContent({
                     </div>
                     {!compact && (
                       <>
-                        <span className="text-muted-foreground" role="gridcell">
-                          {commit.author}
+                        <span
+                          className="flex items-center gap-2 text-muted-foreground"
+                          role="gridcell"
+                        >
+                          <Avatar aria-hidden size="sm">
+                            {commit.avatarUrl && (
+                              <AvatarImage alt="" src={commit.avatarUrl} />
+                            )}
+                            <AvatarFallback>
+                              {initials(commit.author)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <span className="truncate">{commit.author}</span>
                         </span>
                         <time
                           className="text-muted-foreground"

@@ -50,6 +50,7 @@ export function laneLayout(reservedTip?: string) {
       lanes.length,
       incoming,
       lanes.map(Boolean),
+      null,
     ] satisfies CommitTuple
   }
 }
