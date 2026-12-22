@@ -104,6 +104,12 @@ assert.deepEqual(selected, [projects[1]])
 selected.length = 0
 await press("ArrowUp")
 assert.equal(highlighted(), "/code/app")
+await act(async () =>
+  container
+    .querySelector('[cmdk-item][title="/code/other"]')!
+    .dispatchEvent(new window.PointerEvent("pointermove", { bubbles: true })),
+)
+assert.equal(highlighted(), "/code/app")
 
 const options = container.querySelector('[aria-label="other options"]')!
 await press("Enter", {}, options)
@@ -142,14 +148,7 @@ const list = container.querySelector("[cmdk-list]")!
 assert.equal(list.getAttribute("aria-label"), "Projects")
 function highlightShown() {
   const item = container.querySelector('[cmdk-item][data-selected="true"]')!
-  const highlighted = item.classList.contains(
-    "data-selected:bg-sidebar-accent/60",
-  )
-  assert.equal(
-    item.classList.contains("translucent:data-selected:bg-sidebar-accent"),
-    highlighted,
-  )
-  return highlighted
+  return item.classList.contains("data-selected:bg-sidebar-accent/60")
 }
 await act(async () => input.blur())
 assert.equal(highlightShown(), false)

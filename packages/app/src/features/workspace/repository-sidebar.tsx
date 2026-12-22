@@ -179,7 +179,7 @@ function ProjectItem({
             : "hover:bg-sidebar-accent/60",
             !active &&
               (highlight ?
-                "data-selected:bg-sidebar-accent/60 translucent:data-selected:bg-sidebar-accent"
+                "data-selected:bg-sidebar-accent/60"
               : "data-selected:bg-transparent"),
           )}
           onSelect={() => onSelect(project)}
@@ -323,6 +323,7 @@ export function RepositorySidebar({
       )}
       <Command
         className="h-auto min-h-0 w-full flex-1 overflow-visible rounded-none! bg-transparent p-0 text-sidebar-foreground"
+        disablePointerSelection
         label="Filter projects"
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) {
