@@ -22,7 +22,7 @@
     },
     "apps/desktop": {
       "name": "desktop",
-      "version": "0.0.41",
+      "version": "0.0.42",
       "dependencies": {
         "@workspace/app": "workspace:*",
       },
@@ -97,7 +97,7 @@
     },
     "packages/cli": {
       "name": "git-nav",
-      "version": "0.0.41",
+      "version": "0.0.42",
       "bin": {
         "git-nav": "./bin/git-nav.js",
       },
@@ -105,12 +105,12 @@
         "@types/bun": "^1.4.0",
       },
       "optionalDependencies": {
-        "@git-nav/darwin-arm64": "0.0.41",
-        "@git-nav/darwin-x64": "0.0.41",
-        "@git-nav/linux-arm64": "0.0.41",
-        "@git-nav/linux-x64": "0.0.41",
-        "@git-nav/win32-arm64": "0.0.41",
-        "@git-nav/win32-x64": "0.0.41",
+        "@git-nav/darwin-arm64": "0.0.42",
+        "@git-nav/darwin-x64": "0.0.42",
+        "@git-nav/linux-arm64": "0.0.42",
+        "@git-nav/linux-x64": "0.0.42",
+        "@git-nav/win32-arm64": "0.0.42",
+        "@git-nav/win32-x64": "0.0.42",
       },
     },
     "packages/ipc": {
@@ -251,18 +251,6 @@
     "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.0", "", {}, "sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA=="],
 
     "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.0", "", {}, "sha512-vBbuwDEo9AkrqADMXOrlAR3DFcJi4/JxeuU43FoiQERnNwsfXNnvxvReZG02cQKmyk4DZkZdBZX3oTDvy2zBAw=="],
-
-    "@git-nav/darwin-arm64": ["@git-nav/darwin-arm64@0.0.41", "", { "os": "darwin", "cpu": "arm64" }, "sha512-/oUqcfWzw/n4JkWvruHx2HUwIk2irpoCWK/ZG49ltrcR+AKHhM/AnzcXA9xyHq3SCwon80K14T88H3S8J3p4ag=="],
-
-    "@git-nav/darwin-x64": ["@git-nav/darwin-x64@0.0.41", "", { "os": "darwin", "cpu": "x64" }, "sha512-vMgZwu2HLRfU5JHbQ8yeLylaLFqDNuN0rxT7fAmkOWwXYTp/tgkJ1qFRgJy7zJAZRc5yVwAWCJozgE3gxT+tNA=="],
-
-    "@git-nav/linux-arm64": ["@git-nav/linux-arm64@0.0.41", "", { "os": "linux", "cpu": "arm64" }, "sha512-3cYf8WJ3kBe76muh0oNy8cSULFK2NzJuDpqBmIKwH49/K3li5PuW+824p19xKHDnOqJuJhNxsLiTwNQ7SUNKbQ=="],
-
-    "@git-nav/linux-x64": ["@git-nav/linux-x64@0.0.41", "", { "os": "linux", "cpu": "x64" }, "sha512-lTQMWzmxUm2MbA00KFpEAW87iLfCLEexnPbhw7Fhnw490L87e1S0myfOWAxakrbhflSWucl25/RJJk3iccFM2Q=="],
-
-    "@git-nav/win32-arm64": ["@git-nav/win32-arm64@0.0.41", "", { "os": "win32", "cpu": "arm64" }, "sha512-5EPP1J1At7VWaA6jKzjXuuoRPUcZHXQTaWBXJ4tQcKW1KiypNYZYHQdUtyJ1lhj/i2UPGy6oRKNwImKIpq3wRw=="],
-
-    "@git-nav/win32-x64": ["@git-nav/win32-x64@0.0.41", "", { "os": "win32", "cpu": "x64" }, "sha512-q7cOMlKTHbM7FsLxf6C1OcPys0vWBoDWMQS7LSpiwMtL48iWYdjNX0NZy3K+7MlVXRT+AuiUejNSSrVFJdszLg=="],
 
     "@hono/node-server": ["@hono/node-server@2.1.1", "", { "peerDependencies": { "hono": "^4" } }, "sha512-ELuehkj5VCBdgEw9zs+ivkKwyzzUCSQuE96YmiPvn1ECBoZCczbFXJLeEGMTYjphP6gydh4pHMqEYPVMYUVgQg=="],
 

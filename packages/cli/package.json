@@ -1,6 +1,6 @@
 {
   "name": "git-nav",
-  "version": "0.0.41",
+  "version": "0.0.42",
   "description": "A free, open-source Git GUI for macOS, Windows and Linux: commit graphs, diffs, worktrees, staging and branch cleanup.",
   "keywords": [
     "git",
@@ -34,12 +34,12 @@
     "node": ">=20"
   },
   "optionalDependencies": {
-    "@git-nav/darwin-arm64": "0.0.41",
-    "@git-nav/darwin-x64": "0.0.41",
-    "@git-nav/linux-arm64": "0.0.41",
-    "@git-nav/linux-x64": "0.0.41",
-    "@git-nav/win32-arm64": "0.0.41",
-    "@git-nav/win32-x64": "0.0.41"
+    "@git-nav/darwin-arm64": "0.0.42",
+    "@git-nav/darwin-x64": "0.0.42",
+    "@git-nav/linux-arm64": "0.0.42",
+    "@git-nav/linux-x64": "0.0.42",
+    "@git-nav/win32-arm64": "0.0.42",
+    "@git-nav/win32-x64": "0.0.42"
   },
   "devDependencies": {
     "@types/bun": "^1.4.0"
