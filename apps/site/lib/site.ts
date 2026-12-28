@@ -3,7 +3,7 @@ import type { Metadata, ResolvingMetadata } from "next"
 export const SITE_URL = "https://git-nav.dev"
 export const REPOSITORY = "https://github.com/sangonz193/git-nav"
 export const PACKAGE = "https://www.npmjs.com/package/git-nav"
-export const HOME_TITLE = "Free Git GUI for macOS, Windows and Linux"
+export const HOME_TITLE = "Git Nav: Free Git GUI for macOS, Windows and Linux"
 export const HOME_HEADLINE =
   "A Git client that hides the commits nobody points at."
 export const DESCRIPTION =
@@ -21,7 +21,7 @@ export async function pageMetadata(
   },
   parent: ResolvingMetadata,
 ) {
-  const fullTitle = `${title} | Git Nav`
+  const fullTitle = title.includes("Git Nav") ? title : `${title} | Git Nav`
   const images = (await parent).openGraph?.images
 
   return {
