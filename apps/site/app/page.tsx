@@ -63,6 +63,7 @@ export default async function Home() {
               "@type": "WebSite",
               "@id": `${SITE_URL}/#website`,
               name: "Git Nav",
+              alternateName: ["git-nav", "git-nav.dev"],
               url: `${SITE_URL}/`,
               inLanguage: "en",
             },

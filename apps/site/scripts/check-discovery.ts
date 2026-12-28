@@ -80,7 +80,16 @@ async function readPage(path: string, userAgent = "Mozilla/5.0") {
     .transform(response)
     .text()
 
-  assert(title.includes("Git Nav"), `${path}: title`)
+  assert.equal(
+    title.match(/Git Nav/g)?.length,
+    1,
+    `${path}: title names Git Nav once`,
+  )
+  if (path === "/")
+    assert(
+      title.startsWith("Git Nav"),
+      `${path}: homepage title leads with Git Nav`,
+    )
   assert.equal(headings, 1, `${path}: one H1 in server HTML`)
   assert.equal(main, 1, `${path}: one main landmark`)
   for (const key of [
