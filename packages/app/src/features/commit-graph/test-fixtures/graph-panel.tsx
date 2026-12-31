@@ -227,6 +227,8 @@ let stashes =
 const streams: { id: number; reject: (error: string) => void }[] = []
 const graphReads: string[] = []
 const statusReads: string[] = []
+const fingerprintReads: string[] = []
+let fingerprint = "unchanged"
 const undos: { finish: () => void; repoPath: string; updates: unknown }[] = []
 const done = { done: { hasMore: false } }
 const fastForwardUpdates = (operation: number) => [
@@ -354,7 +356,8 @@ const mockCommands = {
         settingWrites.push(args as (typeof settingWrites)[number])
         return
       case "repository_fingerprint":
-        return "unchanged"
+        fingerprintReads.push(fingerprint)
+        return fingerprint
       case "watch_repository":
         return {
           projectId: repoPath,
@@ -525,6 +528,7 @@ export function Harness() {
     <>
       <button onClick={cleanup.clean} />
       <button onClick={fastForward.fastForward} />
+      <button onClick={graph.refreshGraph} />
       <output>
         {cleanup.isPreviewPending || fastForward.isPreviewPending ?
           "loading"
@@ -2559,8 +2563,51 @@ async function testFailedBranchLookup() {
   await waitUntil(() => closed)
 }
 
+async function testUnfocusedPolling() {
+  const intervals = new Map<number, () => void>()
+  spyOn(window, "setInterval").mockImplementation((callback, delay) => {
+    intervals.set(delay!, () => callback())
+    return setTimeout(noop)
+  })
+  const hasFocus = spyOn(window.document, "hasFocus")
+  const reads = async (log: string[], delay: number, ticks = 6) => {
+    const before = log.length
+    for (let tick = 0; tick < ticks; tick++)
+      await act(async () => {
+        intervals.get(delay)!()
+        await Bun.sleep(0)
+      })
+    return log.length - before
+  }
+  status.resolve([])
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  )
+  await waitForBadge("1")
+
+  for (const [focused, expected] of [
+    [true, 6],
+    [false, 1],
+  ] as const) {
+    hasFocus.mockReturnValue(focused)
+    assert.equal(await reads(fingerprintReads, 1_500), expected)
+    assert.equal(await reads(statusReads, 10_000), expected)
+  }
+
+  fingerprint = "changed"
+  assert.equal(await reads(graphReads, 1_500), 1)
+
+  await act(async () => container.querySelectorAll("button")[2].click())
+  assert.equal(await reads(fingerprintReads, 1_500, 1), 1)
+}
+
 try {
-  if (mode === "compare-picker") await testComparePicker()
+  if (mode === "unfocused-polling") await testUnfocusedPolling()
+  else if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (choosingDefault) await testRepositoryDefault()
   else if (testingCleanup) await testBranchCleanupSelection()

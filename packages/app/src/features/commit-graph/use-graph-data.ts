@@ -25,6 +25,7 @@ import {
   type SquashMergeInference,
   worktreeBranchState,
 } from "./commit-graph"
+import { UNFOCUSED_SLOWDOWN } from "./repository-sync"
 import { repositoryReferencesOptions } from "./use-repository-references"
 import { useRepositorySync } from "./use-repository-sync"
 import {
@@ -356,6 +357,7 @@ export function useGraphData({
   useEffect(() => {
     let disposed = false
     let isPolling = false
+    let unfocusedTicks = 0
     let focusTimeout: number | null = null
     const poll = () => {
       if (isPolling || document.hidden) {
@@ -391,7 +393,16 @@ export function useGraphData({
     }
 
     poll()
-    const interval = window.setInterval(poll, REPOSITORY_FINGERPRINT_INTERVAL)
+    const interval = window.setInterval(() => {
+      // Without a fingerprint to compare against, a delayed poll would adopt a change without showing it.
+      if (
+        document.hasFocus() ||
+        fingerprint.current === null ||
+        ++unfocusedTicks % UNFOCUSED_SLOWDOWN === 0
+      ) {
+        void poll()
+      }
+    }, REPOSITORY_FINGERPRINT_INTERVAL)
     window.addEventListener("focus", pollOnFocus)
     return () => {
       disposed = true
@@ -407,6 +418,7 @@ export function useGraphData({
     let disposed = false
     let isRefreshing = false
     let intervalTicks = 0
+    let unfocusedTicks = 0
     const refresh = (isInterval = false) => {
       if (isRefreshing || document.hidden) {
         return
@@ -427,7 +439,11 @@ export function useGraphData({
       }
     }
     document.addEventListener("visibilitychange", refreshOnVisibility)
-    const interval = window.setInterval(() => refresh(true), 10_000)
+    const interval = window.setInterval(() => {
+      if (document.hasFocus() || ++unfocusedTicks % UNFOCUSED_SLOWDOWN === 0) {
+        void refresh(true)
+      }
+    }, 10_000)
     return () => {
       disposed = true
       window.removeEventListener("focus", refreshOnFocus)

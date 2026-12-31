@@ -43,6 +43,7 @@ const modes = [
   "undo-offline",
   "compare-picker",
   "failed-branch-lookup",
+  "unfocused-polling",
 ]
 
 test.each([...modes, ...renameModes])(
