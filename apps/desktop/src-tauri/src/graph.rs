@@ -181,7 +181,8 @@ fn worktree_heads(repo_path: &str) -> Vec<String> {
 }
 
 fn stash_bases(repo_path: &str) -> Vec<String> {
-    let Ok(output) = git_output_allow_empty(repo_path, &["stash", "list", "-z", "--format=%P"]) else {
+    let arguments = ["log", "--walk-reflogs", "--first-parent", "-z", "--format=%P", "refs/stash", "--"];
+    let Ok(output) = git_output_allow_empty(repo_path, &arguments) else {
         return Vec::new();
     };
     output
