@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter};
 use crate::git::{git_output_allow_empty, git_result, project_id};
 use crate::process::external_command;
 use crate::pull_requests::{
-    github_repositories, pull_request_database, pull_request_database_path, sync_pull_requests, GithubRepository,
+    github_repositories, pull_request_database, pull_request_database_path, stored_version, sync_pull_requests, GithubRepository,
     RateLimit, SyncFailure, RATE_LIMIT_RESERVE,
 };
 use crate::storage::load_settings;
@@ -76,6 +76,7 @@ pub(crate) struct SyncStatus {
     pub(crate) auto_fetch: bool,
     pub(crate) fetch: TrackStatus,
     pub(crate) pull_requests: TrackStatus,
+    pub(crate) pull_requests_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -182,6 +183,7 @@ struct Repository {
     watchers: HashMap<String, Watcher>,
     fetch: Track,
     pull_requests: Track,
+    pull_requests_version: Option<String>,
     /// Failures are kept per remote so one that is unreachable does not hold back the others.
     remotes: HashMap<String, RemoteTrack>,
 }
@@ -216,6 +218,7 @@ impl Repository {
             auto_fetch,
             fetch: self.fetch.status(),
             pull_requests: self.pull_requests.status(),
+            pull_requests_version: self.pull_requests_version.clone(),
         }
     }
 }
@@ -324,6 +327,9 @@ fn ensure_fresh_with(
         track.completed_at = Some(now);
         track.failures = if result.is_ok() { 0 } else { track.failures.saturating_add(1) };
     }
+    if outcome.pull_requests_version.is_some() {
+        repository.pull_requests_version = outcome.pull_requests_version;
+    }
     let track = repository.track_mut(kind);
     track.record(outcome.result.clone(), now);
     // A remote that failed while the others went through is worth showing without holding the others back.
@@ -342,6 +348,7 @@ struct Outcome {
     result: Result<(), String>,
     partial_error: Option<String>,
     remotes: Vec<(String, Result<(), String>)>,
+    pull_requests_version: Option<String>,
 }
 
 impl Outcome {
@@ -360,7 +367,7 @@ impl Outcome {
 
 impl Default for Outcome {
     fn default() -> Self {
-        Self { result: Ok(()), partial_error: None, remotes: Vec::new() }
+        Self { result: Ok(()), partial_error: None, remotes: Vec::new(), pull_requests_version: None }
     }
 }
 
@@ -471,11 +478,8 @@ fn sync_github(repo_path: &str) -> Outcome {
         Err(error) => return Outcome::failed(error),
     };
     let repositories = github_repositories(&connection, repo_path);
-    // A repository hosted elsewhere has nothing to sync, which is not a failure worth reporting every minute.
-    if repositories.is_empty() {
-        return Outcome::default();
-    }
-    sync_github_repositories(&repositories, |host, repository| sync_pull_requests(&mut connection, host, repository))
+    let outcome = sync_github_repositories(&repositories, |host, repository| sync_pull_requests(&mut connection, host, repository));
+    Outcome { pull_requests_version: stored_version(&connection, &repositories).ok(), ..outcome }
 }
 
 fn sync_github_repositories(

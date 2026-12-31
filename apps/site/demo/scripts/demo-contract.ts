@@ -813,9 +813,11 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
   } satisfies CommandArgs<"refresh_repository">
   const clientId = "contract-sync"
   await http("watch_repository", { repoPath, clientId, isVisible: false })
-  const fakeSync = await local("refresh_repository", refresh)
+  const refreshDemo = () => local("refresh_repository", refresh)
+  const refreshServer = () => http<SyncStatus>("refresh_repository", refresh)
+  const fakeSync = await refreshDemo()
   const realSync = mapPaths(
-    await http<SyncStatus>("refresh_repository", refresh),
+    await refreshServer(),
     checkoutRoot,
     "/demo",
   ) as SyncStatus
@@ -830,9 +832,19 @@ exec cat "$GIT_NAV_CONTRACT_PULLS/$state"
       ...status,
       fetch: shape(status.fetch),
       pullRequests: shape(status.pullRequests),
+      pullRequestsVersion: status.pullRequestsVersion !== null,
     }
   }
   assert.deepEqual(syncShape(fakeSync), syncShape(realSync))
+  assert.ok(realSync.pullRequestsVersion)
+  assert.equal(
+    (await refreshDemo()).pullRequestsVersion,
+    fakeSync.pullRequestsVersion,
+  )
+  assert.equal(
+    (await refreshServer()).pullRequestsVersion,
+    realSync.pullRequestsVersion,
+  )
   await http("unwatch_repository", { clientId })
   compared++
   await compare(["branch_pull_requests"])

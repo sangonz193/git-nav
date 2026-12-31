@@ -27,6 +27,7 @@ export function watchHandlers(
       autoFetch: readSetting(autoFetchSetting(projectId)) !== false,
       fetch,
       pullRequests,
+      pullRequestsVersion: pullRequests.succeededAt === null ? null : "seeded",
     } satisfies SyncStatus
   }
   return {

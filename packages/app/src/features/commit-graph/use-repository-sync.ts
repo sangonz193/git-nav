@@ -1,4 +1,3 @@
-import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
 import type { SyncReason } from "@workspace/ipc/generated/SyncReason"
 import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
 import type { SyncedEvent } from "@workspace/ipc/generated/SyncedEvent"
@@ -9,38 +8,19 @@ import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import {
-  completedKinds,
   createClientId,
   FOCUS_DEBOUNCE,
   SYNCED_EVENT,
   WATCH_INTERVAL,
 } from "./repository-sync"
 
-/**
- * Registers this window as a watcher of its repository so the backend keeps the remotes and GitHub
- * fresh on the repository's behalf, and reports each completed run through `onSynced`.
- */
-export function useRepositorySync({
-  onSynced,
-  repoPath,
-}: {
-  onSynced: (kind: SyncKind, status: SyncStatus) => void
-  repoPath: string
-}) {
+export function useRepositorySync(repoPath: string) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const latestStatus = useRef<SyncStatus | null>(null)
-  const latestOnSynced = useRef(onSynced)
-  useEffect(() => {
-    latestOnSynced.current = onSynced
-  }, [onSynced])
 
   const applyStatus = useCallback((next: SyncStatus) => {
-    const completed = completedKinds(latestStatus.current, next)
     latestStatus.current = next
     setStatus(next)
-    for (const kind of completed) {
-      latestOnSynced.current(kind, next)
-    }
   }, [])
 
   const refresh = useCallback(

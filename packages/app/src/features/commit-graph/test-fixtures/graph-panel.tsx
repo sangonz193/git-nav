@@ -229,6 +229,7 @@ const graphReads: string[] = []
 const statusReads: string[] = []
 const fingerprintReads: string[] = []
 let fingerprint = "unchanged"
+let pullRequestsVersion: string | null = null
 const undos: { finish: () => void; repoPath: string; updates: unknown }[] = []
 const done = { done: { hasMore: false } }
 const fastForwardUpdates = (operation: number) => [
@@ -364,6 +365,7 @@ const mockCommands = {
           autoFetch: false,
           fetch: idle,
           pullRequests: idle,
+          pullRequestsVersion,
         }
       case "stream_commit_graph": {
         const { onBatch, repoPath } = args as {
@@ -594,7 +596,7 @@ async function testFastForwardPreview() {
     const preview = useBranchFastForward({
       cleanOptions,
       graphVersion,
-      pullRequestVersion: 0,
+      pullRequestVersion: null,
       onCompleted: noop,
       repoPath,
       worktreeState: null,
@@ -2603,6 +2605,13 @@ async function testUnfocusedPolling() {
 
   await act(async () => container.querySelectorAll("button")[2].click())
   assert.equal(await reads(fingerprintReads, 1_500, 1), 1)
+
+  const syncs = cleanupReads
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(cleanupReads, syncs, "a sync that found nothing new")
+  pullRequestsVersion = "1"
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(cleanupReads, syncs + 1)
 }
 
 try {

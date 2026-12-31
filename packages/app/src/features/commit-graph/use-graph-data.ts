@@ -1,7 +1,6 @@
 import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
 import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
 import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
-import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
 import { useQueryClient } from "@tanstack/react-query"
 import { invoke, isDesktop, stream } from "@/lib/ipc"
 import {
@@ -89,7 +88,6 @@ export function useGraphData({
   const [pullRequests, setPullRequests] = useState<
     Map<string, BranchPullRequest[]>
   >(new Map())
-  const [pullRequestVersion, setPullRequestVersion] = useState(0)
   const fingerprint = useRef<string | null>(null)
   const fingerprintGeneration = useRef(0)
   const squashMergeInferenceGeneration = useRef(0)
@@ -99,17 +97,15 @@ export function useGraphData({
   } | null>(null)
   const refreshSquashMergeInferencesRef = useRef<(() => void) | null>(null)
   // The backend syncs GitHub once per repository however many windows show it, and says when it has.
-  const sync = useRepositorySync({
-    repoPath,
-    onSynced: useCallback((kind: SyncKind) => {
-      if (kind === "pullRequests") {
-        setPullRequestVersion((version) => version + 1)
-        squashMergeInferenceGeneration.current += 1
-        squashMergeInferenceRequest.current = null
-        refreshSquashMergeInferencesRef.current?.()
-      }
-    }, []),
-  })
+  const sync = useRepositorySync(repoPath)
+  const pullRequestVersion = sync.status?.pullRequestsVersion ?? null
+  useEffect(() => {
+    if (pullRequestVersion !== null) {
+      squashMergeInferenceGeneration.current += 1
+      squashMergeInferenceRequest.current = null
+      refreshSquashMergeInferencesRef.current?.()
+    }
+  }, [pullRequestVersion])
   const setGraphOffset = useCallback(
     (offset: number | null, refresh = false) => {
       const current = requestedWindow.current

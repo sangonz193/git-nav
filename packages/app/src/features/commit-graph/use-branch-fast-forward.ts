@@ -16,7 +16,7 @@ export function useBranchFastForward({
 }: {
   cleanOptions: CleanupOptions
   graphVersion: number
-  pullRequestVersion: number
+  pullRequestVersion: string | null
   onCompleted: (result: CompletedOperation) => void
   repoPath: string
   worktreeState: string | null
