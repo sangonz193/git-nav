@@ -26,6 +26,7 @@ import {
   openRepository,
   openRepositoryInNewWindow,
 } from "@/lib/navigation"
+import { UNFOCUSED_SLOWDOWN } from "../commit-graph/repository-sync"
 import {
   EMPTY_WORKSPACE,
   isWorkspaceState,
@@ -44,7 +45,8 @@ const useBackendSession = isDesktop || isDemo
 export const sidebarProjectsOptions = queryOptions({
   queryKey: ["sidebar-projects"],
   queryFn: () => invoke("sidebar_projects"),
-  refetchInterval: SIDEBAR_REFRESH_INTERVAL,
+  refetchInterval: () =>
+    SIDEBAR_REFRESH_INTERVAL * (document.hasFocus() ? 1 : UNFOCUSED_SLOWDOWN),
 })
 
 export const windowSessionOptions = queryOptions({
