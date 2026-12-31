@@ -28,6 +28,7 @@ export function watchHandlers(
       fetch,
       pullRequests,
       pullRequestsVersion: pullRequests.succeededAt === null ? null : "seeded",
+      isWatchingFiles: false,
     } satisfies SyncStatus
   }
   return {

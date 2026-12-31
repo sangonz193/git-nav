@@ -5,7 +5,7 @@ description = "Read Git history, worktrees and diffs"
 authors = ["Santiago González <37671738+sangonz193@users.noreply.github.com>"]
 repository = "https://github.com/sangonz193/git-nav"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.91.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -38,9 +38,14 @@ fs2 = "0.4"
 tempfile = "3"
 mime_guess = "2"
 image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-stream = "0.1"
 tower-http = { version = "0.6", features = ["compression-br", "compression-gzip"] }
+watchexec = "8.5.1"
+watchexec-events = "6"
+ignore-files = "3"
+dunce = "1"
+async-priority-channel = "0.2"
 
 # Previews of photographs are decoded during development too, which unoptimised codecs take
 # seconds over.

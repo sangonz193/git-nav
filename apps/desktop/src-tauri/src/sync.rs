@@ -5,13 +5,14 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Condvar, Mutex, OnceLock},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter};
 
+use crate::file_watch::FileWatch;
 use crate::git::{git_output_allow_empty, git_result, project_id};
 use crate::process::external_command;
 use crate::pull_requests::{
@@ -21,6 +22,7 @@ use crate::pull_requests::{
 use crate::storage::load_settings;
 
 const SYNCED_EVENT: &str = "repository-synced";
+const CHANGED_EVENT: &str = "repository-changed";
 
 /// A watcher that has not renewed within this long is taken to have closed without saying so.
 const WATCH_TTL: Duration = Duration::from_secs(60);
@@ -77,6 +79,7 @@ pub(crate) struct SyncStatus {
     pub(crate) fetch: TrackStatus,
     pub(crate) pull_requests: TrackStatus,
     pub(crate) pull_requests_version: Option<String>,
+    pub(crate) is_watching_files: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -169,6 +172,7 @@ fn epoch_millis(time: SystemTime) -> u64 {
 struct Watcher {
     repo_path: String,
     is_visible: bool,
+    is_desktop: bool,
     seen_at: Instant,
 }
 
@@ -212,13 +216,14 @@ impl Repository {
         self.watchers.values().max_by_key(|watcher| watcher.seen_at).map(|watcher| watcher.repo_path.clone())
     }
 
-    fn status(&self, project_id: &str, auto_fetch: bool) -> SyncStatus {
+    fn status(&self, project_id: &str, auto_fetch: bool, is_desktop: bool) -> SyncStatus {
         SyncStatus {
             project_id: project_id.to_string(),
             auto_fetch,
             fetch: self.fetch.status(),
             pull_requests: self.pull_requests.status(),
             pull_requests_version: self.pull_requests_version.clone(),
+            is_watching_files: is_desktop && FILE_WATCH.get().is_some_and(|watch| watch.is_watching(project_id)),
         }
     }
 }
@@ -232,6 +237,7 @@ static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 static COMPLETED: Condvar = Condvar::new();
 static SCHEDULER: OnceLock<()> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
+static FILE_WATCH: OnceLock<FileWatch> = OnceLock::new();
 
 /// Lets completed runs reach the windows. Without it (the headless server) windows poll instead.
 pub(crate) fn attach(app: AppHandle) {
@@ -336,7 +342,7 @@ fn ensure_fresh_with(
     if outcome.partial_error.is_some() {
         track.error = outcome.partial_error;
     }
-    let status = repository.status(project_id, auto_fetch);
+    let status = repository.status(project_id, auto_fetch, true);
     drop(registry);
     COMPLETED.notify_all();
     emit_synced(project_id, kind, status);
@@ -523,7 +529,27 @@ fn start_scheduler() {
                 tick();
             })
             .expect("could not start the repository sync scheduler");
+        if let Some(app) = APP.get() {
+            thread::Builder::new()
+                .name("file-watch".to_string())
+                .spawn(move || {
+                    let watch = FILE_WATCH.get_or_init(|| FileWatch::start(|change| drop(app.emit(CHANGED_EVENT, change))));
+                    loop {
+                        let projects = watched_projects(&lock_registry());
+                        watch.show(projects);
+                        thread::sleep(TICK);
+                    }
+                })
+                .expect("could not start watching files");
+        }
     });
+}
+
+fn watched_projects(registry: &Registry) -> BTreeSet<String> {
+    registry.repositories.iter()
+        .filter(|(_, repository)| repository.watchers.values().any(|watcher| watcher.is_desktop))
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 fn tick() {
@@ -566,28 +592,36 @@ fn tick() {
     }
 }
 
-fn status_of(project_id: &str) -> SyncStatus {
+fn status_of(project_id: &str, is_desktop: bool) -> SyncStatus {
     let auto_fetch = auto_fetch_enabled(&load_settings().unwrap_or_default(), project_id);
     let registry = lock_registry();
     registry
         .repositories
         .get(project_id)
-        .map(|repository| repository.status(project_id, auto_fetch))
-        .unwrap_or_else(|| Repository::default().status(project_id, auto_fetch))
+        .map(|repository| repository.status(project_id, auto_fetch, is_desktop))
+        .unwrap_or_else(|| Repository::default().status(project_id, auto_fetch, is_desktop))
 }
 
-fn watch(repo_path: &str, client_id: &str, is_visible: bool) -> Result<SyncStatus, String> {
-    let project_id = project_id(repo_path)?;
+fn registered_project(registry: &Registry, repo_path: &str, client_id: &str) -> Option<String> {
+    registry.repositories.iter().find_map(|(id, repository)| {
+        let watcher = repository.watchers.get(client_id)?;
+        (watcher.repo_path == repo_path).then(|| id.clone())
+    })
+}
+
+pub(crate) fn watch(repo_path: &str, client_id: &str, is_visible: bool, is_desktop: bool) -> Result<SyncStatus, String> {
+    let registered = registered_project(&lock_registry(), repo_path, client_id);
+    let project_id = registered.map_or_else(|| project_id(repo_path), Ok)?;
     start_scheduler();
     {
         let mut registry = lock_registry();
         let repository = registry.repositories.entry(project_id.clone()).or_default();
         repository.watchers.insert(
             client_id.to_string(),
-            Watcher { repo_path: repo_path.to_string(), is_visible, seen_at: Instant::now() },
+            Watcher { repo_path: repo_path.to_string(), is_visible, is_desktop, seen_at: Instant::now() },
         );
     }
-    Ok(status_of(&project_id))
+    Ok(status_of(&project_id, is_desktop))
 }
 
 fn unwatch(client_id: &str) {
@@ -597,7 +631,7 @@ fn unwatch(client_id: &str) {
     }
 }
 
-fn refresh(repo_path: &str, reason: SyncReason) -> Result<SyncStatus, String> {
+pub(crate) fn refresh(repo_path: &str, reason: SyncReason, is_desktop: bool) -> Result<SyncStatus, String> {
     let project_id = project_id(repo_path)?;
     let (fetch, pull_requests) = match reason {
         SyncReason::Manual => (Some(Freshness::Now), Freshness::Now),
@@ -614,13 +648,13 @@ fn refresh(repo_path: &str, reason: SyncReason) -> Result<SyncStatus, String> {
         }
         synced?;
     }
-    Ok(status_of(&project_id))
+    Ok(status_of(&project_id, is_desktop))
 }
 
-#[git_nav_macros::http_command]
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) async fn watch_repository(repo_path: String, client_id: String, is_visible: bool) -> Result<SyncStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || watch(&repo_path, &client_id, is_visible))
+    tauri::async_runtime::spawn_blocking(move || watch(&repo_path, &client_id, is_visible, true))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -631,10 +665,10 @@ pub(crate) async fn unwatch_repository(client_id: String) {
     unwatch(&client_id);
 }
 
-#[git_nav_macros::http_command]
+#[git_nav_macros::ipc_command]
 #[tauri::command]
 pub(crate) async fn refresh_repository(repo_path: String, reason: SyncReason) -> Result<SyncStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || refresh(&repo_path, reason))
+    tauri::async_runtime::spawn_blocking(move || refresh(&repo_path, reason, true))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -1112,14 +1146,18 @@ mod tests {
         let repository = registry.repositories.entry("project".to_string()).or_default();
         repository.watchers.insert(
             "stale".to_string(),
-            Watcher { repo_path: "/a".to_string(), is_visible: true, seen_at: now - WATCH_TTL },
+            Watcher { repo_path: "/a".to_string(), is_visible: true, is_desktop: true, seen_at: now - WATCH_TTL },
         );
         repository.watchers.insert(
             "live".to_string(),
-            Watcher { repo_path: "/b".to_string(), is_visible: false, seen_at: now },
+            Watcher { repo_path: "/b".to_string(), is_visible: false, is_desktop: false, seen_at: now },
         );
 
+        assert_eq!(registered_project(&registry, "/b", "live").as_deref(), Some("project"));
+        assert_eq!(registered_project(&registry, "/a", "live"), None);
+        assert!(watched_projects(&registry).contains("project"));
         prune_watchers(&mut registry, now);
+        assert!(watched_projects(&registry).is_empty());
 
         let repository = &registry.repositories["project"];
         assert_eq!(repository.watchers.len(), 1);
