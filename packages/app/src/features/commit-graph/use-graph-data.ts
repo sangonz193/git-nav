@@ -24,9 +24,10 @@ import {
   type SquashMergeInference,
   worktreeBranchState,
 } from "./commit-graph"
-import { UNFOCUSED_SLOWDOWN } from "./repository-sync"
+import { UNFOCUSED_SLOWDOWN, WORKTREE_STATUS_INTERVAL } from "./repository-sync"
 import { repositoryReferencesOptions } from "./use-repository-references"
 import { useRepositorySync } from "./use-repository-sync"
+import { useWorktreeChanges } from "./use-worktree-changes"
 import {
   getWorktreeStatusCache,
   type WorktreeStatusScope,
@@ -133,10 +134,10 @@ export function useGraphData({
     (
       scope: WorktreeStatusScope = "all",
       isDisposed?: () => boolean,
-      afterOperation = false,
+      requireFresh = false,
     ) => {
       return worktreeStatusCache
-        .refresh(scope, afterOperation)
+        .refresh(scope, requireFresh)
         .then((message) => {
           if (message !== null && !isDisposed?.()) {
             onError(message)
@@ -410,7 +411,16 @@ export function useGraphData({
     }
   }, [repoPath, refreshGraph, worktreeStatusCache])
 
+  const isWatchingFiles = isDesktop && sync.status?.isWatchingFiles === true
+  useWorktreeChanges({
+    projectId: isWatchingFiles ? (sync.status?.projectId ?? null) : null,
+    refreshWorktreeStatus,
+    repoPath,
+  })
   useEffect(() => {
+    if (isWatchingFiles) {
+      return
+    }
     let disposed = false
     let isRefreshing = false
     let intervalTicks = 0
@@ -439,14 +449,14 @@ export function useGraphData({
       if (document.hasFocus() || ++unfocusedTicks % UNFOCUSED_SLOWDOWN === 0) {
         void refresh(true)
       }
-    }, 10_000)
+    }, WORKTREE_STATUS_INTERVAL)
     return () => {
       disposed = true
       window.removeEventListener("focus", refreshOnFocus)
       document.removeEventListener("visibilitychange", refreshOnVisibility)
       window.clearInterval(interval)
     }
-  }, [repoPath, refreshWorktreeStatus])
+  }, [isWatchingFiles, repoPath, refreshWorktreeStatus])
 
   // Answered from what the backend has stored, so a read is cheap and only worth repeating once a sync lands.
   useEffect(() => {

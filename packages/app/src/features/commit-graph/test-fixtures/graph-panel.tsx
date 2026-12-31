@@ -4,6 +4,7 @@ import type { FastForwardCandidate } from "@workspace/ipc/generated/FastForwardC
 import { jest, spyOn } from "bun:test"
 import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
+import { emit } from "@tauri-apps/api/event"
 import { mockIPC } from "@tauri-apps/api/mocks"
 import type { IDockviewPanelProps } from "dockview-react"
 import { type HTMLElement as TestElement, Window } from "happy-dom"
@@ -128,7 +129,7 @@ const cleanupCandidate = {
   reasons: ["mergedIntoDefaultBranch"],
 }
 const noop = () => undefined
-const status = Promise.withResolvers<unknown[]>()
+let status = Promise.withResolvers<unknown[]>()
 const idle = {
   isRunning: false,
   completedAt: null,
@@ -227,6 +228,7 @@ let stashes =
 const streams: { id: number; reject: (error: string) => void }[] = []
 const graphReads: string[] = []
 const statusReads: string[] = []
+const statusPaths: (string[] | undefined)[] = []
 const fingerprintReads: string[] = []
 let fingerprint = "unchanged"
 let pullRequestsVersion: string | null = null
@@ -270,6 +272,7 @@ const mockCommands = {
         }
       case "worktree_status":
         statusReads.push((args as { repoPath: string }).repoPath)
+        statusPaths.push((args as { worktreePaths?: string[] }).worktreePaths)
         if (undoing || choosingDefault || testingCleanup) return []
         if (testingMenus)
           return [
@@ -366,6 +369,7 @@ const mockCommands = {
           fetch: idle,
           pullRequests: idle,
           pullRequestsVersion,
+          isWatchingFiles: mode === "watched-files",
         }
       case "stream_commit_graph": {
         const { onBatch, repoPath } = args as {
@@ -2565,12 +2569,109 @@ async function testFailedBranchLookup() {
   await waitUntil(() => closed)
 }
 
-async function testUnfocusedPolling() {
+function captureIntervals() {
   const intervals = new Map<number, () => void>()
   spyOn(window, "setInterval").mockImplementation((callback, delay) => {
     intervals.set(delay!, () => callback())
     return setTimeout(noop)
   })
+  return intervals
+}
+
+async function testWatchedFiles() {
+  const intervals = captureIntervals()
+  const hasFocus = spyOn(window.document, "hasFocus").mockReturnValue(true)
+  const other = "/code/feature"
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  )
+  const reads = async (action: () => unknown) => {
+    statusPaths.length = 0
+    await act(async () => {
+      await action()
+      await Bun.sleep(5)
+    })
+    return [...statusPaths]
+  }
+  const change = (
+    worktreePaths: string[],
+    isShared = false,
+    projectId = repoPath,
+  ) =>
+    reads(() =>
+      emit("repository-changed", { projectId, worktreePaths, isShared }),
+    )
+  const tick = (count: number) =>
+    reads(async () => {
+      for (let index = 0; index < count; index++) {
+        intervals.get(10_000)!()
+        await Bun.sleep(0)
+      }
+    })
+  assert.deepEqual(statusPaths, [undefined])
+  assert.deepEqual(
+    await reads(() => status.resolve([])),
+    [undefined],
+    "the first watched read starts after the pending poll",
+  )
+
+  const { getWorktreeStatusCache } = await import("../worktree-status-cache")
+  await tick(59)
+  await change([repoPath])
+  status = Promise.withResolvers<unknown[]>()
+  void getWorktreeStatusCache(repoPath).refresh()
+  assert.deepEqual(await change([repoPath]), [])
+  await tick(1)
+  assert.deepEqual(
+    await reads(() => status.resolve([])),
+    [undefined],
+    "the periodic read covers changes reported during an earlier full read",
+  )
+
+  assert.deepEqual(await tick(5), [], "quiet worktrees are not read")
+  assert.deepEqual(await change([other], false, "/another"), [])
+  assert.deepEqual(await change([other]), [[other]])
+  assert.deepEqual(await change([], true), [[repoPath]])
+  assert.deepEqual(await change([other, repoPath]), [], "reads are spaced out")
+  assert.deepEqual(await tick(1), [[other, repoPath]])
+  assert.deepEqual(await change([other, repoPath]), [])
+  assert.deepEqual(await tick(5), [[repoPath]])
+  assert.deepEqual(await tick(1), [[other]])
+
+  await tick(6)
+  status = Promise.withResolvers<unknown[]>()
+  assert.deepEqual(await change([other]), [[other]])
+  for (let index = 0; index < 3; index++) {
+    await change([repoPath, other])
+    await tick(6)
+  }
+  assert.deepEqual(await reads(() => status.resolve([])), [[repoPath, other]])
+
+  hasFocus.mockReturnValue(false)
+  await tick(6)
+  assert.deepEqual(await change([repoPath]), [[repoPath]])
+  assert.deepEqual(await change([repoPath]), [])
+  assert.deepEqual(await tick(5), [])
+  assert.deepEqual(await tick(1), [[repoPath]])
+
+  hasFocus.mockReturnValue(true)
+  assert.deepEqual(
+    await reads(() => window.dispatchEvent(new window.Event("focus"))),
+    [[repoPath]],
+  )
+  assert.deepEqual(
+    await tick(60),
+    [undefined],
+    "every worktree is read at times",
+  )
+}
+
+async function testUnfocusedPolling() {
+  const intervals = captureIntervals()
   const hasFocus = spyOn(window.document, "hasFocus")
   const reads = async (log: string[], delay: number, ticks = 6) => {
     const before = log.length
@@ -2616,6 +2717,7 @@ async function testUnfocusedPolling() {
 
 try {
   if (mode === "unfocused-polling") await testUnfocusedPolling()
+  else if (mode === "watched-files") await testWatchedFiles()
   else if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (choosingDefault) await testRepositoryDefault()

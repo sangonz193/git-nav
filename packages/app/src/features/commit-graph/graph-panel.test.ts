@@ -44,6 +44,7 @@ const modes = [
   "compare-picker",
   "failed-branch-lookup",
   "unfocused-polling",
+  "watched-files",
 ]
 
 test.each([...modes, ...renameModes])(
