@@ -5,16 +5,24 @@ import {
   describe,
   expect,
   jest,
+  spyOn,
   test,
 } from "bun:test"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { emit } from "@tauri-apps/api/event"
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks"
 import type { DockviewApi } from "dockview-react"
 import { Window } from "happy-dom"
 import { act, Activity, Fragment, StrictMode } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 
+import * as theme from "../../components/theme-provider"
+import * as preferences from "../../lib/last-used-preferences"
 import { REPOSITORY_LAYOUT_VERSION } from "../../lib/repository-layout"
+import * as sync from "../commit-graph/use-repository-sync"
+import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
+import * as rows from "../diff/diff-file-row"
 import { PhoneTabStrip } from "./phone-tab-strip"
 import { RepositoryView } from "./repository-view"
 
@@ -187,6 +195,119 @@ describe("RepositoryView in the document", () => {
       shownTabLabels: ["Graph", "Graph"],
     })
   })
+
+  test.each([
+    ["timer", false],
+    ["watch", false],
+    ["timer", true],
+    ["watch", true],
+  ] as const)(
+    "hidden tabs follow branch switches with a %s (diff open %j)",
+    async (mode, withDiff) => {
+      const path = "/code/hidden"
+      const stored = structuredClone(storedLayout)
+      const { views } = stored.layout.grid.root.data[0].data
+      views.push("tree")
+      Object.assign(stored.layout.panels, {
+        tree: {
+          id: "tree",
+          contentComponent: "working-tree",
+          tabComponent: "working-tree",
+          params: { name: "app", path },
+          title: "saved",
+        },
+      })
+      if (withDiff) {
+        views.push("diff")
+        Object.assign(stored.layout.panels, {
+          diff: {
+            id: "diff",
+            contentComponent: "diff",
+            tabComponent: "diff",
+            params: { name: "app", path, baseRef: "HEAD~1", headRef: "HEAD" },
+            title: "HEAD~1..HEAD",
+          },
+        })
+      }
+      projectLayout = () => Response.json({ path: home, layout: stored })
+      const requests: string[] = []
+      let branch = "main"
+      mockIPC(() => {}, { shouldMockEvents: true })
+      const mocks = [
+        spyOn(sync, "useWatchedProject").mockReturnValue(
+          mode === "watch" ? "app" : null,
+        ),
+        spyOn(preferences, "useLastUsedPreferences").mockReturnValue([
+          { diff: {}, graph: {}, workingTree: {} },
+          () => {},
+        ]),
+        spyOn(theme, "useTheme").mockReturnValue("light"),
+        spyOn(rows, "DiffWorkerPool").mockReturnValue(<></>),
+        spyOn(window.document, "hasFocus").mockReturnValue(true),
+      ]
+      const timers = spyOn(window, "setTimeout")
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        const args = JSON.parse(String(init?.body))
+        if (
+          url === "/api/resolve_revision" ||
+          (args.repoPath ?? args.path) !== path
+        )
+          return replaced.fetch(url, init)
+        requests.push(url)
+        if (url === "/api/repository_state")
+          return Response.json({ currentBranch: branch, remotes: [] })
+        if (url === "/api/project_snapshot")
+          return Response.json({ worktrees: [{ path, branch }] })
+        if (url === "/api/working_tree_fingerprint")
+          return Response.json("fingerprint")
+        return replaced.fetch(url, init)
+      }) as typeof fetch
+      try {
+        await getWorktreeStatusCache(path).refresh("repository", true)
+        requests.length = 0
+        await openWorktree(async (container) => {
+          const tab = container.querySelector('.dv-tab[aria-label="main"]')!
+          const hint = container.querySelector(
+            '.dv-tab[aria-label="HEAD~1..HEAD"] [title]',
+          )
+          expect(tab.textContent).toBe("main")
+          if (withDiff) expect(hint?.textContent).toBe("main")
+          const initial = requests.splice(0)
+          branch = "topic"
+          for (const [tick, delay] of timers.mock.calls.slice()) {
+            if (delay === 2_000) await act(() => tick())
+          }
+          if (mode === "watch") {
+            expect(requests).toEqual([])
+            await act(() =>
+              emit("repository-changed", {
+                projectId: "app",
+                isShared: true,
+                worktreePaths: [path],
+              }),
+            )
+          }
+          expect(tab.textContent).toBe("topic")
+          if (withDiff) expect(hint?.textContent).toBe("topic")
+          else expect(initial).toEqual(["/api/project_snapshot"])
+          expect(requests).toEqual(["/api/project_snapshot"])
+          requests.length = 0
+          await act(() => {
+            tab.dispatchEvent(new MouseEvent("pointerdown"))
+          })
+          expect(requests).toEqual([
+            "/api/working_tree_fingerprint",
+            "/api/working_tree",
+          ])
+        })
+      } finally {
+        globalThis.fetch = replaced.fetch as typeof fetch
+        timers.mockRestore()
+        for (const mock of mocks) mock.mockRestore()
+        clearMocks()
+      }
+    },
+  )
 
   test("restores the saved tabs under StrictMode", async () => {
     projectLayout = () => Response.json({ path: home, layout: storedLayout })

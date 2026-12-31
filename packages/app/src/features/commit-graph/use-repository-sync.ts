@@ -5,7 +5,13 @@ import { autoFetchSetting } from "@workspace/ipc/constants"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { saveSetting } from "@/lib/settings"
 import { listen } from "@tauri-apps/api/event"
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 import {
   createClientId,
@@ -13,6 +19,32 @@ import {
   SYNCED_EVENT,
   WATCH_INTERVAL,
 } from "./repository-sync"
+
+const watchedProjects = new Map<string, string>()
+const watchedProjectListeners = new Set<() => void>()
+
+function setWatchedProject(clientId: string, status?: SyncStatus) {
+  if (isDesktop && status?.isWatchingFiles) {
+    watchedProjects.set(clientId, status.projectId)
+  } else {
+    watchedProjects.delete(clientId)
+  }
+  for (const listener of watchedProjectListeners) {
+    listener()
+  }
+}
+
+function subscribeToWatchedProject(listener: () => void) {
+  watchedProjectListeners.add(listener)
+  return () => watchedProjectListeners.delete(listener)
+}
+
+export function useWatchedProject() {
+  return useSyncExternalStore(
+    subscribeToWatchedProject,
+    () => watchedProjects.values().next().value ?? null,
+  )
+}
 
 export function useRepositorySync(repoPath: string) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
@@ -48,9 +80,10 @@ export function useRepositorySync(repoPath: string) {
         .then((next) => {
           if (!disposed) {
             applyStatus(next)
+            setWatchedProject(clientId, next)
           }
         })
-        .catch(() => undefined)
+        .catch(() => setWatchedProject(clientId))
     const refreshOnFocus = () => {
       if (focusTimeout !== null) {
         window.clearTimeout(focusTimeout)
@@ -91,6 +124,7 @@ export function useRepositorySync(repoPath: string) {
     }
     return () => {
       disposed = true
+      setWatchedProject(clientId)
       window.clearInterval(interval)
       if (focusTimeout !== null) {
         window.clearTimeout(focusTimeout)

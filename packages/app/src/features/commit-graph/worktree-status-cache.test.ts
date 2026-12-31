@@ -144,6 +144,7 @@ describe("worktree status cache", () => {
     data.project_snapshot.worktrees[0]!.isDetached = true
     await cache.refresh("project")
     const current = cache.getDiffSnapshot()
+    expect(current.currentBranch).toBeNull()
     expect(current.worktrees).toEqual([
       { path, branch: "main", isDetached: true },
     ])

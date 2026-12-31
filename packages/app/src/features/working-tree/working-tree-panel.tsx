@@ -8,7 +8,7 @@ import {
   useLastUsedPreferences,
 } from "@/lib/last-used-preferences"
 import { INDEX_REF, WORKTREE_REF } from "@workspace/ipc/constants"
-import type { IDockviewPanelProps } from "dockview-react"
+import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react"
 import {
   AppWindow,
   ChevronDown,
@@ -62,6 +62,10 @@ import { FoldButtons } from "@/components/view-panel"
 import { RepositoryLayoutDraftsContext } from "@/lib/repository-layout-drafts"
 import { useTheme } from "@/components/theme-provider"
 import { PENDING_OPERATION_LABELS } from "../commit-graph/commit-graph"
+import {
+  reloadIfChanged,
+  useRepositoryCheck,
+} from "../commit-graph/use-repository-check"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import { FileTree } from "../diff/diff-file-tree"
 import { useFileTreeFolds } from "../diff/use-file-tree-folds"
@@ -113,7 +117,7 @@ const isWorktreeHead = (file: ChangedFile) => areaOf(file) === "unstaged"
 
 type Snapshot = { fingerprint: string; tree: WorkingTree }
 
-// Reading the fingerprint before the tree ensures a later change is detected by the next poll.
+// Reading the fingerprint before the tree ensures a later change is detected by the next check.
 async function readSnapshot(path: string): Promise<Snapshot> {
   const fingerprint = await invoke("working_tree_fingerprint", {
     repoPath: path,
@@ -131,6 +135,7 @@ type Reading = {
 // What was read belongs to the path it was read from, so moving the tab to another worktree shows nothing
 // of the old one while the new one is being read.
 function useWorkingTree(
+  panel: DockviewPanelApi,
   path: string,
   version: number,
   onSnapshot: (snapshot: Snapshot) => void,
@@ -140,21 +145,18 @@ function useWorkingTree(
     snapshot: null,
     error: null,
   })
-  const current = useRef<Snapshot | null>(null)
   const generation = useRef(0)
-  const readInFlight = useRef(false)
+  const shownFingerprint = useRef<Promise<string | null> | null>(null)
 
   const refresh = useCallback(() => {
     const started = ++generation.current
-    readInFlight.current = true
-    return readSnapshot(path)
+    shownFingerprint.current = readSnapshot(path)
       .then((snapshot) => {
-        if (generation.current !== started) {
-          return
+        if (generation.current === started) {
+          onSnapshot(snapshot)
+          setReading({ path, snapshot, error: null })
         }
-        onSnapshot(snapshot)
-        current.current = snapshot
-        setReading({ path, snapshot, error: null })
+        return snapshot.fingerprint
       })
       .catch((message: unknown) => {
         if (generation.current === started) {
@@ -164,56 +166,34 @@ function useWorkingTree(
             error: String(message),
           }))
         }
+        return null
       })
-      .finally(() => {
-        if (generation.current === started) {
-          readInFlight.current = false
-        }
-      })
+    return shownFingerprint.current
   }, [onSnapshot, path])
 
   useEffect(() => {
-    current.current = null
-    void refresh()
-  }, [refresh, version])
+    if (panel.isVisible) void refresh()
+    else shownFingerprint.current = null
+  }, [panel, refresh, version])
 
-  // Anything can touch a working tree: an editor, a terminal, an agent. The poll notices, the reload follows.
-  useEffect(() => {
-    let inFlight = false
-    let disposed = false
-    const poll = () => {
-      if (inFlight || document.hidden) {
-        return
-      }
-      inFlight = true
-      invoke("working_tree_fingerprint", { repoPath: path })
-        .then((fingerprint) => {
-          if (disposed) {
-            return
-          }
-          if (!current.current && !readInFlight.current) {
-            void refresh()
-          } else if (
-            !readInFlight.current &&
-            current.current &&
-            current.current.fingerprint !== fingerprint
-          ) {
-            void refresh()
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          inFlight = false
-        })
-    }
-    const interval = window.setInterval(poll, FINGERPRINT_INTERVAL)
-    window.addEventListener("focus", poll)
-    return () => {
-      disposed = true
-      window.clearInterval(interval)
-      window.removeEventListener("focus", poll)
-    }
-  }, [path, refresh])
+  useRepositoryCheck({
+    check: () => {
+      if (!shownFingerprint.current) return refresh()
+      return reloadIfChanged(
+        shownFingerprint,
+        () => invoke("working_tree_fingerprint", { repoPath: path }),
+        refresh,
+      )
+    },
+    checkHidden: () => {
+      void getWorktreeStatusCache(path).refresh("project", true)
+    },
+    interval: FINGERPRINT_INTERVAL,
+    // The watcher marks HEAD changes as shared, so hidden tabs can ignore file edits.
+    isRelevant: ({ isShared, worktreePaths }) =>
+      isShared || (panel.isVisible && worktreePaths.includes(path)),
+    panel,
+  })
 
   const shown = reading.path === path ? reading : null
   return {
@@ -429,6 +409,7 @@ function WorkingTreePanelContent({
     [params.path, resetAmend],
   )
   const { error, refresh, tree } = useWorkingTree(
+    api,
     params.path,
     version,
     applySnapshot,

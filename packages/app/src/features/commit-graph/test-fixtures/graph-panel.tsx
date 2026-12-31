@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
 import { emit } from "@tauri-apps/api/event"
 import { mockIPC } from "@tauri-apps/api/mocks"
-import type { IDockviewPanelProps } from "dockview-react"
+import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react"
 import { type HTMLElement as TestElement, Window } from "happy-dom"
 import { act, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
@@ -230,7 +230,7 @@ const graphReads: string[] = []
 const statusReads: string[] = []
 const statusPaths: (string[] | undefined)[] = []
 const fingerprintReads: string[] = []
-let fingerprint = "unchanged"
+let fingerprint: string | Promise<string> = "unchanged"
 let pullRequestsVersion: string | null = null
 const undos: { finish: () => void; repoPath: string; updates: unknown }[] = []
 const done = { done: { hasMore: false } }
@@ -360,7 +360,7 @@ const mockCommands = {
         settingWrites.push(args as (typeof settingWrites)[number])
         return
       case "repository_fingerprint":
-        fingerprintReads.push(fingerprint)
+        fingerprintReads.push((args as { repoPath: string }).repoPath)
         return fingerprint
       case "watch_repository":
         return {
@@ -521,6 +521,7 @@ if (browser) {
 
 const { createQueryClient } = await import("../../../lib/query-client")
 const { useGraphData } = await import("../use-graph-data")
+const { useRepositoryCheck } = await import("../use-repository-check")
 const { useBranchCleanup } = await import("../use-branch-cleanup")
 const { useBranchFastForward } = await import("../use-branch-fast-forward")
 const { REFS_ROW_HEIGHT } = await import("../commit-graph-view")
@@ -2578,14 +2579,112 @@ function captureIntervals() {
   return intervals
 }
 
+function captureRepositoryCheck() {
+  const setTimeout = window.setTimeout.bind(window)
+  let pending: { delay: number; run: () => void } | null = null
+  spyOn(window, "setTimeout").mockImplementation((callback, delay) => {
+    if (delay !== 1_500 && delay !== 9_000) return setTimeout(callback, delay)
+    pending = { delay, run: () => callback() }
+    return setTimeout(noop)
+  })
+  return {
+    delay: () => pending?.delay ?? null,
+    elapse: () => {
+      const elapsed = pending
+      pending = null
+      elapsed?.run()
+    },
+  }
+}
+
+function HiddenTab({
+  api,
+  check,
+}: {
+  api: unknown
+  check: () => Promise<void>
+}) {
+  useRepositoryCheck({
+    check,
+    interval: 2_000,
+    isRelevant: () => true,
+    panel: api as DockviewPanelApi,
+  })
+  return null
+}
+
+async function testWatchLifetime() {
+  const { useRepositorySync, useWatchedProject } =
+    await import("../use-repository-sync")
+  const intervals = captureIntervals()
+  const refresh = Promise.withResolvers<void>()
+  let offline = false
+  mockIPC(
+    async (command, args) => {
+      if (command === "unwatch_repository") return
+      if (command === "refresh_repository") await refresh.promise
+      if (command === "watch_repository" && offline) throw new Error("offline")
+      return {
+        projectId: (args as { repoPath: string }).repoPath,
+        isWatchingFiles: true,
+      }
+    },
+    { shouldMockEvents: true },
+  )
+
+  function Tab({ path }: { path: string }) {
+    const sync = useRepositorySync(path)
+    return (
+      <button onClick={() => void sync.refresh("manual")}>
+        {useWatchedProject()}
+      </button>
+    )
+  }
+  const render = (path: string, second = false) =>
+    act(async () =>
+      root.render(
+        <>
+          <Tab key={path} path={path} />
+          {second && <Tab path={path} />}
+        </>,
+      ),
+    )
+  await render(repoPath, true)
+  await render(repoPath)
+  assert.equal(container.textContent, repoPath, "one tab still watches")
+  await act(async () => container.querySelector("button")!.click())
+  await render("/next")
+  await act(async () => refresh.resolve())
+  assert.equal(container.textContent, "/next", "late refresh from the old tab")
+
+  offline = true
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(container.textContent, "", "a failed renewal restores polling")
+  offline = false
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(container.textContent, "/next")
+}
+
 async function testWatchedFiles() {
   const intervals = captureIntervals()
   const hasFocus = spyOn(window.document, "hasFocus").mockReturnValue(true)
   const other = "/code/feature"
+  const repositoryCheck = captureRepositoryCheck()
+  const tabCheck = Promise.withResolvers<void>()
+  const checkTab = jest.fn(() => tabCheck.promise)
+  let showTab: (event: { isVisible: boolean }) => void = noop
+  const tab = {
+    isVisible: false,
+    onDidVisibilityChange: (listener: typeof showTab) => {
+      showTab = listener
+      return { dispose() {} }
+    },
+  }
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
         <Harness />
+        <HiddenTab api={tab} check={checkTab} />
       </QueryClientProvider>,
     ),
   )
@@ -2668,10 +2767,76 @@ async function testWatchedFiles() {
     [undefined],
     "every worktree is read at times",
   )
+
+  const checks = async (action: () => unknown) => {
+    const before = fingerprintReads.length
+    await reads(action)
+    return fingerprintReads.length - before
+  }
+  await checks(repositoryCheck.elapse)
+  assert.equal(repositoryCheck.delay(), null, "a quiet repository has no timer")
+  assert.equal(await checks(() => change([repoPath])), 0)
+  assert.equal(await checks(() => change([], true)), 1)
+  assert.equal(await checks(() => change([], true)), 0, "checks are spaced out")
+  assert.equal(await checks(repositoryCheck.elapse), 1)
+  await checks(repositoryCheck.elapse)
+  assert.equal(repositoryCheck.delay(), null)
+
+  const pending = Promise.withResolvers<string>()
+  fingerprint = pending.promise
+  await change([], true)
+  await checks(repositoryCheck.elapse)
+  await reads(() => pending.reject(new Error("busy")))
+  fingerprint = "unchanged"
+  assert.equal(
+    await checks(repositoryCheck.elapse),
+    1,
+    "a failed check retries",
+  )
+  assert.equal(await checks(repositoryCheck.elapse), 0)
+  assert.equal(repositoryCheck.delay(), null)
+
+  const graphs = graphReads.length
+  fingerprint = "changed"
+  await change([], true)
+  assert.equal(graphReads.length, graphs + 1)
+
+  assert.equal(checkTab.mock.calls.length, 0, "a hidden tab checks nothing")
+  tab.isVisible = true
+  await reads(() => showTab(tab))
+  assert.equal(checkTab.mock.calls.length, 1)
+  tab.isVisible = false
+  showTab(tab)
+  tab.isVisible = true
+  showTab(tab)
+  assert.equal(checkTab.mock.calls.length, 1, "checks do not overlap")
+  await reads(() => tabCheck.resolve())
+  assert.equal(
+    checkTab.mock.calls.length,
+    2,
+    "returning to the tab queues a fresh check",
+  )
+
+  const inFlight = Promise.withResolvers<string>()
+  fingerprint = inFlight.promise
+  const focus = () => window.dispatchEvent(new window.Event("focus"))
+  assert.equal(await checks(focus), 1)
+  fingerprint = "edited while away"
+  assert.equal(await checks(focus), 0)
+  assert.equal(await checks(repositoryCheck.elapse), 0)
+  await reads(() => inFlight.resolve("changed"))
+  assert.equal(
+    graphReads.length,
+    graphs + 2,
+    "returning catches the missed edit",
+  )
+  assert.equal(await checks(repositoryCheck.elapse), 0)
+  assert.equal(repositoryCheck.delay(), null)
 }
 
 async function testUnfocusedPolling() {
   const intervals = captureIntervals()
+  const repositoryCheck = captureRepositoryCheck()
   const hasFocus = spyOn(window.document, "hasFocus")
   const reads = async (log: string[], delay: number, ticks = 6) => {
     const before = log.length
@@ -2692,20 +2857,31 @@ async function testUnfocusedPolling() {
   )
   await waitForBadge("1")
 
-  for (const [focused, expected] of [
-    [true, 6],
-    [false, 1],
+  const checks = async (log: string[]) => {
+    const before = log.length
+    await act(async () => {
+      repositoryCheck.elapse()
+      await Bun.sleep(5)
+    })
+    return log.length - before
+  }
+  for (const [focused, expected, delay] of [
+    [true, 6, 1_500],
+    [false, 1, 9_000],
   ] as const) {
     hasFocus.mockReturnValue(focused)
-    assert.equal(await reads(fingerprintReads, 1_500), expected)
+    assert.equal(await checks(fingerprintReads), 1)
+    assert.equal(repositoryCheck.delay(), delay)
     assert.equal(await reads(statusReads, 10_000), expected)
   }
 
   fingerprint = "changed"
-  assert.equal(await reads(graphReads, 1_500), 1)
+  assert.equal(await checks(graphReads), 1)
+  assert.equal(await checks(graphReads), 0)
 
   await act(async () => container.querySelectorAll("button")[2].click())
-  assert.equal(await reads(fingerprintReads, 1_500, 1), 1)
+  fingerprint = "changed again"
+  assert.equal(await checks(graphReads), 1, "a change right after a refresh")
 
   const syncs = cleanupReads
   await act(async () => intervals.get(20_000)!())
@@ -2717,6 +2893,7 @@ async function testUnfocusedPolling() {
 
 try {
   if (mode === "unfocused-polling") await testUnfocusedPolling()
+  else if (mode === "watch-lifetime") await testWatchLifetime()
   else if (mode === "watched-files") await testWatchedFiles()
   else if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()

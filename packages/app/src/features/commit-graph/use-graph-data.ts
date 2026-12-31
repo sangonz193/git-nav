@@ -26,7 +26,8 @@ import {
 } from "./commit-graph"
 import { UNFOCUSED_SLOWDOWN, WORKTREE_STATUS_INTERVAL } from "./repository-sync"
 import { repositoryReferencesOptions } from "./use-repository-references"
-import { useRepositorySync } from "./use-repository-sync"
+import { reloadIfChanged, useRepositoryCheck } from "./use-repository-check"
+import { useRepositorySync, useWatchedProject } from "./use-repository-sync"
 import { useWorktreeChanges } from "./use-worktree-changes"
 import {
   getWorktreeStatusCache,
@@ -35,7 +36,6 @@ import {
 
 export const BROWSER_GRAPH_WINDOW_SIZE = 2_000
 const REPOSITORY_FINGERPRINT_INTERVAL = 1_500
-const REPOSITORY_FOCUS_DEBOUNCE = 150
 const EMPTY_GRAPH = {
   commits: [] as Commit[],
   offset: 0,
@@ -89,8 +89,14 @@ export function useGraphData({
   const [pullRequests, setPullRequests] = useState<
     Map<string, BranchPullRequest[]>
   >(new Map())
-  const fingerprint = useRef<string | null>(null)
-  const fingerprintGeneration = useRef(0)
+  const readFingerprint = useCallback(
+    () => invoke("repository_fingerprint", { repoPath }),
+    [repoPath],
+  )
+  const shownFingerprint = useRef<Promise<string | null> | null>(null)
+  useEffect(() => {
+    shownFingerprint.current = readFingerprint().catch(() => null)
+  }, [readFingerprint])
   const squashMergeInferenceGeneration = useRef(0)
   const squashMergeInferenceRequest = useRef<{
     window: typeof request
@@ -122,13 +128,12 @@ export function useGraphData({
     [onError],
   )
   const refreshGraph = useCallback(() => {
-    // The next poll adopts whatever the re-stream lands on rather than refreshing again on top of it.
-    fingerprint.current = null
-    fingerprintGeneration.current += 1
+    // Read before the re-stream, so a change landing during it is noticed by the next check.
+    shownFingerprint.current = readFingerprint().catch(() => null)
     void queryClient.invalidateQueries(repositoryReferencesOptions(repoPath))
     const current = requestedWindow.current
     setGraphOffset(current.pending ? current.request.offset : null, true)
-  }, [queryClient, repoPath, setGraphOffset])
+  }, [queryClient, readFingerprint, repoPath, setGraphOffset])
   // HEAD moves with every commit, so these markers stay anchored to a stale commit until the refs are re-read.
   const refreshWorktreeStatus = useCallback(
     (
@@ -351,74 +356,24 @@ export function useGraphData({
     }
   }, [onError, repoPath, request, setGraphOffset])
 
-  useEffect(() => {
-    let disposed = false
-    let isPolling = false
-    let unfocusedTicks = 0
-    let focusTimeout: number | null = null
-    const poll = () => {
-      if (isPolling || document.hidden) {
-        return
-      }
-      isPolling = true
-      const generation = fingerprintGeneration.current
-      return invoke("repository_fingerprint", { repoPath })
-        .then((value) => {
-          // A refresh that started while this was in flight already invalidated the answer.
-          if (disposed || generation !== fingerprintGeneration.current) {
-            return
-          }
-          if (fingerprint.current !== null && fingerprint.current !== value) {
-            void worktreeStatusCache.refresh("repository")
-            refreshGraph()
-          }
-          fingerprint.current = value
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          isPolling = false
-        })
-    }
-    const pollOnFocus = () => {
-      if (focusTimeout !== null) {
-        window.clearTimeout(focusTimeout)
-      }
-      focusTimeout = window.setTimeout(() => {
-        focusTimeout = null
-        poll()
-      }, REPOSITORY_FOCUS_DEBOUNCE)
-    }
+  useRepositoryCheck({
+    check: () =>
+      reloadIfChanged(shownFingerprint, readFingerprint, () => {
+        void worktreeStatusCache.refresh("repository")
+        refreshGraph()
+      }),
+    interval: REPOSITORY_FINGERPRINT_INTERVAL,
+    isRelevant: ({ isShared }) => isShared,
+  })
 
-    poll()
-    const interval = window.setInterval(() => {
-      // Without a fingerprint to compare against, a delayed poll would adopt a change without showing it.
-      if (
-        document.hasFocus() ||
-        fingerprint.current === null ||
-        ++unfocusedTicks % UNFOCUSED_SLOWDOWN === 0
-      ) {
-        void poll()
-      }
-    }, REPOSITORY_FINGERPRINT_INTERVAL)
-    window.addEventListener("focus", pollOnFocus)
-    return () => {
-      disposed = true
-      window.clearInterval(interval)
-      if (focusTimeout !== null) {
-        window.clearTimeout(focusTimeout)
-      }
-      window.removeEventListener("focus", pollOnFocus)
-    }
-  }, [repoPath, refreshGraph, worktreeStatusCache])
-
-  const isWatchingFiles = isDesktop && sync.status?.isWatchingFiles === true
+  const watchedProject = useWatchedProject()
   useWorktreeChanges({
-    projectId: isWatchingFiles ? (sync.status?.projectId ?? null) : null,
+    projectId: watchedProject,
     refreshWorktreeStatus,
     repoPath,
   })
   useEffect(() => {
-    if (isWatchingFiles) {
+    if (watchedProject !== null) {
       return
     }
     let disposed = false
@@ -456,7 +411,7 @@ export function useGraphData({
       document.removeEventListener("visibilitychange", refreshOnVisibility)
       window.clearInterval(interval)
     }
-  }, [isWatchingFiles, repoPath, refreshWorktreeStatus])
+  }, [watchedProject, repoPath, refreshWorktreeStatus])
 
   // Answered from what the backend has stored, so a read is cheap and only worth repeating once a sync lands.
   useEffect(() => {

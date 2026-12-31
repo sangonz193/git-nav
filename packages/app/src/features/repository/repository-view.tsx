@@ -227,17 +227,15 @@ function WorktreeHint({
   hideForHome?: boolean
 }) {
   const cache = getWorktreeStatusCache(path)
-  const { projectHomePath, projectWorktrees, repository } =
-    useSyncExternalStore(cache.subscribe, cache.getSnapshot, cache.getSnapshot)
+  const { projectHomePath } = useSyncExternalStore(
+    cache.subscribe,
+    cache.getSnapshot,
+    cache.getSnapshot,
+  )
   if (hideForHome && (projectHomePath === null || projectHomePath === path)) {
     return null
   }
-  const worktree =
-    repository ?
-      { branch: repository.currentBranch, path }
-    : (projectWorktrees.find((candidate) => candidate.path === path) ?? {
-        path,
-      })
+  const worktree = { path, branch: cache.getDiffSnapshot().currentBranch }
   return (
     <span
       className="shrink-0 text-muted-foreground"
@@ -271,8 +269,8 @@ function WorkingTreeTab(props: IDockviewPanelHeaderProps) {
     cache.getDiffSnapshot,
   )
   useEffect(() => {
-    void cache.refresh("repository")
-  }, [cache])
+    if (props.api.isVisible) void cache.refresh("repository")
+  }, [cache, props.api])
   useEffect(() => {
     const title = worktreeDisplayName({ path, branch: currentBranch })
     if (currentBranch !== undefined && props.api.title !== title) {

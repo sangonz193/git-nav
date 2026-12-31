@@ -70,6 +70,10 @@ import {
 import { SearchMenu, type SearchMenuItem } from "@/components/search-menu"
 import { useTheme } from "@/components/theme-provider"
 import { commitFromTuple, type Commit } from "../commit-graph/commit-graph"
+import {
+  reloadIfChanged,
+  useRepositoryCheck,
+} from "../commit-graph/use-repository-check"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import {
   isRevisionExpression,
@@ -334,7 +338,7 @@ function DiffPanelContent({
   )
   const initializedLayout = useRef(false)
   const marksDuringLoad = useRef<Map<string, string | null> | null>(null)
-  const shownFingerprint = useRef<string | null>(null)
+  const shownFingerprint = useRef<Promise<string | null> | null>(null)
   const userPreferencesRef = useRef(userPreferences)
   const pendingRestoredFilePath = useRef(params.selectedFilePath ?? null)
   const loadDiff = useMemo(
@@ -615,16 +619,13 @@ function DiffPanelContent({
     }
   }, [worktreePath, refs.base, refs.head, refs.mergeBase, version])
 
-  // Fingerprint first, so a change landing during the comparison is caught by the next poll.
+  // Fingerprint first, so a change landing during the comparison is caught by the next check.
   useEffect(() => {
     let cancelled = false
-    let compared = false
-    shownFingerprint.current = null
-    // A joined fingerprint always holds a ":", so an empty string never matches one and the next poll reloads.
     const fingerprint = comparisonFingerprint(worktreePath, refs.head).catch(
-      () => "",
+      () => null,
     )
-    fingerprint
+    shownFingerprint.current = fingerprint
       .then(() =>
         invoke("compare_refs", {
           repoPath: worktreePath,
@@ -635,12 +636,11 @@ function DiffPanelContent({
         }),
       )
       .then((nextComparison) => {
-        compared = true
         if (!cancelled) {
           if ("missingRef" in nextComparison) {
             setLoadedComparison(null)
             setNotice({ ...nextComparison, refs })
-            return
+            return fingerprint
           }
           const keys = nextComparison.files.map(fileKey)
           setExpanded((current) => carriedKeys(current, keys))
@@ -663,61 +663,32 @@ function DiffPanelContent({
           )
           setNotice(null)
         }
+        return fingerprint
       })
       .catch((message: unknown) => {
         if (!cancelled) {
           setNotice(String(message))
         }
+        return null
       })
-      .finally(() =>
-        fingerprint.then((value) => {
-          if (!cancelled) {
-            shownFingerprint.current = compared ? value : ""
-          }
-        }),
-      )
     return () => {
       cancelled = true
     }
   }, [ignoreWhitespace, worktreePath, refs, version])
 
-  useEffect(() => {
-    let disposed = false
-    let inFlight = false
-    const poll = () => {
-      const shown = shownFingerprint.current
-      if (inFlight || shown === null || document.hidden || !api.isVisible) {
-        return
-      }
-      inFlight = true
-      comparisonFingerprint(worktreePath, refs.head)
-        .then((fingerprint) => {
-          if (
-            !disposed &&
-            shownFingerprint.current === shown &&
-            fingerprint !== shown
-          ) {
-            shownFingerprint.current = null
-            setVersion((current) => current + 1)
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          inFlight = false
-        })
-    }
-    const interval = window.setInterval(poll, FINGERPRINT_INTERVAL)
-    window.addEventListener("focus", poll)
-    const visibility = api.onDidVisibilityChange(
-      ({ isVisible }) => isVisible && poll(),
-    )
-    return () => {
-      disposed = true
-      window.clearInterval(interval)
-      window.removeEventListener("focus", poll)
-      visibility.dispose()
-    }
-  }, [api, refs.head, worktreePath])
+  useRepositoryCheck({
+    check: () =>
+      reloadIfChanged(
+        shownFingerprint,
+        () => comparisonFingerprint(worktreePath, refs.head),
+        () => setVersion((current) => current + 1),
+      ),
+    interval: FINGERPRINT_INTERVAL,
+    isRelevant: ({ isShared, worktreePaths }) =>
+      isShared ||
+      (refs.head === WORKTREE_REF && worktreePaths.includes(worktreePath)),
+    panel: api,
+  })
 
   // A drawer laid over the diff is transient, while side-by-side columns honor an explicit preference.
   useLayoutEffect(() => {

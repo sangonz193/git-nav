@@ -45,6 +45,7 @@ const modes = [
   "failed-branch-lookup",
   "unfocused-polling",
   "watched-files",
+  "watch-lifetime",
 ]
 
 test.each([...modes, ...renameModes])(

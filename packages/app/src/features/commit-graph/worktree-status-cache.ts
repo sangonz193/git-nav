@@ -34,6 +34,7 @@ function createWorktreeStatusCache(repoPath: string) {
     stashes: [],
   }
   let diffSource = snapshot
+  let currentBranch: DiffSnapshot["currentBranch"]
   let diffSnapshot: DiffSnapshot = {
     currentBranch: undefined,
     defaultBranch: null,
@@ -76,10 +77,6 @@ function createWorktreeStatusCache(repoPath: string) {
     ) {
       remotes = repository.remotes
     }
-    const currentBranch =
-      repository ?
-        repository.currentBranch
-      : worktreeBranch(worktrees.find(({ path }) => path === repoPath) ?? {})
     const defaultBranch = repository?.defaultBranch ?? null
     if (
       currentBranch !== diffSnapshot.currentBranch ||
@@ -94,6 +91,11 @@ function createWorktreeStatusCache(repoPath: string) {
   }
 
   function publish(update: Partial<Snapshot>) {
+    if (update.repository) currentBranch = update.repository.currentBranch
+    const worktree = update.projectWorktrees?.find(
+      ({ path }) => path === repoPath,
+    )
+    if (worktree) currentBranch = worktreeBranch(worktree)
     snapshot = { ...snapshot, ...update }
     for (const listener of listeners) {
       listener()
