@@ -55,8 +55,12 @@ export type DisplayRef = {
   // For a remote ref, the remote it lives on. For a local branch, the remote it is paired with, if any.
   remote: string | null
   sync: BranchSync | null
+  // False when the upstream is another local branch.
+  tracksRemote: boolean
   worktrees: RowWorktree[]
 }
+
+export type RemoteState = "pushed" | "unpushed" | "gone"
 
 export const REF_LABELS = {
   branch: "Branch",
@@ -121,6 +125,8 @@ const CHIP_FIXED_WIDTH = 32
 const CHIP_CHARACTER_WIDTH = 6.1
 const CHIP_HEAD_WIDTH = 34
 const CHIP_ICON_WIDTH = 15
+// The cloud and the gaps before it and its counts.
+const CHIP_REMOTE_STATE_WIDTH = 19
 // The divider and its padding, the state glyph and the gap after it, none of which depend on the number.
 const CHIP_PULL_REQUEST_WIDTH = 21
 // A pull request number and a sync label are both drawn a size below the ref name they follow.
@@ -749,7 +755,8 @@ export function chipWidth(chip: RowChip, maxWidth: number) {
       pullRequest.length * CHIP_MARKER_CHARACTER_WIDTH
     : 0
   const sync =
-    (refSyncLabel(chip.ref)?.length ?? 0) * CHIP_MARKER_CHARACTER_WIDTH
+    (remoteState(chip.ref) ? CHIP_REMOTE_STATE_WIDTH : 0) +
+    (syncCounts(chip.ref)?.length ?? 0) * CHIP_MARKER_CHARACTER_WIDTH
   return Math.min(
     maxWidth,
     CHIP_FIXED_WIDTH +
@@ -923,15 +930,26 @@ export function pullRequestDescription(pullRequest: BranchPullRequest) {
   return `${pullRequest.host}/${pullRequest.repository}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]} · ${pullRequest.title}`
 }
 
-export function refSyncLabel({ sync }: DisplayRef) {
-  if (!sync) {
-    return null
-  }
-  if (sync.isGone) {
+export function remoteState({
+  kind,
+  pullRequests,
+  remote,
+  sync,
+  tracksRemote,
+}: DisplayRef): RemoteState | null {
+  if (sync?.isGone) {
     return "gone"
   }
-  if (!sync.upstream) {
-    return "local"
+  if (kind === "remote" || remote || tracksRemote) {
+    return "pushed"
+  }
+  // A pull request raised from a branch of this name means it may well have been pushed.
+  return sync && !sync.upstream && pullRequests.length === 0 ? "unpushed" : null
+}
+
+export function syncCounts({ sync }: DisplayRef) {
+  if (!sync || sync.isGone) {
+    return null
   }
   const counts = [
     sync.ahead && `↑${sync.ahead}`,
@@ -940,7 +958,8 @@ export function refSyncLabel({ sync }: DisplayRef) {
   return counts.length > 0 ? counts.join(" ") : null
 }
 
-export function syncDescription({ sync }: DisplayRef) {
+export function syncDescription(ref: DisplayRef) {
+  const { remote, sync } = ref
   if (!sync) {
     return null
   }
@@ -948,7 +967,12 @@ export function syncDescription({ sync }: DisplayRef) {
     return "Upstream gone from the remote"
   }
   if (!sync.upstream) {
-    return "Not pushed to a remote"
+    if (remote) {
+      return `Same commit as ${remote}/${sync.branch}, no upstream set`
+    }
+    return remoteState(ref) === "unpushed" ?
+        "Not pushed to a remote"
+      : "No upstream set"
   }
   const counts = [
     sync.ahead && `${sync.ahead} ahead`,
@@ -975,8 +999,7 @@ export function chipDescription(chip: RowChip) {
     ...ref.pullRequests.map(
       (pullRequest) => `Pull request ${pullRequestStatus(pullRequest, ref)}`,
     ),
-    // A branch level with its upstream draws no sync marker, so it is not described either.
-    refSyncLabel(ref) && syncDescription(ref),
+    syncDescription(ref),
   ].filter(Boolean)
   return facts.length > 0 ? facts.join(". ") : null
 }
@@ -1079,7 +1102,7 @@ function remoteOf(ref: string, remotes: string[]) {
 }
 
 // The upstream a branch tracks is the pairing its ahead and behind counts are measured against, so a chip
-// that reports those counts has to name that remote and not merely the first one carrying the same name.
+// that reports those counts has to pair with that remote and not merely the first one carrying the same name.
 // Only a branch that tracks nothing is paired by name.
 function trackedRemote(
   branch: string,
@@ -1129,7 +1152,7 @@ export function displayRefs(
     }
     result.push({
       branch,
-      label: tracking ? `${branch} · ${tracking.remote}` : branch,
+      label: branch,
       checkedOut,
       kind: "branch",
       pullRequests: branchPullRequests(
@@ -1140,6 +1163,7 @@ export function displayRefs(
       ),
       remote: tracking?.remote ?? null,
       sync,
+      tracksRemote: Boolean(sync?.upstream && remoteOf(sync.upstream, remotes)),
       worktrees: worktrees.filter((worktree) => worktree.branch === branch),
     })
   }
@@ -1158,6 +1182,7 @@ export function displayRefs(
       // Null for a ref whose remote is no longer configured, which leaves nothing to push to.
       remote: isRemote ? remoteOf(name, remotes) : null,
       sync: null,
+      tracksRemote: false,
       worktrees: [],
     })
   }

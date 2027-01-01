@@ -16,6 +16,8 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Cloud,
+  CloudAlert,
+  CloudOff,
   Copy,
   GitBranch,
   GitCommitHorizontal,
@@ -113,6 +115,11 @@ export const CHIP_ICONS = {
   stash: Archive,
   tag: Tag,
   worktree: AppWindow,
+}
+export const REMOTE_STATE_ICONS = {
+  pushed: Cloud,
+  unpushed: CloudOff,
+  gone: CloudAlert,
 }
 export type Label =
   string | { after?: string; before?: string; kind?: NameKind; name: string }

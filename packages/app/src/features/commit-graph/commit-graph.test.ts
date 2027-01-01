@@ -38,13 +38,14 @@ import {
   pullRequestDescription,
   pullRequestLabel,
   refSelection,
-  refSyncLabel,
   relativeDate,
+  remoteState,
   remoteBranchName,
   rowChips,
   splitRefLabel,
   stackParent,
   startsLane,
+  syncCounts,
   syncDescription,
   unpushedHashes,
   unpushedLanes,
@@ -206,11 +207,11 @@ describe("displayRefs", () => {
       ],
       { worktrees },
     )
-    expect(refs.map((ref) => ref.label)).toEqual([
-      "feature · origin",
-      "main · origin",
-      "origin/staging",
-      "v1.0.0",
+    expect(refs.map((ref) => [ref.label, ref.remote])).toEqual([
+      ["feature", "origin"],
+      ["main", "origin"],
+      ["origin/staging", "origin"],
+      ["v1.0.0", null],
     ])
     expect(refs[0].checkedOut).toBe(true)
     expect(refs[1].worktrees).toEqual(worktrees)
@@ -222,12 +223,13 @@ describe("displayRefs", () => {
     ).toEqual([
       {
         branch: "main",
-        label: "main · origin",
+        label: "main",
         checkedOut: false,
         kind: "branch",
         pullRequests: [],
         remote: "origin",
         sync: null,
+        tracksRemote: false,
         worktrees: [],
       },
     ])
@@ -265,6 +267,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: null,
         sync: null,
+        tracksRemote: false,
         worktrees: [],
       },
     ])
@@ -280,6 +283,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: "origin",
         sync: null,
+        tracksRemote: false,
         worktrees: [],
       },
     ])
@@ -295,6 +299,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: null,
         sync: null,
+        tracksRemote: false,
         worktrees: [],
       },
       {
@@ -305,6 +310,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: null,
         sync: null,
+        tracksRemote: false,
         worktrees: [],
       },
     ])
@@ -330,7 +336,7 @@ describe("displayRefs with other remotes", () => {
       ["refs/heads/main", "refs/remotes/upstream/main"],
       { remotes },
     )
-    expect(ref.label).toBe("main · upstream")
+    expect([ref.label, ref.remote]).toEqual(["main", "upstream"])
     expect(ref.branch).toBe("main")
   })
 
@@ -395,12 +401,10 @@ describe("pairing a branch with its upstream", () => {
         remotes,
       },
     )
-    expect(refs[0].label).toBe("main · upstream")
-    expect(refs[0].remote).toBe("upstream")
     // The remote that was not paired keeps a chip of its own rather than being consumed.
-    expect(refs.map((ref) => ref.label)).toEqual([
-      "main · upstream",
-      "origin/main",
+    expect(refs.map((ref) => [ref.label, ref.remote])).toEqual([
+      ["main", "upstream"],
+      ["origin/main", "origin"],
     ])
   })
 
@@ -409,7 +413,9 @@ describe("pairing a branch with its upstream", () => {
       branchSync: tracking("origin/trunk"),
       remotes,
     })
-    expect(refs.map((ref) => ref.label)).toEqual(["main · origin"])
+    expect(refs.map((ref) => [ref.label, ref.remote])).toEqual([
+      ["main", "origin"],
+    ])
   })
 
   test("falls back to whichever remote carries the name without tracking data", () => {
@@ -420,7 +426,9 @@ describe("pairing a branch with its upstream", () => {
         remotes,
       },
     )
-    expect(refs[0].label).toBe("main · upstream")
+    expect(refs.map((ref) => [ref.label, ref.remote])).toEqual([
+      ["main", "upstream"],
+    ])
   })
 
   const pullRequest = (branch: string, number: number) => ({
@@ -459,7 +467,7 @@ describe("pairing a branch with its upstream", () => {
     )
     expect(
       refs.map((ref) => [ref.label, ref.pullRequests.at(0)?.number ?? null]),
-    ).toEqual([["main · upstream", null]])
+    ).toEqual([["main", null]])
   })
 
   test("leaves a same-named ref on another remote its own chip and pull request", () => {
@@ -1134,33 +1142,77 @@ describe("branch sync", () => {
     expect(refs.map((ref) => ref.kind)).toEqual(["branch", "remote", "tag"])
   })
 
-  test("shows nothing extra when a branch matches its upstream", () => {
-    expect(refSyncLabel(ref(sync()))).toBe(null)
-    expect(syncDescription(ref(sync()))).toBe("In sync with origin/feature")
+  test("shows no counts when a branch matches its upstream", () => {
+    const synced = ref(sync())
+    expect(remoteState(synced)).toBe("pushed")
+    expect(syncCounts(synced)).toBe(null)
+    expect(syncDescription(synced)).toBe("In sync with origin/feature")
   })
 
   test("counts commits in each direction", () => {
-    expect(refSyncLabel(ref(sync({ ahead: 3 })))).toBe("↑3")
-    expect(refSyncLabel(ref(sync({ behind: 2 })))).toBe("↓2")
-    expect(refSyncLabel(ref(sync({ ahead: 3, behind: 2 })))).toBe("↑3 ↓2")
-    expect(syncDescription(ref(sync({ ahead: 3, behind: 2 })))).toBe(
-      "origin/feature: 3 ahead, 2 behind",
-    )
+    expect(syncCounts(ref(sync({ ahead: 3 })))).toBe("↑3")
+    expect(syncCounts(ref(sync({ behind: 2 })))).toBe("↓2")
+    const diverged = ref(sync({ ahead: 3, behind: 2 }))
+    expect(remoteState(diverged)).toBe("pushed")
+    expect(syncCounts(diverged)).toBe("↑3 ↓2")
+    expect(syncDescription(diverged)).toBe("origin/feature: 3 ahead, 2 behind")
   })
 
   test("separates a branch that was never pushed from one whose upstream is gone", () => {
-    expect(refSyncLabel(ref(sync({ upstream: null })))).toBe("local")
-    expect(syncDescription(ref(sync({ upstream: null })))).toBe(
-      "Not pushed to a remote",
+    const unpushed = ref(sync({ upstream: null }))
+    expect(remoteState(unpushed)).toBe("unpushed")
+    expect(syncDescription(unpushed)).toBe("Not pushed to a remote")
+    const gone = ref(sync({ isGone: true }))
+    expect(remoteState(gone)).toBe("gone")
+    expect(syncCounts(gone)).toBe(null)
+    expect(syncDescription(gone)).toBe("Upstream gone from the remote")
+  })
+
+  test("does not call a branch unpushed when its remote copy sits on the same commit", () => {
+    const [paired] = displayRefs(
+      ["refs/heads/feature", "refs/remotes/origin/feature"],
+      { branchSync: new Map([["feature", sync({ upstream: null })]]) },
     )
-    expect(refSyncLabel(ref(sync({ isGone: true })))).toBe("gone")
-    expect(syncDescription(ref(sync({ isGone: true })))).toBe(
-      "Upstream gone from the remote",
+    expect(remoteState(paired)).toBe("pushed")
+    expect(syncDescription(paired)).toBe(
+      "Same commit as origin/feature, no upstream set",
     )
   })
 
+  test("does not call a branch with a pull request unpushed", () => {
+    const [requested] = displayRefs(["refs/heads/feature"], {
+      branchSync: new Map([["feature", sync({ upstream: null })]]),
+      pullRequests: indexPullRequests([
+        {
+          branch: "feature",
+          remote: "origin",
+          host: "github.com",
+          repository: "octocat/hello-world",
+          number: 12,
+          state: "open",
+          title: "Add the thing",
+          url: "https://github.com/octocat/hello-world/pull/12",
+        },
+      ]),
+    })
+    expect(remoteState(requested)).toBe(null)
+    expect(syncDescription(requested)).toBe("No upstream set")
+  })
+
+  test("claims no remote for a branch that tracks another local branch", () => {
+    const stacked = ref(sync({ ahead: 1, upstream: "main" }))
+    expect(remoteState(stacked)).toBe(null)
+    expect(syncCounts(stacked)).toBe("↑1")
+  })
+
+  test("marks a remote branch as being on the remote", () => {
+    const [remote] = displayRefs(["refs/remotes/origin/feature"])
+    expect(remoteState(remote)).toBe("pushed")
+  })
+
   test("reports no state without sync data", () => {
-    expect(refSyncLabel(ref(null))).toBe(null)
+    expect(remoteState(ref(null))).toBe(null)
+    expect(syncCounts(ref(null))).toBe(null)
     expect(syncDescription(ref(null))).toBe(null)
   })
 })
@@ -1224,7 +1276,9 @@ describe("branch pull requests", () => {
         pullRequests: pullRequests(pullRequest()),
       },
     )
-    expect(refs.map((ref) => ref.label)).toEqual(["local · origin"])
+    expect(refs.map((ref) => [ref.label, ref.remote])).toEqual([
+      ["local", "origin"],
+    ])
     expect(pullRequestLabel(refs[0])).toBe("#12")
   })
 
@@ -1686,23 +1740,10 @@ describe("chipDescription", () => {
   })
 
   test("describes nothing for a chip that draws only its name", () => {
-    const [branch, tag] = displayRefs(
-      ["refs/heads/feature", "tag: refs/tags/v1"],
-      {
-        branchSync: new Map([
-          [
-            "feature",
-            {
-              branch: "feature",
-              upstream: "origin/feature",
-              ahead: 0,
-              behind: 0,
-              isGone: false,
-            },
-          ],
-        ]),
-      },
-    )
+    const [branch, tag] = displayRefs([
+      "refs/heads/feature",
+      "tag: refs/tags/v1",
+    ])
     expect(chipDescription({ kind: "branch", ref: branch })).toBe(null)
     expect(chipDescription({ kind: "tag", ref: tag })).toBe(null)
     expect(

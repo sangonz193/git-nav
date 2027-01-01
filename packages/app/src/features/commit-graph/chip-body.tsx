@@ -10,13 +10,14 @@ import {
 
 import {
   chipLabel,
-  refSyncLabel,
+  remoteState,
   splitRefLabel,
+  syncCounts,
   worktreeChanges,
   type RowChip,
   type RowWorktree,
 } from "./commit-graph"
-import { CHIP_ICONS } from "./commit-operations"
+import { CHIP_ICONS, REMOTE_STATE_ICONS } from "./commit-operations"
 
 const PULL_REQUEST_ICONS = {
   open: GitPullRequest,
@@ -161,14 +162,16 @@ export function chipClassName(
 }
 
 export function chipBody(chip: RowChip, { inMenu = false } = {}) {
-  const Icon = CHIP_ICONS[chip.kind]
+  const Icon = CHIP_ICONS[chip.kind === "remote" ? "branch" : chip.kind]
   const ref =
     chip.kind === "stash" || chip.kind === "worktree" ? null : chip.ref
   // A ref name is distinguished by its tail, so the middle of it goes first. A stash message and a worktree
   // name read the other way round and keep their opening characters instead.
   const { start, end } =
     ref ? splitRefLabel(ref.label) : { start: chipLabel(chip), end: "" }
-  const sync = ref && refSyncLabel(ref)
+  const state = ref && remoteState(ref)
+  const StateIcon = state && REMOTE_STATE_ICONS[state]
+  const counts = ref && syncCounts(ref)
   // A worktree holding no branch is a chip of its own; one holding a branch is a marker inside that chip.
   const worktrees =
     chip.kind === "worktree" ? [chip.worktree] : (ref?.worktrees ?? [])
@@ -223,15 +226,16 @@ export function chipBody(chip: RowChip, { inMenu = false } = {}) {
           {`#${pullRequest.number}`}
         </span>
       ))}
-      {sync && (
+      {(StateIcon || counts) && (
         <span
           className={cn(
-            "flex-none",
+            "commit-ref-remote-state ml-[2px] inline-flex flex-none items-center gap-[2px] self-center",
             CHIP_METADATA,
-            ref.sync?.isGone ? "text-[#fbbf24]" : "text-muted-foreground",
+            state === "gone" ? "text-[#fbbf24]" : "text-muted-foreground",
           )}
         >
-          {sync}
+          {StateIcon && <StateIcon className="size-[12px]" />}
+          {counts}
         </span>
       )}
       {inMenu && chip.kind === "stash" && (

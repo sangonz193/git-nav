@@ -438,7 +438,7 @@ describe("commitChips", () => {
         filters: { ...DEFAULT_BRANCH_FILTERS, upstream: "tracked" },
       }),
     )
-    expect(labels(chips)).toEqual(["tracked · origin", "v1"])
+    expect(labels(chips)).toEqual(["tracked", "v1"])
   })
 
   const pullRequest = (
@@ -494,7 +494,7 @@ describe("commitChips", () => {
         pullRequests,
       }),
     )
-    expect(labels(chips)).toEqual(["local", "tracked · origin", "v1"])
+    expect(labels(chips)).toEqual(["local", "tracked", "v1"])
   })
 
   test("matches any PR destination without matching another remote's branch", () => {
@@ -566,7 +566,7 @@ describe("commitChips", () => {
         pullRequests: renamedPullRequests,
       }),
     )
-    expect(labels(linked)).toEqual(["local · origin"])
+    expect(labels(linked)).toEqual(["local"])
     const none = commitChips(
       renamed,
       context({
