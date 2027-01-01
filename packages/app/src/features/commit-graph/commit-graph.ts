@@ -60,7 +60,7 @@ export type DisplayRef = {
   worktrees: RowWorktree[]
 }
 
-export type RemoteState = "pushed" | "synced" | "unpushed" | "gone"
+export type RemoteState = "pushed" | "synced" | "gone"
 
 export const REF_LABELS = {
   branch: "Branch",
@@ -931,7 +931,7 @@ export function pullRequestDescription(pullRequest: BranchPullRequest) {
 }
 
 export function remoteState(ref: DisplayRef): RemoteState | null {
-  const { kind, pullRequests, remote, sync, tracksRemote } = ref
+  const { kind, remote, sync, tracksRemote } = ref
   if (sync?.isGone) {
     return "gone"
   }
@@ -941,8 +941,7 @@ export function remoteState(ref: DisplayRef): RemoteState | null {
   if (remote || tracksRemote) {
     return syncCounts(ref) ? "pushed" : "synced"
   }
-  // A pull request can only come from a pushed branch, whatever its upstream says.
-  return sync && !sync.upstream && pullRequests.length === 0 ? "unpushed" : null
+  return null
 }
 
 export function syncCounts({ sync }: DisplayRef) {
@@ -956,8 +955,7 @@ export function syncCounts({ sync }: DisplayRef) {
   return counts.length > 0 ? counts.join(" ") : null
 }
 
-export function syncDescription(ref: DisplayRef) {
-  const { remote, sync } = ref
+export function syncDescription({ pullRequests, remote, sync }: DisplayRef) {
   if (!sync) {
     return null
   }
@@ -968,7 +966,8 @@ export function syncDescription(ref: DisplayRef) {
     if (remote) {
       return `Same commit as ${remote}/${sync.branch}, no upstream set`
     }
-    return remoteState(ref) === "unpushed" ?
+    // A pull request can only come from a pushed branch, whatever its upstream says.
+    return pullRequests.length === 0 ?
         "Not pushed to a remote"
       : "No upstream set"
   }

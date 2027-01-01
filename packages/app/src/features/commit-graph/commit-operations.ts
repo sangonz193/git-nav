@@ -18,7 +18,6 @@ import {
   Cloud,
   CloudAlert,
   CloudCheck,
-  CloudOff,
   Copy,
   GitBranch,
   GitCommitHorizontal,
@@ -120,7 +119,6 @@ export const CHIP_ICONS = {
 export const REMOTE_STATE_ICONS = {
   pushed: Cloud,
   synced: CloudCheck,
-  unpushed: CloudOff,
   gone: CloudAlert,
 }
 export type Label =

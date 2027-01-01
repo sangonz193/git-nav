@@ -1162,7 +1162,7 @@ describe("branch sync", () => {
 
   test("separates a branch that was never pushed from one whose upstream is gone", () => {
     const unpushed = ref(sync({ upstream: null }))
-    expect(remoteState(unpushed)).toBe("unpushed")
+    expect(remoteState(unpushed)).toBe(null)
     expect(syncDescription(unpushed)).toBe("Not pushed to a remote")
     const gone = ref(sync({ isGone: true }))
     expect(remoteState(gone)).toBe("gone")
