@@ -2,7 +2,6 @@ import type { PullRequestState } from "@workspace/ipc/generated/PullRequestState
 import { cn } from "@workspace/shadcn/lib/utils"
 import {
   AppWindow,
-  FilePen,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
@@ -38,8 +37,6 @@ const CHIP_METADATA = "text-[0.6875rem] tabular-nums"
 const STASH_LABEL = "max-w-max flex-[1_1_0]"
 const MUTED_REF_COLOR =
   "text-[color-mix(in_srgb,var(--commit-ref-color)_60%,var(--muted-foreground))]"
-const WORKTREE_MARKER = "inline-flex items-center gap-[2px] self-center"
-const WORKTREE_ICON = "size-[11px]"
 
 export function pullRequestIcon(state: PullRequestState, className?: string) {
   const Icon = PULL_REQUEST_ICONS[state]
@@ -55,10 +52,8 @@ function worktreeMarker(
   return (
     <span
       className={cn(
-        "commit-ref-worktree flex-none",
-        WORKTREE_MARKER,
+        "commit-ref-worktree inline-flex flex-none items-center gap-[2px] self-center",
         MUTED_REF_COLOR,
-        worktree.pendingOperation && "mr-[2px]",
         // The marker opens its worktree's menu, so its hit area spans the chip's height and the gaps beside it.
         !inMenu &&
           "relative before:absolute before:-inset-x-[3px] before:-inset-y-[8px] first:before:-left-[6px]",
@@ -70,7 +65,7 @@ function worktreeMarker(
         className={cn(
           "relative inline-flex items-center",
           worktree.pendingOperation && [
-            "after:absolute after:-top-[2px] after:-right-[3px] after:size-[6px] after:rounded-[50%] after:bg-[#fbbf24]",
+            "mr-[2px] after:absolute after:-top-[2px] after:-right-[3px] after:size-[6px] after:rounded-[50%] after:bg-[#fbbf24]",
             inMenu ? "after:[box-shadow:0_0_0_1.5px_var(--popover)]"
             : checkedOut ?
               "after:[box-shadow:0_0_0_1.5px_color-mix(in_srgb,var(--commit-ref-color)_12%,var(--background))]"
@@ -78,16 +73,16 @@ function worktreeMarker(
           ],
         )}
       >
-        <AppWindow className={cn(CHIP_ICON, WORKTREE_ICON)} />
+        <AppWindow className={cn(CHIP_ICON, "size-[11px]")} />
       </span>
       {changes > 0 && (
-        <span className="inline-flex items-center gap-px text-[#fbbf24]">
-          <FilePen className={cn(CHIP_ICON, WORKTREE_ICON)} />
-          <span
-            className={cn("commit-ref-worktree-count font-bold", CHIP_METADATA)}
-          >
-            {changes}
-          </span>
+        <span
+          className={cn(
+            "commit-ref-worktree-count font-bold text-[#fbbf24]",
+            CHIP_METADATA,
+          )}
+        >
+          {changes}
         </span>
       )}
     </span>
@@ -124,7 +119,9 @@ export function chipClassName(
     !more &&
       !inMenu &&
       "shrink-0 last:shrink has-[+button[aria-haspopup]]:shrink",
-    kind === "worktree" ? WORKTREE_MARKER : "items-baseline gap-[3px]",
+    kind === "worktree" ?
+      "items-center gap-[5px] self-center"
+    : "items-baseline gap-[3px]",
     kind === "worktree" ? MUTED_REF_COLOR
     : kind === "remote" || more || quiet ? "text-muted-foreground"
     : "text-foreground",
@@ -185,19 +182,17 @@ export function chipBody(chip: RowChip, { inMenu = false } = {}) {
       {worktrees.map((worktree) =>
         worktreeMarker(worktree, ref?.checkedOut ?? false, inMenu),
       )}
-      <Icon
-        className={cn(
-          CHIP_ICON,
-          chip.kind === "worktree" ?
-            WORKTREE_ICON
-          : cn(
-              "size-[12px]",
-              chip.kind === "remote" ?
-                MUTED_REF_COLOR
-              : "text-(--commit-ref-color)",
-            ),
-        )}
-      />
+      {chip.kind !== "worktree" && (
+        <Icon
+          className={cn(
+            CHIP_ICON,
+            "size-[12px]",
+            chip.kind === "remote" ?
+              MUTED_REF_COLOR
+            : "text-(--commit-ref-color)",
+          )}
+        />
+      )}
       <span
         className={cn(
           "flex min-w-0 overflow-hidden",

@@ -1118,6 +1118,25 @@ async function testChipTypeahead(row: TestElement) {
     await act(async () => other.blur())
   }
   await act(async () =>
+    chip
+      .querySelector(".commit-ref-worktree-count")!
+      .dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
+  )
+  const worktreeMenu =
+    window.document.querySelector<TestElement>('[role="menu"]')!
+  assert.ok(
+    worktreeMenu.textContent.includes("This worktree"),
+    "the change count opens its worktree's menu",
+  )
+  await act(async () => worktreeMenu.dispatchEvent(key("Escape")))
+  assert.equal(
+    window.document.querySelectorAll(
+      'button[aria-label="The stray worktree"] svg',
+    ).length,
+    1,
+    "a worktree without a branch shows one icon",
+  )
+  await act(async () =>
     row.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
   )
   const menu = window.document.querySelector<TestElement>('[role="menu"]')!

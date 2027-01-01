@@ -716,16 +716,14 @@ export function textChipWidth(label: string, maxWidth: number) {
   )
 }
 
-// A worktree marker is the icon plus, when it holds uncommitted work, a second icon and a count.
+// A worktree marker is the icon plus, when it holds uncommitted work, a count.
 function worktreeMarkerWidth(worktrees: RowWorktree[]) {
   return worktrees.reduce((total, worktree) => {
     const changes = worktreeChanges(worktree)
     return (
       total +
       CHIP_ICON_WIDTH +
-      (changes > 0 ?
-        CHIP_ICON_WIDTH + String(changes).length * CHIP_CHARACTER_WIDTH
-      : 0)
+      (changes > 0 ? String(changes).length * CHIP_CHARACTER_WIDTH : 0)
     )
   }, 0)
 }
@@ -737,7 +735,8 @@ export function chipWidth(chip: RowChip, maxWidth: number) {
   if (chip.kind === "worktree") {
     return Math.min(
       maxWidth,
-      CHIP_FIXED_WIDTH +
+      CHIP_FIXED_WIDTH -
+        CHIP_ICON_WIDTH +
         worktreeMarkerWidth([chip.worktree]) +
         chipLabel(chip).length * CHIP_CHARACTER_WIDTH,
     )
