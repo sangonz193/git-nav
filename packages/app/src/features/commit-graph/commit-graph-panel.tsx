@@ -435,6 +435,7 @@ function CommitGraphPanelContent({
   } = useGraphSelection({
     branchSync,
     commits,
+    defaultBranch: repository?.defaultBranch ?? null,
     isGraphWindowLoading,
     persist: persistSelection,
     persistedHashes: params.selectedCommitHashes,
@@ -542,6 +543,7 @@ function CommitGraphPanelContent({
       [
         // Branch pairing assumes origin while remotes are loading.
         JSON.stringify(remoteNames ?? null),
+        repository?.defaultBranch,
         CHIP_KINDS.filter((kind) => config.chipKinds[kind]).join(","),
         branchFiltersKey(filters),
         branchFilterMetadataKey(filters, branchSync, pullRequests),
@@ -554,6 +556,7 @@ function CommitGraphPanelContent({
       filters,
       pullRequests,
       remoteNames,
+      repository?.defaultBranch,
       stashesByBase,
       worktreesByHead,
     ],
@@ -1006,6 +1009,7 @@ function CommitGraphPanelContent({
     } else {
       const ref = displayRefs(commit.refs, {
         branchSync,
+        defaultBranch: repository?.defaultBranch ?? null,
         pullRequests,
         remotes,
         worktrees: worktreesByHead.get(commit.hash),

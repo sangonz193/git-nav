@@ -45,11 +45,13 @@ export function findSelectedRef(
   commits: Commit[],
   {
     branchSync,
+    defaultBranch,
     pullRequests,
     remotes,
     worktreesByHead,
   }: {
     branchSync: Map<string, BranchSync>
+    defaultBranch: string | null
     pullRequests: Map<string, BranchPullRequest[]>
     remotes: string[] | undefined
     worktreesByHead: Map<string, RowWorktree[]>
@@ -61,6 +63,7 @@ export function findSelectedRef(
     }
     const match = displayRefs(commit.refs, {
       branchSync,
+      defaultBranch,
       pullRequests,
       remotes,
       worktrees: worktreesByHead.get(commit.hash),
@@ -75,6 +78,7 @@ export function findSelectedRef(
 export function useGraphSelection({
   branchSync,
   commits,
+  defaultBranch,
   isGraphWindowLoading,
   persist,
   persistedHashes,
@@ -84,6 +88,7 @@ export function useGraphSelection({
 }: {
   branchSync: Map<string, BranchSync>
   commits: Commit[]
+  defaultBranch: string | null
   isGraphWindowLoading: boolean
   persist: (selectedCommitHashes: string[]) => void
   persistedHashes: string[] | undefined
@@ -119,6 +124,7 @@ export function useGraphSelection({
       selectedRefState ?
         findSelectedRef(selectedRefState.ref, commits, {
           branchSync,
+          defaultBranch,
           pullRequests,
           remotes,
           worktreesByHead,
@@ -127,6 +133,7 @@ export function useGraphSelection({
     [
       branchSync,
       commits,
+      defaultBranch,
       pullRequests,
       remotes,
       selectedRefState,
