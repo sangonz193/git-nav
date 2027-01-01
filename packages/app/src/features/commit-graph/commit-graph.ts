@@ -1001,7 +1001,8 @@ export function chipDescription(chip: RowChip) {
     ...ref.pullRequests.map(
       (pullRequest) => `Pull request ${pullRequestStatus(pullRequest, ref)}`,
     ),
-    syncDescription(ref),
+    // An entry that draws no sync state does not describe it either.
+    (remoteState(ref) || syncCounts(ref)) && syncDescription(ref),
   ].filter(Boolean)
   return facts.length > 0 ? facts.join(". ") : null
 }

@@ -1799,6 +1799,26 @@ describe("chipDescription", () => {
     ).toBe(null)
   })
 
+  test("describes sync state only when the entry draws it", () => {
+    const description = (upstream: string | null, ahead = 0, isGone = false) =>
+      chipDescription({
+        kind: "branch",
+        ref: displayRefs(["refs/heads/feature"], {
+          branchSync: new Map([
+            [
+              "feature",
+              { branch: "feature", upstream, ahead, behind: 0, isGone },
+            ],
+          ]),
+        })[0],
+      })
+    expect(description(null)).toBe(null)
+    expect(description("main")).toBe(null)
+    expect(description("main", 0, true)).toBe(null)
+    expect(description("main", 1)).toBe("main: 1 ahead")
+    expect(description("origin/feature")).toBe("In sync with origin/feature")
+  })
+
   test("describes a worktree by what its name leaves out", () => {
     const description = (overrides: Partial<RowWorktree>) =>
       chipDescription({ kind: "worktree", worktree: worktree(overrides) })
