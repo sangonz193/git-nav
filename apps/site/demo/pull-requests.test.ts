@@ -35,4 +35,8 @@ test("leaves a merged pull request behind once its branch has new commits", asyn
   expect(await movedOn()).toEqual([])
   repo.refs.set("refs/heads/ui/compact", repo.refs.get("refs/heads/main")!)
   expect(await movedOn()).toEqual(["refs/heads/ui/compact"])
+  repo.unfetchedCommits.add(
+    repo.pullRequests.find(({ branch }) => branch === "ui/compact")!.headSha,
+  )
+  expect(await movedOn()).toEqual([])
 })

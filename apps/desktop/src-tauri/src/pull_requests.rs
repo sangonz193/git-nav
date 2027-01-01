@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, collections::HashSet, io::ErrorKind, path::PathBuf, process::Command, sync::{Arc, Mutex, OnceLock}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use crate::process::{external_command, output_with_timeout};
 use crate::storage::data_dir;
-use crate::git::{git_output_allow_empty, git_output_bytes_allow_empty, git_ref_lines, is_ancestor};
+use crate::cleanup::git_is_ancestor;
+use crate::git::{git_output_allow_empty, git_output_bytes_allow_empty, git_ref_lines};
 
 const PAGE_SIZE: usize = 100;
 const HEAD_REPOSITORY_BATCH_SIZE: usize = 10;
@@ -828,7 +829,8 @@ fn mark_moved_on_refs(repo_path: &str, pull_requests: &mut [BranchPullRequest]) 
             .collect();
         pull_request.moved_on_refs = carriers
             .into_iter()
-            .filter(|(_, tip)| tip != head && !is_ancestor(repo_path, tip, head))
+            // Git errors when the head was never fetched, which confirms nothing about the branch.
+            .filter(|(_, tip)| tip != head && git_is_ancestor(repo_path, tip, head) == Ok(false))
             .map(|(name, _)| name.clone())
             .collect();
     }
@@ -1868,6 +1870,7 @@ mod tests {
         run(&["checkout", "-b", "merged"]);
         commit("behind");
         run(&["branch", "behind"]);
+        run(&["branch", "unfetched"]);
         let merged = commit("merged head");
         run(&["update-ref", "refs/remotes/origin/merged", &merged]);
         run(&["checkout", "-b", "continued"]);
@@ -1894,6 +1897,8 @@ mod tests {
                 "head": {"ref": branch, "sha": merged, "repo": {"full_name": "octocat/hello-world"}},
             })
         };
+        let mut unfetched = pull(7, "unfetched", "closed", Some(&merge));
+        unfetched["head"]["sha"] = "f".repeat(40).into();
         let pulls = serde_json::from_value::<Vec<GithubPullRequest>>(serde_json::json!([
             pull(1, "merged", "closed", Some(&merge)),
             pull(2, "behind", "closed", Some(&merge)),
@@ -1901,6 +1906,7 @@ mod tests {
             pull(4, "squashed", "closed", None),
             pull(5, "main", "open", None),
             pull(6, "deleted", "closed", Some(&merge)),
+            unfetched,
         ]))
         .unwrap();
         store_pull_requests(&mut connection, "github.com", "octocat/hello-world", &pulls, None).unwrap();
@@ -1916,7 +1922,7 @@ mod tests {
             .collect();
         assert_eq!(moved_on["merged"], ["refs/heads/renamed", "refs/heads/merged"]);
         assert_eq!(moved_on["continued"], ["refs/heads/continued"]);
-        for current in ["behind", "main", "deleted"] {
+        for current in ["behind", "main", "deleted", "unfetched"] {
             assert!(moved_on[current].is_empty(), "{current}");
         }
         assert_eq!(moved_on["squashed"], ["refs/heads/squashed"]);

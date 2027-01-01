@@ -8,6 +8,7 @@ function movedOnRefs(
   { branch, remote, headSha, state }: Repository["pullRequests"][number],
 ) {
   if (state === "open" || state === "draft") return []
+  if (repo.unfetchedCommits.has(headSha)) return []
   const raised = reachable(repo, [headSha])
   return [`refs/remotes/${remote}/${branch}`, `refs/heads/${branch}`].flatMap(
     (tracked) =>
