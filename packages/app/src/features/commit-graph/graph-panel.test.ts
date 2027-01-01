@@ -43,6 +43,12 @@ const modes = [
   "undo-offline",
   "compare-picker",
   "failed-branch-lookup",
+  "unfocused-polling",
+  "watched-files",
+  "watch-lifetime",
+  "watch-renewal",
+  "watch-without-graph",
+  "watch-diff-only",
 ]
 
 test.each([...modes, ...renameModes])(

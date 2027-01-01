@@ -136,9 +136,9 @@ fn exposure(command: &IpcCommand) -> Exposure {
         IpcCommand::worktree_status => Exposure::Api(post(crate::worktrees::__http_worktree_status)),
         IpcCommand::inferred_squash_merge_edges => Exposure::Api(post(crate::cleanup::__http_inferred_squash_merge_edges)),
         IpcCommand::branch_pull_requests => Exposure::Api(post(crate::pull_requests::__http_branch_pull_requests)),
-        IpcCommand::watch_repository => Exposure::Api(post(crate::sync::__http_watch_repository)),
+        IpcCommand::watch_repository => Exposure::Api(post(__http_watch_repository)),
         IpcCommand::unwatch_repository => Exposure::Api(post(crate::sync::__http_unwatch_repository)),
-        IpcCommand::refresh_repository => Exposure::Api(post(crate::sync::__http_refresh_repository)),
+        IpcCommand::refresh_repository => Exposure::Api(post(__http_refresh_repository)),
         IpcCommand::squashed_branch_candidates => Exposure::Api(post(crate::cleanup::__http_squashed_branch_candidates)),
         IpcCommand::preview_cleanup_candidates => Exposure::Api(post(crate::cleanup::__http_preview_cleanup_candidates)),
         IpcCommand::delete_squashed_branches => Exposure::Api(post(crate::cleanup::__http_delete_squashed_branches)),
@@ -758,6 +758,16 @@ async fn project_by_id(Json(args): Json<ProjectArg>) -> CommandResult {
 
 async fn open_repository(Json(args): Json<PathArg<String>>) -> CommandResult {
     ok(open_repository_at(&args.path, None)?)
+}
+
+#[git_nav_macros::http_command]
+fn watch_repository(repo_path: String, client_id: String, is_visible: bool) -> Result<crate::sync::SyncStatus, String> {
+    crate::sync::watch(&repo_path, &client_id, is_visible, false)
+}
+
+#[git_nav_macros::http_command]
+fn refresh_repository(repo_path: String, reason: crate::sync::SyncReason) -> Result<crate::sync::SyncStatus, String> {
+    crate::sync::refresh(&repo_path, reason, false)
 }
 
 #[git_nav_macros::http_command]

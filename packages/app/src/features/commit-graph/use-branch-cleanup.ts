@@ -18,7 +18,7 @@ export function useBranchCleanup({
 }: {
   cleanOptions: CleanupOptions
   graphVersion: number
-  pullRequestVersion: number
+  pullRequestVersion: string | null
   refreshGraph: () => void
   repoPath: string
   worktreeState: string | null

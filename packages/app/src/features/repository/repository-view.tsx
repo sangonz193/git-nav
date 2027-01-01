@@ -47,6 +47,11 @@ import { usesNativeMenu } from "../app-menu/app-menu-shortcuts"
 import { ShowSidebarControls } from "../workspace/sidebar-toggle"
 import { EmptyTile } from "../workspace/empty-tile"
 import { CommitGraphPanel } from "../commit-graph/commit-graph-panel"
+import {
+  RepositorySyncContext,
+  useRepositoryWatch,
+  WatchedProjectContext,
+} from "../commit-graph/use-repository-sync"
 import { getWorktreeStatusCache } from "../commit-graph/worktree-status-cache"
 import { DiffPanel } from "../diff/diff-panel"
 import { WorkingTreePanel } from "../working-tree/working-tree-panel"
@@ -227,17 +232,15 @@ function WorktreeHint({
   hideForHome?: boolean
 }) {
   const cache = getWorktreeStatusCache(path)
-  const { projectHomePath, projectWorktrees, repository } =
-    useSyncExternalStore(cache.subscribe, cache.getSnapshot, cache.getSnapshot)
+  const { projectHomePath } = useSyncExternalStore(
+    cache.subscribe,
+    cache.getSnapshot,
+    cache.getSnapshot,
+  )
   if (hideForHome && (projectHomePath === null || projectHomePath === path)) {
     return null
   }
-  const worktree =
-    repository ?
-      { branch: repository.currentBranch, path }
-    : (projectWorktrees.find((candidate) => candidate.path === path) ?? {
-        path,
-      })
+  const worktree = { path, branch: cache.getDiffSnapshot().currentBranch }
   return (
     <span
       className="shrink-0 text-muted-foreground"
@@ -271,8 +274,8 @@ function WorkingTreeTab(props: IDockviewPanelHeaderProps) {
     cache.getDiffSnapshot,
   )
   useEffect(() => {
-    void cache.refresh("repository")
-  }, [cache])
+    if (props.api.isVisible) void cache.refresh("repository")
+  }, [cache, props.api])
   useEffect(() => {
     const title = worktreeDisplayName({ path, branch: currentBranch })
     if (currentBranch !== undefined && props.api.title !== title) {
@@ -602,6 +605,13 @@ export const RepositoryView = memo(function RepositoryView({
     () => false,
   )
   const [dockview, setDockview] = useState<DockviewApi | null>(null)
+  const [watch, setWatch] = useState<"graph" | "files" | null>(null)
+  const { sync, watchedProject } = useRepositoryWatch(
+    project,
+    watch ? repositoryPath : null,
+    watch === "graph",
+    setRepositoryPath,
+  )
   const container = useRef<HTMLDivElement | null>(null)
   const closedTabs = useRef<ReturnType<typeof closedTabHistory> | null>(null)
   const [canReopenTab, setCanReopenTab] = useState(false)
@@ -714,15 +724,24 @@ export const RepositoryView = memo(function RepositoryView({
     const unsubscribeDraftChanges = layoutDrafts.subscribe(
       layoutRestore.changed,
     )
+    const updateWatch = () => {
+      const panels = dockview.panels
+      setWatch(
+        panels.some((panel) => panel.api.component === "graph") ? "graph"
+        : isDesktop && panels.length ? "files"
+        : null,
+      )
+    }
     const layoutSubscription = dockview.onDidLayoutChange(() => {
       for (const group of emptyGroupsToDrop(dockview.groups)) {
         dockview.removeGroup(group)
       }
       layoutRestore.changed()
     })
-    const panelAddedSubscription = dockview.onDidAddPanel(() =>
-      layoutRestore.userAction(),
-    )
+    const panelAddedSubscription = dockview.onDidAddPanel(() => {
+      updateWatch()
+      layoutRestore.userAction()
+    })
     const overlaySubscription = dockview.onWillShowOverlay((overlay) => {
       if (compact.active && overlay.position !== "center") {
         overlay.preventDefault()
@@ -739,9 +758,10 @@ export const RepositoryView = memo(function RepositoryView({
       history.endMutation()
       syncReopenTab()
     })
-    const panelRemovedSubscription = dockview.onDidRemovePanel((panel) =>
-      history.closePanel(panel),
-    )
+    const panelRemovedSubscription = dockview.onDidRemovePanel((panel) => {
+      updateWatch()
+      history.closePanel(panel)
+    })
     const pageHideUnlisten = listenForRepositoryLayoutPageHide(
       window,
       layoutSave.flushOnPageHide,
@@ -874,27 +894,33 @@ export const RepositoryView = memo(function RepositoryView({
                 className={phone ? "min-h-0 flex-1" : "h-full"}
                 ref={container}
               >
-                <DockviewReact
-                  components={repositoryPanels}
-                  disableAutoResizing
-                  disableFloatingGroups={isMobile}
-                  disableTabsOverflowList
-                  dndStrategy="pointer"
-                  onReady={(event) => {
-                    setDockview(event.api)
-                    if (container.current) {
-                      event.api.layout(
-                        container.current.clientWidth,
-                        container.current.clientHeight,
-                      )
-                    }
-                  }}
-                  prefixHeaderActionsComponent={RepositoryPrefixHeaderActions}
-                  rightHeaderActionsComponent={RepositoryHeaderActions}
-                  tabComponents={repositoryTabs}
-                  theme={repositoryDockviewTheme}
-                  watermarkComponent={EmptyRepository}
-                />
+                <WatchedProjectContext value={watchedProject}>
+                  <RepositorySyncContext value={sync}>
+                    <DockviewReact
+                      components={repositoryPanels}
+                      disableAutoResizing
+                      disableFloatingGroups={isMobile}
+                      disableTabsOverflowList
+                      dndStrategy="pointer"
+                      onReady={(event) => {
+                        setDockview(event.api)
+                        if (container.current) {
+                          event.api.layout(
+                            container.current.clientWidth,
+                            container.current.clientHeight,
+                          )
+                        }
+                      }}
+                      prefixHeaderActionsComponent={
+                        RepositoryPrefixHeaderActions
+                      }
+                      rightHeaderActionsComponent={RepositoryHeaderActions}
+                      tabComponents={repositoryTabs}
+                      theme={repositoryDockviewTheme}
+                      watermarkComponent={EmptyRepository}
+                    />
+                  </RepositorySyncContext>
+                </WatchedProjectContext>
               </div>
             </RepositoryLayoutDraftsContext.Provider>
           </LayoutRestorePendingContext.Provider>

@@ -684,6 +684,26 @@ fn sync_pull_requests_with(
     hydrate_head_repositories(connection, host, repository, rate_limit, &mut request)
 }
 
+pub(crate) fn stored_version(connection: &Connection, repositories: &[GithubRepository]) -> rusqlite::Result<String> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut version = DefaultHasher::new();
+    let mut statement = connection.prepare(
+        "SELECT json_array(number, head_sha, head_ref, merge_commit_sha, merged_at, state, title, is_draft,
+                           updated_at, head_repository, head_repository_resolved)
+         FROM pull_requests WHERE host = ?1 AND repository = ?2 ORDER BY number",
+    )?;
+    for repository in repositories {
+        repository.hash(&mut version);
+        let mut rows = statement.query(params![repository.host, repository.repository])?;
+        while let Some(row) = rows.next()? {
+            row.get::<_, String>(0)?.hash(&mut version);
+        }
+    }
+    Ok(version.finish().to_string())
+}
+
 fn hydrate_head_repositories(
     connection: &Connection,
     host: &str,
@@ -970,6 +990,28 @@ mod tests {
         }).unwrap();
 
         assert_eq!(connection.query_row("SELECT head_repository FROM pull_requests", [], |row| row.get::<_, String>(0)).unwrap(), "first/repo");
+    }
+
+    #[test]
+    fn the_stored_version_only_changes_with_the_pull_requests() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate_pull_request_database(&mut connection).unwrap();
+        let repositories = [GithubRepository { host: "github.com".to_string(), repository: "owner/repo".to_string() }];
+        let empty = stored_version(&connection, &repositories).unwrap();
+        assert_ne!(empty, stored_version(&connection, &[]).unwrap());
+        let mut version_after = |title: &str, updated_at: &str| {
+            let pull_requests = parse_pull_requests(&serde_json::to_vec(&serde_json::json!([
+                {"number":1,"title":title,"state":"open","draft":false,"updated_at":updated_at,"head":{"ref":"feature","sha":"a","repo":null}}
+            ])).unwrap()).unwrap();
+            store_pull_requests(&mut connection, "github.com", "owner/repo", &pull_requests, None).unwrap();
+            stored_version(&connection, &repositories).unwrap()
+        };
+        let first = version_after("First", "2026-01-01T00:00:00Z");
+        assert_ne!(first, empty);
+        assert_eq!(version_after("First", "2026-01-01T00:00:00Z"), first);
+        let edited = version_after("Edited", "2026-01-01T00:00:00Z");
+        assert_ne!(edited, first);
+        assert_ne!(version_after("Edited", "2026-01-02T00:00:00Z"), edited);
     }
 
     #[test]

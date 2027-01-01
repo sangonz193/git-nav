@@ -30,6 +30,9 @@ if (desktop) {
 }
 
 const { useWorkspace } = await import("../use-workspace")
+Object.defineProperty(globalThis, "document", {
+  value: { hasFocus: () => true },
+})
 let workspace: ReturnType<typeof useWorkspace> | undefined
 let flushes = 0
 const layoutFlush = {

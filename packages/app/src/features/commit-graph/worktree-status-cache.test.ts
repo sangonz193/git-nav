@@ -144,6 +144,7 @@ describe("worktree status cache", () => {
     data.project_snapshot.worktrees[0]!.isDetached = true
     await cache.refresh("project")
     const current = cache.getDiffSnapshot()
+    expect(current.currentBranch).toBeNull()
     expect(current.worktrees).toEqual([
       { path, branch: "main", isDetached: true },
     ])
@@ -159,6 +160,17 @@ describe("worktree status cache", () => {
     expect(cache.getSnapshot().isLoaded).toBe(false)
     await cache.refresh("all")
     expect(cache.getSnapshot().isLoaded).toBe(true)
+  })
+
+  test("reads only the status and project when another worktree changed", async () => {
+    const path = "/cache/changed"
+    const { requests } = transport(path)
+    const cache = getWorktreeStatusCache(path)
+    await Promise.all([cache.refresh("all"), cache.refresh([`${path}/linked`])])
+    expect(requests.slice(4).map(({ command }) => command)).toEqual([
+      "project_snapshot",
+      "worktree_status",
+    ])
   })
 
   test("retains all four datasets across remounts and isolates repository paths", async () => {

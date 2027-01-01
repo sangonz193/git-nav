@@ -25,6 +25,7 @@ mod server;
 mod sharing;
 mod stash;
 mod storage;
+mod file_watch;
 mod sync;
 mod window;
 mod window_sessions;

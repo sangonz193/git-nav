@@ -1,26 +1,10 @@
-import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
-import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
-
 export const SYNCED_EVENT = "repository-synced"
+export const CHANGED_EVENT = "repository-changed"
 /** How often a window renews its watch; the backend forgets a watcher that misses three renewals. */
 export const WATCH_INTERVAL = 20_000
 export const FOCUS_DEBOUNCE = 150
-
-const KINDS: SyncKind[] = ["fetch", "pullRequests"]
-
-/** The kinds whose run finished between two readings of the status. */
-export function completedKinds(
-  previous: SyncStatus | null,
-  next: SyncStatus,
-): SyncKind[] {
-  return KINDS.filter((kind) => {
-    const track = next[kind]
-    return (
-      track.completedAt !== null &&
-      track.completedAt !== (previous?.[kind].completedAt ?? null)
-    )
-  })
-}
+export const WORKTREE_STATUS_INTERVAL = 10_000
+export const UNFOCUSED_SLOWDOWN = 6
 
 export function createClientId() {
   return (

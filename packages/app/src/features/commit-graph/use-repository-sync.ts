@@ -1,4 +1,3 @@
-import type { SyncKind } from "@workspace/ipc/generated/SyncKind"
 import type { SyncReason } from "@workspace/ipc/generated/SyncReason"
 import type { SyncStatus } from "@workspace/ipc/generated/SyncStatus"
 import type { SyncedEvent } from "@workspace/ipc/generated/SyncedEvent"
@@ -6,71 +5,136 @@ import { autoFetchSetting } from "@workspace/ipc/constants"
 import { invoke, isDesktop } from "@/lib/ipc"
 import { saveSetting } from "@/lib/settings"
 import { listen } from "@tauri-apps/api/event"
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 
 import {
-  completedKinds,
   createClientId,
   FOCUS_DEBOUNCE,
   SYNCED_EVENT,
   WATCH_INTERVAL,
 } from "./repository-sync"
 
-/**
- * Registers this window as a watcher of its repository so the backend keeps the remotes and GitHub
- * fresh on the repository's behalf, and reports each completed run through `onSynced`.
- */
-export function useRepositorySync({
-  onSynced,
-  repoPath,
-}: {
-  onSynced: (kind: SyncKind, status: SyncStatus) => void
-  repoPath: string
-}) {
+export const WatchedProjectContext = createContext<string | null>(null)
+export const RepositorySyncContext = createContext<
+  ReturnType<typeof useRepositoryWatch>["sync"] | null
+>(null)
+
+export function useWatchedProject() {
+  return useContext(WatchedProjectContext)
+}
+
+export function useRepositoryWatch(
+  project: string,
+  repoPath: string | null,
+  hasGraph: boolean,
+  setRepositoryPath: (path: string) => void,
+) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
-  const latestStatus = useRef<SyncStatus | null>(null)
-  const latestOnSynced = useRef(onSynced)
+  const [watchedProject, setWatchedProject] = useState<string | null>(null)
+  const [clientId] = useState(createClientId)
+  const unregistering = useRef(Promise.resolve())
+  const active = useRef(false)
+  const watching = repoPath !== null
+
+  const unwatch = useCallback(() => {
+    unregistering.current = unregistering.current.then(async () => {
+      await invoke(
+        "unwatch_repository",
+        { clientId },
+        { keepalive: true },
+      ).catch(() => undefined)
+    })
+  }, [clientId])
+
   useEffect(() => {
-    latestOnSynced.current = onSynced
-  }, [onSynced])
-
-  const applyStatus = useCallback((next: SyncStatus) => {
-    const completed = completedKinds(latestStatus.current, next)
-    latestStatus.current = next
-    setStatus(next)
-    for (const kind of completed) {
-      latestOnSynced.current(kind, next)
+    if (!watching) return
+    active.current = true
+    return () => {
+      active.current = false
+      setWatchedProject(null)
+      setStatus(null)
+      unwatch()
     }
-  }, [])
+  }, [unwatch, watching])
 
+  useEffect(() => {
+    if (!repoPath) return
+    let disposed = false
+    let latest = 0
+    const watch = () => {
+      const request = ++latest
+      const current = () => !disposed && request === latest
+      void unregistering.current.then(async () => {
+        if (!current()) return
+        try {
+          const next = await invoke("watch_repository", {
+            clientId,
+            isVisible: hasGraph && !document.hidden,
+            repoPath,
+          })
+          if (current()) {
+            if (hasGraph) setStatus(next)
+            setWatchedProject(
+              isDesktop && next.isWatchingFiles ? next.projectId : null,
+            )
+          }
+        } catch {
+          if (!current()) return
+          setWatchedProject(null)
+          const home = await invoke("project_by_id", { project }).catch(
+            () => null,
+          )
+          if (current() && home) setRepositoryPath(home.path)
+        } finally {
+          if (!active.current) unwatch()
+        }
+      })
+    }
+    watch()
+    const interval = window.setInterval(watch, WATCH_INTERVAL)
+    document.addEventListener("visibilitychange", watch)
+    return () => {
+      disposed = true
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", watch)
+    }
+  }, [clientId, hasGraph, project, repoPath, setRepositoryPath, unwatch])
+
+  useEffect(() => {
+    if (!isDesktop || !hasGraph) return
+    const listening = listen<SyncedEvent>(SYNCED_EVENT, ({ payload }) => {
+      setStatus((current) =>
+        current?.projectId === payload.projectId ? payload.status : current,
+      )
+    }).catch(() => undefined)
+    return () => {
+      void listening.then((unlisten) => unlisten?.())
+    }
+  }, [hasGraph])
+
+  return { sync: { status, setStatus }, watchedProject }
+}
+
+export function useRepositorySync(repoPath: string) {
+  const { status, setStatus } = useContext(RepositorySyncContext)!
   const refresh = useCallback(
     (reason: SyncReason) =>
       invoke("refresh_repository", { repoPath, reason }).then((next) => {
-        applyStatus(next)
+        setStatus(next)
         return next
       }),
-    [applyStatus, repoPath],
+    [setStatus, repoPath],
   )
 
   useEffect(() => {
-    let disposed = false
     let focusTimeout: number | null = null
-    const clientId = createClientId()
-    latestStatus.current = null
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStatus(null)
-    const watch = () =>
-      invoke("watch_repository", {
-        clientId,
-        isVisible: !document.hidden,
-        repoPath,
-      })
-        .then((next) => {
-          if (!disposed) {
-            applyStatus(next)
-          }
-        })
-        .catch(() => undefined)
     const refreshOnFocus = () => {
       if (focusTimeout !== null) {
         window.clearTimeout(focusTimeout)
@@ -82,59 +146,27 @@ export function useRepositorySync({
         }
       }, FOCUS_DEBOUNCE)
     }
-    const watchOnVisibility = () => {
-      void watch()
-      if (!document.hidden) {
-        refreshOnFocus()
-      }
-    }
-
-    void watch()
-    const interval = window.setInterval(watch, WATCH_INTERVAL)
     window.addEventListener("focus", refreshOnFocus)
-    document.addEventListener("visibilitychange", watchOnVisibility)
-    let unlisten: (() => void) | undefined
-    if (isDesktop) {
-      void listen<SyncedEvent>(SYNCED_EVENT, ({ payload }) => {
-        if (payload.projectId === latestStatus.current?.projectId) {
-          applyStatus(payload.status)
-        }
-      })
-        .then((dispose) => {
-          if (disposed) {
-            dispose()
-          } else {
-            unlisten = dispose
-          }
-        })
-        .catch(() => undefined)
-    }
+    document.addEventListener("visibilitychange", refreshOnFocus)
     return () => {
-      disposed = true
-      window.clearInterval(interval)
       if (focusTimeout !== null) {
         window.clearTimeout(focusTimeout)
       }
       window.removeEventListener("focus", refreshOnFocus)
-      document.removeEventListener("visibilitychange", watchOnVisibility)
-      unlisten?.()
-      invoke("unwatch_repository", { clientId }, { keepalive: true }).catch(
-        () => undefined,
-      )
+      document.removeEventListener("visibilitychange", refreshOnFocus)
     }
-  }, [applyStatus, refresh, repoPath])
+  }, [refresh])
 
   const setAutoFetch = useCallback(
     async (enabled: boolean) => {
-      const current = latestStatus.current
-      if (!current) {
+      if (!status) {
         return
       }
-      await saveSetting(autoFetchSetting(current.projectId), enabled)
+      await saveSetting(autoFetchSetting(status.projectId), enabled)
       setStatus((current) => current && { ...current, autoFetch: enabled })
       return refresh("focus").catch(() => undefined)
     },
-    [refresh],
+    [refresh, setStatus, status],
   )
 
   return { refresh, setAutoFetch, status }

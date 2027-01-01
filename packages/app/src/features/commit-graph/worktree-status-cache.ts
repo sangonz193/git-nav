@@ -6,7 +6,7 @@ import { invoke } from "@/lib/ipc"
 
 import { worktreeBranch } from "../working-tree/working-tree-state"
 
-export type WorktreeStatusScope = "all" | "current"
+export type WorktreeStatusScope = "all" | "current" | string[]
 type RefreshScope = WorktreeStatusScope | "project" | "repository"
 type Snapshot = {
   isLoaded: boolean
@@ -34,6 +34,7 @@ function createWorktreeStatusCache(repoPath: string) {
     stashes: [],
   }
   let diffSource = snapshot
+  let currentBranch: DiffSnapshot["currentBranch"]
   let diffSnapshot: DiffSnapshot = {
     currentBranch: undefined,
     defaultBranch: null,
@@ -41,7 +42,9 @@ function createWorktreeStatusCache(repoPath: string) {
     worktrees: [],
   }
   const listeners = new Set<() => void>()
-  const requests: Partial<Record<RefreshScope, Promise<string | null>>> = {}
+  const requests: Partial<
+    Record<Extract<RefreshScope, string>, Promise<string | null>>
+  > = {}
   let lastRequest: Promise<string | null> | undefined
 
   function getDiffSnapshot() {
@@ -74,10 +77,6 @@ function createWorktreeStatusCache(repoPath: string) {
     ) {
       remotes = repository.remotes
     }
-    const currentBranch =
-      repository ?
-        repository.currentBranch
-      : worktreeBranch(worktrees.find(({ path }) => path === repoPath) ?? {})
     const defaultBranch = repository?.defaultBranch ?? null
     if (
       currentBranch !== diffSnapshot.currentBranch ||
@@ -92,6 +91,11 @@ function createWorktreeStatusCache(repoPath: string) {
   }
 
   function publish(update: Partial<Snapshot>) {
+    if (update.repository) currentBranch = update.repository.currentBranch
+    const worktree = update.projectWorktrees?.find(
+      ({ path }) => path === repoPath,
+    )
+    if (worktree) currentBranch = worktreeBranch(worktree)
     snapshot = { ...snapshot, ...update }
     for (const listener of listeners) {
       listener()
@@ -124,11 +128,16 @@ function createWorktreeStatusCache(repoPath: string) {
       await loadRepository()
       return null
     }
+    const worktreePaths =
+      scope === "all" ? undefined
+      : scope === "current" ? [repoPath]
+      : scope
+    const isShownRead = !worktreePaths || worktreePaths.includes(repoPath)
     const [error] = await Promise.all([
       loadProject(),
       invoke("worktree_status", {
         repoPath,
-        worktreePaths: scope === "current" ? [repoPath] : undefined,
+        worktreePaths,
       })
         .then((statuses) => {
           if (scope === "all") {
@@ -144,10 +153,11 @@ function createWorktreeStatusCache(repoPath: string) {
           }
         })
         .catch(() => undefined),
-      loadRepository(),
-      invoke("stash_list", { repoPath })
-        .then((stashes) => publish({ stashes }))
-        .catch(() => undefined),
+      isShownRead && loadRepository(),
+      isShownRead &&
+        invoke("stash_list", { repoPath })
+          .then((stashes) => publish({ stashes }))
+          .catch(() => undefined),
     ])
     if (scope === "all" && !snapshot.isLoaded) {
       publish({ isLoaded: true })
@@ -164,21 +174,24 @@ function createWorktreeStatusCache(repoPath: string) {
         listeners.delete(listener)
       }
     },
-    refresh(scope: RefreshScope = "all", afterOperation = false) {
+    refresh(scope: RefreshScope = "all", requireFresh = false) {
+      // A read already under way may have looked at these paths before they changed.
+      const key = typeof scope === "string" ? scope : null
       const existing =
-        requests.all ??
-        (scope === "all" ? undefined : (requests.current ?? requests[scope]))
-      if (existing && !afterOperation) {
+        key &&
+        (requests.all ??
+          (key === "all" ? undefined : (requests.current ?? requests[key])))
+      if (existing && !requireFresh) {
         return existing
       }
       const request = (
         lastRequest ?
           lastRequest.then(() => load(scope))
         : load(scope)).finally(() => {
-        if (requests[scope] === request) delete requests[scope]
+        if (key && requests[key] === request) delete requests[key]
         if (lastRequest === request) lastRequest = undefined
       })
-      requests[scope] = request
+      if (key) requests[key] = request
       lastRequest = request
       return request
     },

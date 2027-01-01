@@ -1,13 +1,15 @@
+import type { CommandArgs } from "@workspace/ipc/commands"
 import type { CommitTuple } from "@workspace/ipc/generated/CommitTuple"
 import type { ConflictPrediction } from "@workspace/ipc/generated/ConflictPrediction"
 import type { FastForwardCandidate } from "@workspace/ipc/generated/FastForwardCandidate"
 import { jest, spyOn } from "bun:test"
 import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
-import { mockIPC } from "@tauri-apps/api/mocks"
-import type { IDockviewPanelProps } from "dockview-react"
+import { emit } from "@tauri-apps/api/event"
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
+import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react"
 import { type HTMLElement as TestElement, Window } from "happy-dom"
-import { act, useEffect, useState } from "react"
+import { act, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
@@ -128,7 +130,7 @@ const cleanupCandidate = {
   reasons: ["mergedIntoDefaultBranch"],
 }
 const noop = () => undefined
-const status = Promise.withResolvers<unknown[]>()
+let status = Promise.withResolvers<unknown[]>()
 const idle = {
   isRunning: false,
   completedAt: null,
@@ -227,6 +229,10 @@ let stashes =
 const streams: { id: number; reject: (error: string) => void }[] = []
 const graphReads: string[] = []
 const statusReads: string[] = []
+const statusPaths: (string[] | undefined)[] = []
+const fingerprintReads: string[] = []
+let fingerprint: string | Promise<string> = "unchanged"
+let pullRequestsVersion: string | null = null
 const undos: { finish: () => void; repoPath: string; updates: unknown }[] = []
 const done = { done: { hasMore: false } }
 const fastForwardUpdates = (operation: number) => [
@@ -267,6 +273,7 @@ const mockCommands = {
         }
       case "worktree_status":
         statusReads.push((args as { repoPath: string }).repoPath)
+        statusPaths.push((args as { worktreePaths?: string[] }).worktreePaths)
         if (undoing || choosingDefault || testingCleanup) return []
         if (testingMenus)
           return [
@@ -354,13 +361,16 @@ const mockCommands = {
         settingWrites.push(args as (typeof settingWrites)[number])
         return
       case "repository_fingerprint":
-        return "unchanged"
+        fingerprintReads.push((args as { repoPath: string }).repoPath)
+        return fingerprint
       case "watch_repository":
         return {
           projectId: repoPath,
           autoFetch: false,
           fetch: idle,
           pullRequests: idle,
+          pullRequestsVersion,
+          isWatchingFiles: browser || mode === "watched-files",
         }
       case "stream_commit_graph": {
         const { onBatch, repoPath } = args as {
@@ -512,9 +522,30 @@ if (browser) {
 
 const { createQueryClient } = await import("../../../lib/query-client")
 const { useGraphData } = await import("../use-graph-data")
+const { useRepositoryCheck } = await import("../use-repository-check")
 const { useBranchCleanup } = await import("../use-branch-cleanup")
 const { useBranchFastForward } = await import("../use-branch-fast-forward")
 const { REFS_ROW_HEIGHT } = await import("../commit-graph-view")
+
+const { RepositorySyncContext, WatchedProjectContext, useRepositoryWatch } =
+  await import("../use-repository-sync")
+
+function GraphWindow({
+  children,
+  path = repoPath,
+}: {
+  children: ReactNode
+  path?: string
+}) {
+  const { sync, watchedProject } = useRepositoryWatch(path, path, true, noop)
+  return (
+    <QueryClientProvider client={client}>
+      <WatchedProjectContext value={watchedProject}>
+        <RepositorySyncContext value={sync}>{children}</RepositorySyncContext>
+      </WatchedProjectContext>
+    </QueryClientProvider>
+  )
+}
 
 export function Harness() {
   const graph = useGraphData({ onError: noop, repoPath })
@@ -525,6 +556,7 @@ export function Harness() {
     <>
       <button onClick={cleanup.clean} />
       <button onClick={fastForward.fastForward} />
+      <button onClick={graph.refreshGraph} />
       <output>
         {cleanup.isPreviewPending || fastForward.isPreviewPending ?
           "loading"
@@ -560,9 +592,9 @@ async function waitForBadge(expected: string) {
 async function testBadges() {
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <Harness />
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   await waitForBadge("1")
@@ -590,7 +622,7 @@ async function testFastForwardPreview() {
     const preview = useBranchFastForward({
       cleanOptions,
       graphVersion,
-      pullRequestVersion: 0,
+      pullRequestVersion: null,
       onCompleted: noop,
       repoPath,
       worktreeState: null,
@@ -1415,11 +1447,11 @@ async function testRefresh() {
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <TooltipProvider>
           <CommitGraphPanel {...props} />
         </TooltipProvider>
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   if (draw) {
@@ -2003,6 +2035,7 @@ async function testRefresh() {
 }
 
 async function testBrowserWindows() {
+  const check = captureRepositoryCheck()
   const { sidebarProjectsOptions } =
     await import("../../workspace/use-workspace")
   let graph!: ReturnType<typeof useGraphData>
@@ -2035,11 +2068,14 @@ async function testBrowserWindows() {
 
   await act(async () =>
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <BrowserHarness />
-      </QueryClientProvider>,
+      </GraphWindow>,
     ),
   )
+  const initial = fingerprintReads.length
+  await act(async () => check.elapse())
+  assert.equal(fingerprintReads.length, initial + 1, "browsers keep polling")
   const { queryKey } = sidebarProjectsOptions
   client.setQueryData(queryKey, [])
   await act(async () => graph.refreshWorktreeStatus())
@@ -2120,11 +2156,11 @@ async function testWorktreeSelector() {
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <TooltipProvider>
           <CommitGraphPanel {...props} />
         </TooltipProvider>
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   await waitUntil(() => Boolean(trigger()))
@@ -2197,12 +2233,12 @@ async function renderUndoPanel() {
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <TooltipProvider>
           <Toaster />
           <Panel />
         </TooltipProvider>
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   const fastForward = "Fast-forward branches to the default branch"
@@ -2559,8 +2595,606 @@ async function testFailedBranchLookup() {
   await waitUntil(() => closed)
 }
 
+function captureIntervals() {
+  const intervals = new Map<number, () => void>()
+  spyOn(window, "setInterval").mockImplementation((callback, delay) => {
+    intervals.set(delay!, () => callback())
+    return setTimeout(noop)
+  })
+  return intervals
+}
+
+function captureRepositoryCheck(interval = 1_500) {
+  const setTimeout = window.setTimeout.bind(window)
+  let pending: { delay: number; run: () => void } | null = null
+  spyOn(window, "setTimeout").mockImplementation((callback, delay) => {
+    if (delay !== interval && delay !== interval * 6)
+      return setTimeout(callback, delay)
+    pending = { delay, run: () => callback() }
+    return setTimeout(noop)
+  })
+  return {
+    delay: () => pending?.delay ?? null,
+    elapse: () => {
+      const elapsed = pending
+      pending = null
+      elapsed?.run()
+    },
+  }
+}
+
+function HiddenTab({
+  api,
+  check,
+}: {
+  api: unknown
+  check: () => Promise<void>
+}) {
+  useRepositoryCheck({
+    check,
+    interval: 2_000,
+    isRelevant: () => true,
+    panel: api as DockviewPanelApi,
+  })
+  return null
+}
+
+async function testWatchWithoutGraph() {
+  const diffOnly = mode === "watch-diff-only"
+  const { WORKTREE_REF } = await import("@workspace/ipc/constants")
+  Object.assign(globalThis, {
+    Document: window.Document,
+    customElements: window.customElements,
+    MouseEvent: window.MouseEvent,
+    ShadowRoot: window.ShadowRoot,
+    SVGElement: window.SVGElement,
+    TouchEvent: window.TouchEvent,
+  })
+  mockWindows("main")
+  const preferences = await import("../../../lib/last-used-preferences")
+  spyOn(preferences, "useLastUsedPreferences").mockReturnValue([
+    { diff: {}, graph: {}, workingTree: {} },
+    noop,
+  ])
+  spyOn(
+    await import("../../../components/theme-provider"),
+    "useTheme",
+  ).mockReturnValue("light")
+  spyOn(
+    await import("../../diff/diff-file-row"),
+    "DiffWorkerPool",
+  ).mockReturnValue(<></>)
+  spyOn(window.document, "hasFocus").mockReturnValue(true)
+  const intervals = captureIntervals()
+  const check = captureRepositoryCheck(2_000)
+  let offline = false
+  let reads = 0
+  const checks = spyOn(
+    await import("../use-repository-check"),
+    "useRepositoryCheck",
+  )
+  const tree = spyOn(
+    await import("../../working-tree/working-tree-panel"),
+    "WorkingTreePanel",
+  )
+  const { RepositoryView } = await import("../../repository/repository-view")
+  const { REPOSITORY_LAYOUT_VERSION } =
+    await import("../../../lib/repository-layout")
+  const panel = (id: string, component: string) => ({
+    id,
+    contentComponent: component,
+    tabComponent: component,
+    params: {
+      name: "app",
+      path: component === "graph" ? worktree.path : repoPath,
+      ...(component === "diff" ?
+        { baseRef: "HEAD", headRef: WORKTREE_REF }
+      : {}),
+    },
+    title: component,
+  })
+  const panels =
+    diffOnly ?
+      { tree: panel("tree", "diff") }
+    : {
+        tree: panel("tree", "working-tree"),
+        diff: panel("diff", "diff"),
+        a: panel("a", "graph"),
+        b: panel("b", "graph"),
+      }
+  const watches: CommandArgs<"watch_repository">[] = []
+  let home = "/code/home"
+  const unwatch = Promise.withResolvers<void>()
+  const unwatched: string[] = []
+  const refresh = jest.fn()
+  mockIPC(
+    (command, args) => {
+      if (command === "project_layout")
+        return {
+          path: home,
+          layout: {
+            version: REPOSITORY_LAYOUT_VERSION,
+            layout: {
+              grid: {
+                root: {
+                  type: "branch",
+                  data: [
+                    {
+                      type: "leaf",
+                      data: {
+                        id: "1",
+                        views: Object.keys(panels),
+                        activeView: "tree",
+                      },
+                      size: 900,
+                    },
+                  ],
+                  size: 700,
+                },
+                height: 700,
+                width: 900,
+                orientation: "HORIZONTAL",
+              },
+              panels,
+            },
+          },
+        }
+      if (command === "project_by_id") {
+        if (offline) throw new Error("offline")
+        assert.deepEqual(args, { project: repoPath })
+        return { path: home }
+      }
+      if (command === "unwatch_repository") {
+        unwatched.push((args as { clientId: string }).clientId)
+        return unwatch.promise
+      }
+      if (command === "watch_repository") {
+        if (offline) throw new Error("offline")
+        const watch = args as (typeof watches)[number]
+        watches.push(watch)
+        if (watch.repoPath !== home) throw new Error("missing worktree")
+        return { projectId: repoPath, isWatchingFiles: true }
+      }
+      if (command === "compare_refs")
+        return { baseSha: "base", headSha: WORKTREE_REF, files: [] }
+      if (command === "working_tree_fingerprint") {
+        reads++
+        return "fingerprint"
+      }
+      if (command === "working_tree")
+        return {
+          branch: null,
+          headSha: null,
+          headMessage: null,
+          indexFingerprint: "index",
+          pendingOperation: null,
+          conflicted: [],
+          staged: [],
+          unstaged: [],
+        }
+      if (command === "refresh_repository") refresh()
+      if (command === "settings") return new Promise(noop)
+    },
+    { shouldMockEvents: true },
+  )
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <RepositoryView
+          onCloseRepository={noop}
+          onOpenedRepositoryShown={noop}
+          openedRepository={null}
+          project={repoPath}
+          registerLayoutFlush={() => noop}
+        />
+      </QueryClientProvider>,
+    ),
+  )
+  await waitUntil(() => reads > 0)
+  if (!diffOnly) {
+    const api = tree.mock.calls[0][0].containerApi
+    const fileRenders = () =>
+      checks.mock.calls.flatMap(([{ panel }]) => (panel ? [panel.id] : []))
+    const renders = fileRenders()
+    assert.deepEqual(new Set(renders), new Set(["tree", "diff"]))
+    await act(async () => intervals.get(20_000)!())
+    assert.deepEqual(
+      fileRenders(),
+      renders,
+      "renewing the graph watch leaves file tabs alone",
+    )
+    await act(async () => api.getPanel("diff")!.api.setActive())
+    const beforeReturn = reads
+    await act(async () => api.getPanel("tree")!.api.setActive())
+    assert.equal(
+      reads,
+      beforeReturn + 1,
+      "returning to the tree checks for missed edits",
+    )
+    await act(async () => api.getPanel("diff")!.api.close())
+    await act(async () => api.getPanel("a")!.api.close())
+    await act(async () =>
+      api.getPanel("b")!.api.updateParameters({ path: "/code/other" }),
+    )
+    assert.equal(watches.length, 2, "changing a tab path keeps the watch")
+    await act(async () => api.getPanel("b")!.api.close())
+  }
+  assert.deepEqual(new Set(watches.map((w) => w.repoPath)), new Set([home]))
+  assert.deepEqual(unwatched, [])
+  const initial = reads
+  await act(async () => check.elapse())
+  assert.equal(reads, initial, "a quiet tab stops polling")
+  await act(async () =>
+    emit("repository-changed", {
+      projectId: repoPath,
+      isShared: false,
+      worktreePaths: [repoPath],
+    }),
+  )
+  assert.equal(reads, initial + 1)
+  assert.deepEqual(
+    watches.map((w) => w.isVisible),
+    diffOnly ? [false] : [true, true, false],
+  )
+  await act(async () => {
+    window.dispatchEvent(new window.Event("focus"))
+    await Bun.sleep(200)
+  })
+  assert.equal(reads, initial + 2, "focus checks for missed edits")
+  assert.equal(refresh.mock.calls.length, 0)
+  offline = true
+  await act(async () => intervals.get(20_000)!())
+  await act(async () => check.elapse())
+  assert.equal(reads, initial + 3, "a failed renewal restores the timer")
+  offline = false
+  if (diffOnly) {
+    await act(async () => emit("close-tab"))
+    await act(async () => emit("reopen-tab"))
+    assert.deepEqual(unwatched, [watches[0].clientId])
+    assert.equal(watches.length, 1, "reopening waits for unregister")
+    home = "/code/remaining"
+    await act(async () => unwatch.resolve())
+    await act(async () => intervals.get(20_000)!())
+    const renewed = { ...watches[0], repoPath: home }
+    assert.deepEqual(watches, [watches[0], watches[0], renewed, renewed])
+    return
+  }
+  await act(async () => emit("reopen-tab"))
+  assert.equal(watches.length, 4)
+  assert.equal(watches.at(-1)?.isVisible, true)
+  assert.equal(watches.at(-1)?.repoPath, home)
+  assert.equal(new Set(watches.map((w) => w.clientId)).size, 1)
+}
+
+async function testWatchLifetime() {
+  const { useRepositorySync, useWatchedProject } =
+    await import("../use-repository-sync")
+  const intervals = captureIntervals()
+  const refresh = Promise.withResolvers<void>()
+  let offline = false
+  mockIPC(
+    async (command, args) => {
+      if (command === "unwatch_repository") return
+      if (command === "refresh_repository") await refresh.promise
+      if (command === "watch_repository" && offline) throw new Error("offline")
+      return {
+        projectId: (args as { repoPath: string }).repoPath,
+        isWatchingFiles: true,
+      }
+    },
+    { shouldMockEvents: true },
+  )
+
+  function Tab({ path }: { path: string }) {
+    const sync = useRepositorySync(path)
+    return (
+      <button onClick={() => void sync.refresh("manual")}>
+        {useWatchedProject()}
+      </button>
+    )
+  }
+  const render = (path: string, second = false) =>
+    act(async () =>
+      root.render(
+        <GraphWindow key={path} path={path}>
+          <Tab path={path} />
+          {second && <Tab path={path} />}
+        </GraphWindow>,
+      ),
+    )
+  await render(repoPath, true)
+  await render(repoPath)
+  assert.equal(container.textContent, repoPath, "one tab still watches")
+  await act(async () => container.querySelector("button")!.click())
+  await render("/next")
+  await act(async () => refresh.resolve())
+  assert.equal(container.textContent, "/next", "late refresh from the old tab")
+
+  offline = true
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(container.textContent, "", "a failed renewal restores polling")
+  offline = false
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(container.textContent, "/next")
+}
+
+async function testWatchRenewal() {
+  const { useWatchedProject } = await import("../use-repository-sync")
+  const intervals = captureIntervals()
+  const slow = Promise.withResolvers<void>()
+  const late = Promise.withResolvers<void>()
+  const registered = new Set<string>()
+  let calls = 0
+  mockIPC(
+    async (command, args) => {
+      const { clientId } = args as { clientId: string }
+      if (command === "unwatch_repository") return registered.delete(clientId)
+      if (command !== "watch_repository") return
+      const call = ++calls
+      if (call === 2) await slow.promise
+      if (call === 4) await late.promise
+      registered.add(clientId)
+      return { projectId: repoPath, isWatchingFiles: call !== 2 }
+    },
+    { shouldMockEvents: true },
+  )
+  function Tab() {
+    return useWatchedProject()
+  }
+  await act(async () =>
+    root.render(
+      <GraphWindow>
+        <Tab />
+      </GraphWindow>,
+    ),
+  )
+  const renew = () => act(async () => intervals.get(20_000)!())
+  await renew()
+  await renew()
+  assert.equal(calls, 3, "a hung renewal does not block the next interval")
+  await act(async () => slow.resolve())
+  assert.equal(container.textContent, repoPath, "the newer result wins")
+  await renew()
+  await act(async () => root.render(null))
+  assert.equal(registered.size, 0, "closing unregisters immediately")
+  await act(async () => late.resolve())
+  assert.equal(registered.size, 0, "a late watch is unregistered")
+}
+
+async function testWatchedFiles() {
+  const intervals = captureIntervals()
+  const hasFocus = spyOn(window.document, "hasFocus").mockReturnValue(true)
+  const other = "/code/feature"
+  const repositoryCheck = captureRepositoryCheck()
+  const tabCheck = Promise.withResolvers<void>()
+  const checkTab = jest.fn(() => tabCheck.promise)
+  let showTab: (event: { isVisible: boolean }) => void = noop
+  const tab = {
+    isVisible: false,
+    onDidVisibilityChange: (listener: typeof showTab) => {
+      showTab = listener
+      return { dispose() {} }
+    },
+  }
+  await act(async () =>
+    root.render(
+      <GraphWindow>
+        <Harness />
+        <HiddenTab api={tab} check={checkTab} />
+      </GraphWindow>,
+    ),
+  )
+  const reads = async (action: () => unknown) => {
+    statusPaths.length = 0
+    await act(async () => {
+      await action()
+      await Bun.sleep(5)
+    })
+    return [...statusPaths]
+  }
+  const change = (
+    worktreePaths: string[],
+    isShared = false,
+    projectId = repoPath,
+  ) =>
+    reads(() =>
+      emit("repository-changed", { projectId, worktreePaths, isShared }),
+    )
+  const tick = (count: number) =>
+    reads(async () => {
+      for (let index = 0; index < count; index++) {
+        intervals.get(10_000)!()
+        await Bun.sleep(0)
+      }
+    })
+  assert.deepEqual(statusPaths, [undefined])
+  assert.deepEqual(
+    await reads(() => status.resolve([])),
+    [undefined],
+    "the first watched read starts after the pending poll",
+  )
+
+  const { getWorktreeStatusCache } = await import("../worktree-status-cache")
+  await tick(59)
+  await change([repoPath])
+  status = Promise.withResolvers<unknown[]>()
+  void getWorktreeStatusCache(repoPath).refresh()
+  assert.deepEqual(await change([repoPath]), [])
+  await tick(1)
+  assert.deepEqual(
+    await reads(() => status.resolve([])),
+    [undefined],
+    "the periodic read covers changes reported during an earlier full read",
+  )
+
+  assert.deepEqual(await tick(5), [], "quiet worktrees are not read")
+  assert.deepEqual(await change([other], false, "/another"), [])
+  assert.deepEqual(await change([other]), [[other]])
+  assert.deepEqual(await change([], true), [[repoPath]])
+  assert.deepEqual(await change([other, repoPath]), [], "reads are spaced out")
+  assert.deepEqual(await tick(1), [[other, repoPath]])
+  assert.deepEqual(await change([other, repoPath]), [])
+  assert.deepEqual(await tick(5), [[repoPath]])
+  assert.deepEqual(await tick(1), [[other]])
+
+  await tick(6)
+  status = Promise.withResolvers<unknown[]>()
+  assert.deepEqual(await change([other]), [[other]])
+  for (let index = 0; index < 3; index++) {
+    await change([repoPath, other])
+    await tick(6)
+  }
+  assert.deepEqual(await reads(() => status.resolve([])), [[repoPath, other]])
+
+  hasFocus.mockReturnValue(false)
+  await tick(6)
+  assert.deepEqual(await change([repoPath]), [[repoPath]])
+  assert.deepEqual(await change([repoPath]), [])
+  assert.deepEqual(await tick(5), [])
+  assert.deepEqual(await tick(1), [[repoPath]])
+
+  hasFocus.mockReturnValue(true)
+  assert.deepEqual(
+    await reads(() => window.dispatchEvent(new window.Event("focus"))),
+    [[repoPath]],
+  )
+  assert.deepEqual(
+    await tick(60),
+    [undefined],
+    "every worktree is read at times",
+  )
+
+  const checks = async (action: () => unknown) => {
+    const before = fingerprintReads.length
+    await reads(action)
+    return fingerprintReads.length - before
+  }
+  await checks(repositoryCheck.elapse)
+  assert.equal(repositoryCheck.delay(), null, "a quiet repository has no timer")
+  assert.equal(await checks(() => change([repoPath])), 0)
+  assert.equal(await checks(() => change([], true)), 1)
+  assert.equal(await checks(() => change([], true)), 0, "checks are spaced out")
+  assert.equal(await checks(repositoryCheck.elapse), 1)
+  await checks(repositoryCheck.elapse)
+  assert.equal(repositoryCheck.delay(), null)
+
+  const pending = Promise.withResolvers<string>()
+  fingerprint = pending.promise
+  await change([], true)
+  await checks(repositoryCheck.elapse)
+  await reads(() => pending.reject(new Error("busy")))
+  fingerprint = "unchanged"
+  assert.equal(
+    await checks(repositoryCheck.elapse),
+    1,
+    "a failed check retries",
+  )
+  assert.equal(await checks(repositoryCheck.elapse), 0)
+  assert.equal(repositoryCheck.delay(), null)
+
+  const graphs = graphReads.length
+  fingerprint = "changed"
+  await change([], true)
+  assert.equal(graphReads.length, graphs + 1)
+
+  assert.equal(checkTab.mock.calls.length, 0, "a hidden tab checks nothing")
+  tab.isVisible = true
+  await reads(() => showTab(tab))
+  assert.equal(checkTab.mock.calls.length, 1)
+  tab.isVisible = false
+  showTab(tab)
+  tab.isVisible = true
+  showTab(tab)
+  assert.equal(checkTab.mock.calls.length, 1, "checks do not overlap")
+  await reads(() => tabCheck.resolve())
+  assert.equal(
+    checkTab.mock.calls.length,
+    2,
+    "returning to the tab queues a fresh check",
+  )
+
+  const inFlight = Promise.withResolvers<string>()
+  fingerprint = inFlight.promise
+  const focus = () => window.dispatchEvent(new window.Event("focus"))
+  assert.equal(await checks(focus), 1)
+  fingerprint = "edited while away"
+  assert.equal(await checks(focus), 0)
+  assert.equal(await checks(repositoryCheck.elapse), 0)
+  await reads(() => inFlight.resolve("changed"))
+  assert.equal(
+    graphReads.length,
+    graphs + 2,
+    "returning catches the missed edit",
+  )
+  assert.equal(await checks(repositoryCheck.elapse), 0)
+  assert.equal(repositoryCheck.delay(), null)
+}
+
+async function testUnfocusedPolling() {
+  const intervals = captureIntervals()
+  const repositoryCheck = captureRepositoryCheck()
+  const hasFocus = spyOn(window.document, "hasFocus")
+  const reads = async (log: string[], delay: number, ticks = 6) => {
+    const before = log.length
+    for (let tick = 0; tick < ticks; tick++)
+      await act(async () => {
+        intervals.get(delay)!()
+        await Bun.sleep(0)
+      })
+    return log.length - before
+  }
+  status.resolve([])
+  await act(async () =>
+    root.render(
+      <GraphWindow>
+        <Harness />
+      </GraphWindow>,
+    ),
+  )
+  await waitForBadge("1")
+
+  const checks = async (log: string[]) => {
+    const before = log.length
+    await act(async () => {
+      repositoryCheck.elapse()
+      await Bun.sleep(5)
+    })
+    return log.length - before
+  }
+  for (const [focused, expected, delay] of [
+    [true, 6, 1_500],
+    [false, 1, 9_000],
+  ] as const) {
+    hasFocus.mockReturnValue(focused)
+    assert.equal(await checks(fingerprintReads), 1)
+    assert.equal(repositoryCheck.delay(), delay)
+    assert.equal(await reads(statusReads, 10_000), expected)
+  }
+
+  fingerprint = "changed"
+  assert.equal(await checks(graphReads), 1)
+  assert.equal(await checks(graphReads), 0)
+
+  await act(async () => container.querySelectorAll("button")[2].click())
+  fingerprint = "changed again"
+  assert.equal(await checks(graphReads), 1, "a change right after a refresh")
+
+  const syncs = cleanupReads
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(cleanupReads, syncs, "a sync that found nothing new")
+  pullRequestsVersion = "1"
+  await act(async () => intervals.get(20_000)!())
+  assert.equal(cleanupReads, syncs + 1)
+}
+
 try {
-  if (mode === "compare-picker") await testComparePicker()
+  if (mode === "unfocused-polling") await testUnfocusedPolling()
+  else if (mode === "watch-without-graph" || mode === "watch-diff-only")
+    await testWatchWithoutGraph()
+  else if (mode === "watch-lifetime") await testWatchLifetime()
+  else if (mode === "watch-renewal") await testWatchRenewal()
+  else if (mode === "watched-files") await testWatchedFiles()
+  else if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()
   else if (choosingDefault) await testRepositoryDefault()
   else if (testingCleanup) await testBranchCleanupSelection()

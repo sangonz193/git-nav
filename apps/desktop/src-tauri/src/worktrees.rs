@@ -163,7 +163,7 @@ pub(crate) fn pending_operation(worktree: &str) -> Option<PendingOperation> {
 }
 
 pub(crate) fn worktree_is_dirty(worktree: &str) -> Result<bool, String> {
-    let output = git_output_allow_empty(worktree, &["status", "--porcelain", "--untracked-files=no"])?;
+    let output = git_output_allow_empty(worktree, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"])?;
     Ok(!output.trim().is_empty())
 }
 
