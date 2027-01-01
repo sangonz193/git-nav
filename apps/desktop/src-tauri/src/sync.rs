@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter};
 use crate::file_watch::FileWatch;
 use crate::git::{git_output_allow_empty, git_result, project_id};
 use crate::process::external_command;
+use crate::projects::project_with_id;
 use crate::pull_requests::{
     github_repositories, pull_request_database, pull_request_database_path, stored_version, sync_pull_requests, GithubRepository,
     RateLimit, SyncFailure, RATE_LIMIT_RESERVE,
@@ -211,11 +212,6 @@ impl Repository {
         self.watchers.values().any(|watcher| watcher.is_visible)
     }
 
-    /// The worktree most recently watched, which is as good as any for reaching the shared remotes.
-    fn repo_path(&self) -> Option<String> {
-        self.watchers.values().max_by_key(|watcher| watcher.seen_at).map(|watcher| watcher.repo_path.clone())
-    }
-
     fn status(&self, project_id: &str, auto_fetch: bool, is_desktop: bool) -> SyncStatus {
         SyncStatus {
             project_id: project_id.to_string(),
@@ -268,10 +264,16 @@ fn emit_synced(project_id: &str, kind: SyncKind, status: SyncStatus) {
 /// Makes sure `kind` has run recently enough, running it when not and otherwise joining a run in
 /// progress. Answers with the outcome of the run this call waited on, or the stored one when nothing needed
 /// doing.
-fn ensure_fresh(project_id: &str, repo_path: &str, kind: SyncKind, freshness: Freshness) -> Result<(), String> {
-    ensure_fresh_with(lock_registry(), project_id, kind, freshness, || match kind {
-        SyncKind::Fetch => fetch_remotes(project_id, repo_path, freshness == Freshness::Now),
-        SyncKind::PullRequests => sync_github(repo_path),
+fn ensure_fresh(project_id: &str, repo_path: Option<&str>, kind: SyncKind, freshness: Freshness) -> Result<(), String> {
+    ensure_fresh_with(lock_registry(), project_id, kind, freshness, || {
+        let run = |path: &str| match kind {
+            SyncKind::Fetch => fetch_remotes(project_id, path, freshness == Freshness::Now),
+            SyncKind::PullRequests => sync_github(path),
+        };
+        match repo_path {
+            Some(path) => run(path),
+            None => project_with_id(project_id).map_or_else(Outcome::failed, |project| run(&project.path)),
+        }
     })
 }
 
@@ -555,39 +557,30 @@ fn watched_projects(registry: &Registry) -> BTreeSet<String> {
 fn tick() {
     let settings = load_settings().unwrap_or_default();
     let now = Instant::now();
-    let due: Vec<(String, String, SyncKind)> = {
+    let mut due = Vec::new();
+    {
         let mut registry = lock_registry();
         prune_watchers(&mut registry, now);
         registry.repositories.retain(|_, repository| !repository.watchers.is_empty() || repository.fetch.is_running || repository.pull_requests.is_running);
-        registry
-            .repositories
-            .iter()
-            .filter(|(_, repository)| repository.has_visible_watcher())
-            .filter_map(|(project_id, repository)| repository.repo_path().map(|path| (project_id, path, repository)))
-            .flat_map(|(project_id, repo_path, repository)| {
-                let mut due = Vec::new();
-                if !repository.pull_requests.is_fresh(Freshness::Within(PULL_REQUEST_INTERVAL), now)
-                    && !repository.pull_requests.is_running
-                {
-                    due.push((project_id.clone(), repo_path.clone(), SyncKind::PullRequests));
+        for (project_id, repository) in &registry.repositories {
+            if !repository.has_visible_watcher() {
+                continue;
+            }
+            for (kind, interval) in [(SyncKind::PullRequests, PULL_REQUEST_INTERVAL), (SyncKind::Fetch, FETCH_INTERVAL)] {
+                if kind == SyncKind::Fetch && !auto_fetch_enabled(&settings, project_id) {
+                    continue;
                 }
-                if auto_fetch_enabled(&settings, project_id)
-                    && !repository.fetch.is_fresh(Freshness::Within(FETCH_INTERVAL), now)
-                    && !repository.fetch.is_running
-                {
-                    due.push((project_id.clone(), repo_path, SyncKind::Fetch));
+                let track = repository.track(kind);
+                let freshness = Freshness::Within(interval);
+                if !track.is_running && !track.is_fresh(freshness, now) {
+                    due.push((project_id.clone(), kind, freshness));
                 }
-                due
-            })
-            .collect()
-    };
-    for (project_id, repo_path, kind) in due {
-        let interval = match kind {
-            SyncKind::Fetch => FETCH_INTERVAL,
-            SyncKind::PullRequests => PULL_REQUEST_INTERVAL,
-        };
+            }
+        }
+    }
+    for (project_id, kind, freshness) in due {
         let _ = thread::Builder::new().name(format!("repository-sync-{kind:?}")).spawn(move || {
-            let _ = ensure_fresh(&project_id, &repo_path, kind, Freshness::Within(interval));
+            let _ = ensure_fresh(&project_id, None, kind, freshness);
         });
     }
 }
@@ -640,8 +633,8 @@ pub(crate) fn refresh(repo_path: &str, reason: SyncReason, is_desktop: bool) -> 
             Freshness::Within(FOCUS_PULL_REQUEST_MAX_AGE),
         ),
     };
-    let fetched = fetch.map(|freshness| ensure_fresh(&project_id, repo_path, SyncKind::Fetch, freshness));
-    let synced = ensure_fresh(&project_id, repo_path, SyncKind::PullRequests, pull_requests);
+    let fetched = fetch.map(|freshness| ensure_fresh(&project_id, Some(repo_path), SyncKind::Fetch, freshness));
+    let synced = ensure_fresh(&project_id, Some(repo_path), SyncKind::PullRequests, pull_requests);
     if reason == SyncReason::Manual {
         if let Some(Err(error)) = fetched {
             return Err(error);
@@ -1140,6 +1133,39 @@ mod tests {
     }
 
     #[test]
+    fn timed_sync_uses_a_remaining_worktree_after_the_registered_one_is_deleted() {
+        use crate::git::git_output;
+        use crate::test_support::{remove_scratch_repository, rerun_with_explicit_bare_repositories, scratch_repository};
+
+        if rerun_with_explicit_bare_repositories("sync::tests::timed_sync_uses_a_remaining_worktree_after_the_registered_one_is_deleted") {
+            return;
+        }
+        let (path, git) = scratch_repository("timed-sync");
+        let bare = format!("{path}/origin.git");
+        let registered = format!("{path}/first");
+        let remaining = format!("{path}/second");
+        git(&["commit", "--quiet", "--allow-empty", "-m", "initial"]);
+        git(&["clone", "--bare", "--quiet", &path, &bare]);
+        git(&["--git-dir", &bare, "worktree", "add", "--quiet", &registered, "main"]);
+        git(&["--git-dir", &bare, "worktree", "add", "--quiet", "--detach", &remaining]);
+        let id = watch(&registered, "window", true, true).unwrap().project_id;
+        remove_scratch_repository(&registered);
+        assert_eq!(watch(&registered, "window", true, true).unwrap().project_id, id);
+
+        git(&["commit", "--quiet", "--allow-empty", "-m", "upstream"]);
+        ensure_fresh(&id, None, SyncKind::Fetch, Freshness::Within(FETCH_INTERVAL)).unwrap();
+        let upstream = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(git_output(&remaining, &["rev-parse", "FETCH_HEAD"]), Some(upstream));
+
+        remove_scratch_repository(&remaining);
+        assert!(ensure_fresh(&id, None, SyncKind::PullRequests, Freshness::Within(PULL_REQUEST_INTERVAL)).is_err());
+        let repository = lock_registry().repositories.remove(&id).unwrap();
+        assert_eq!(repository.pull_requests.failures, 1);
+        assert!(repository.pull_requests.succeeded_at.is_none());
+        remove_scratch_repository(&path);
+    }
+
+    #[test]
     fn watchers_expire_when_they_stop_renewing() {
         let mut registry = Registry::default();
         let now = Instant::now();
@@ -1163,6 +1189,5 @@ mod tests {
         assert_eq!(repository.watchers.len(), 1);
         assert!(repository.watchers.contains_key("live"));
         assert!(!repository.has_visible_watcher());
-        assert_eq!(repository.repo_path().as_deref(), Some("/b"));
     }
 }
