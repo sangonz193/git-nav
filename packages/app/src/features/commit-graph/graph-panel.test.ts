@@ -46,6 +46,8 @@ const modes = [
   "unfocused-polling",
   "watched-files",
   "watch-lifetime",
+  "watch-without-graph",
+  "watch-diff-only",
 ]
 
 test.each([...modes, ...renameModes])(

@@ -1,3 +1,4 @@
+import type { CommandArgs } from "@workspace/ipc/commands"
 import type { CommitTuple } from "@workspace/ipc/generated/CommitTuple"
 import type { ConflictPrediction } from "@workspace/ipc/generated/ConflictPrediction"
 import type { FastForwardCandidate } from "@workspace/ipc/generated/FastForwardCandidate"
@@ -5,10 +6,10 @@ import { jest, spyOn } from "bun:test"
 import assert from "node:assert/strict"
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query"
 import { emit } from "@tauri-apps/api/event"
-import { mockIPC } from "@tauri-apps/api/mocks"
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react"
 import { type HTMLElement as TestElement, Window } from "happy-dom"
-import { act, useEffect, useState } from "react"
+import { act, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
@@ -369,7 +370,7 @@ const mockCommands = {
           fetch: idle,
           pullRequests: idle,
           pullRequestsVersion,
-          isWatchingFiles: mode === "watched-files",
+          isWatchingFiles: browser || mode === "watched-files",
         }
       case "stream_commit_graph": {
         const { onBatch, repoPath } = args as {
@@ -526,6 +527,26 @@ const { useBranchCleanup } = await import("../use-branch-cleanup")
 const { useBranchFastForward } = await import("../use-branch-fast-forward")
 const { REFS_ROW_HEIGHT } = await import("../commit-graph-view")
 
+const { RepositorySyncContext, WatchedProjectContext, useRepositoryWatch } =
+  await import("../use-repository-sync")
+
+function GraphWindow({
+  children,
+  path = repoPath,
+}: {
+  children: ReactNode
+  path?: string
+}) {
+  const { sync, watchedProject } = useRepositoryWatch(path, path, true, noop)
+  return (
+    <QueryClientProvider client={client}>
+      <WatchedProjectContext value={watchedProject}>
+        <RepositorySyncContext value={sync}>{children}</RepositorySyncContext>
+      </WatchedProjectContext>
+    </QueryClientProvider>
+  )
+}
+
 export function Harness() {
   const graph = useGraphData({ onError: noop, repoPath })
   const options = { ...graph, cleanOptions, repoPath }
@@ -571,9 +592,9 @@ async function waitForBadge(expected: string) {
 async function testBadges() {
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <Harness />
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   await waitForBadge("1")
@@ -1426,11 +1447,11 @@ async function testRefresh() {
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <TooltipProvider>
           <CommitGraphPanel {...props} />
         </TooltipProvider>
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   if (draw) {
@@ -2014,6 +2035,7 @@ async function testRefresh() {
 }
 
 async function testBrowserWindows() {
+  const check = captureRepositoryCheck()
   const { sidebarProjectsOptions } =
     await import("../../workspace/use-workspace")
   let graph!: ReturnType<typeof useGraphData>
@@ -2046,11 +2068,14 @@ async function testBrowserWindows() {
 
   await act(async () =>
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <BrowserHarness />
-      </QueryClientProvider>,
+      </GraphWindow>,
     ),
   )
+  const initial = fingerprintReads.length
+  await act(async () => check.elapse())
+  assert.equal(fingerprintReads.length, initial + 1, "browsers keep polling")
   const { queryKey } = sidebarProjectsOptions
   client.setQueryData(queryKey, [])
   await act(async () => graph.refreshWorktreeStatus())
@@ -2131,11 +2156,11 @@ async function testWorktreeSelector() {
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <TooltipProvider>
           <CommitGraphPanel {...props} />
         </TooltipProvider>
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   await waitUntil(() => Boolean(trigger()))
@@ -2208,12 +2233,12 @@ async function renderUndoPanel() {
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <TooltipProvider>
           <Toaster />
           <Panel />
         </TooltipProvider>
-      </QueryClientProvider>,
+      </GraphWindow>,
     )
   })
   const fastForward = "Fast-forward branches to the default branch"
@@ -2579,11 +2604,12 @@ function captureIntervals() {
   return intervals
 }
 
-function captureRepositoryCheck() {
+function captureRepositoryCheck(interval = 1_500) {
   const setTimeout = window.setTimeout.bind(window)
   let pending: { delay: number; run: () => void } | null = null
   spyOn(window, "setTimeout").mockImplementation((callback, delay) => {
-    if (delay !== 1_500 && delay !== 9_000) return setTimeout(callback, delay)
+    if (delay !== interval && delay !== interval * 6)
+      return setTimeout(callback, delay)
     pending = { delay, run: () => callback() }
     return setTimeout(noop)
   })
@@ -2611,6 +2637,233 @@ function HiddenTab({
     panel: api as DockviewPanelApi,
   })
   return null
+}
+
+async function testWatchWithoutGraph() {
+  const diffOnly = mode === "watch-diff-only"
+  const { WORKTREE_REF } = await import("@workspace/ipc/constants")
+  Object.assign(globalThis, {
+    Document: window.Document,
+    customElements: window.customElements,
+    MouseEvent: window.MouseEvent,
+    ShadowRoot: window.ShadowRoot,
+    SVGElement: window.SVGElement,
+    TouchEvent: window.TouchEvent,
+  })
+  mockWindows("main")
+  const preferences = await import("../../../lib/last-used-preferences")
+  spyOn(preferences, "useLastUsedPreferences").mockReturnValue([
+    { diff: {}, graph: {}, workingTree: {} },
+    noop,
+  ])
+  spyOn(
+    await import("../../../components/theme-provider"),
+    "useTheme",
+  ).mockReturnValue("light")
+  spyOn(
+    await import("../../diff/diff-file-row"),
+    "DiffWorkerPool",
+  ).mockReturnValue(<></>)
+  spyOn(window.document, "hasFocus").mockReturnValue(true)
+  const intervals = captureIntervals()
+  const check = captureRepositoryCheck(2_000)
+  let offline = false
+  let reads = 0
+  const checks = spyOn(
+    await import("../use-repository-check"),
+    "useRepositoryCheck",
+  )
+  const tree = spyOn(
+    await import("../../working-tree/working-tree-panel"),
+    "WorkingTreePanel",
+  )
+  const { RepositoryView } = await import("../../repository/repository-view")
+  const { REPOSITORY_LAYOUT_VERSION } =
+    await import("../../../lib/repository-layout")
+  const panel = (id: string, component: string) => ({
+    id,
+    contentComponent: component,
+    tabComponent: component,
+    params: {
+      name: "app",
+      path: component === "graph" ? worktree.path : repoPath,
+      ...(component === "diff" ?
+        { baseRef: "HEAD", headRef: WORKTREE_REF }
+      : {}),
+    },
+    title: component,
+  })
+  const panels =
+    diffOnly ?
+      { tree: panel("tree", "diff") }
+    : {
+        tree: panel("tree", "working-tree"),
+        diff: panel("diff", "diff"),
+        a: panel("a", "graph"),
+        b: panel("b", "graph"),
+      }
+  const watches: CommandArgs<"watch_repository">[] = []
+  let home = "/code/home"
+  const unwatch = Promise.withResolvers<void>()
+  const unwatched: string[] = []
+  const refresh = jest.fn()
+  mockIPC(
+    (command, args) => {
+      if (command === "project_layout")
+        return {
+          path: home,
+          layout: {
+            version: REPOSITORY_LAYOUT_VERSION,
+            layout: {
+              grid: {
+                root: {
+                  type: "branch",
+                  data: [
+                    {
+                      type: "leaf",
+                      data: {
+                        id: "1",
+                        views: Object.keys(panels),
+                        activeView: "tree",
+                      },
+                      size: 900,
+                    },
+                  ],
+                  size: 700,
+                },
+                height: 700,
+                width: 900,
+                orientation: "HORIZONTAL",
+              },
+              panels,
+            },
+          },
+        }
+      if (command === "project_by_id") {
+        if (offline) throw new Error("offline")
+        assert.deepEqual(args, { project: repoPath })
+        return { path: home }
+      }
+      if (command === "unwatch_repository") {
+        unwatched.push((args as { clientId: string }).clientId)
+        return unwatch.promise
+      }
+      if (command === "watch_repository") {
+        if (offline) throw new Error("offline")
+        const watch = args as (typeof watches)[number]
+        watches.push(watch)
+        if (watch.repoPath !== home) throw new Error("missing worktree")
+        return { projectId: repoPath, isWatchingFiles: true }
+      }
+      if (command === "compare_refs")
+        return { baseSha: "base", headSha: WORKTREE_REF, files: [] }
+      if (command === "working_tree_fingerprint") {
+        reads++
+        return "fingerprint"
+      }
+      if (command === "working_tree")
+        return {
+          branch: null,
+          headSha: null,
+          headMessage: null,
+          indexFingerprint: "index",
+          pendingOperation: null,
+          conflicted: [],
+          staged: [],
+          unstaged: [],
+        }
+      if (command === "refresh_repository") refresh()
+      if (command === "settings") return new Promise(noop)
+    },
+    { shouldMockEvents: true },
+  )
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <RepositoryView
+          onCloseRepository={noop}
+          onOpenedRepositoryShown={noop}
+          openedRepository={null}
+          project={repoPath}
+          registerLayoutFlush={() => noop}
+        />
+      </QueryClientProvider>,
+    ),
+  )
+  await waitUntil(() => reads > 0)
+  if (!diffOnly) {
+    const api = tree.mock.calls[0][0].containerApi
+    const fileRenders = () =>
+      checks.mock.calls.flatMap(([{ panel }]) => (panel ? [panel.id] : []))
+    const renders = fileRenders()
+    assert.deepEqual(new Set(renders), new Set(["tree", "diff"]))
+    await act(async () => intervals.get(20_000)!())
+    assert.deepEqual(
+      fileRenders(),
+      renders,
+      "renewing the graph watch leaves file tabs alone",
+    )
+    await act(async () => api.getPanel("diff")!.api.setActive())
+    const beforeReturn = reads
+    await act(async () => api.getPanel("tree")!.api.setActive())
+    assert.equal(
+      reads,
+      beforeReturn + 1,
+      "returning to the tree checks for missed edits",
+    )
+    await act(async () => api.getPanel("diff")!.api.close())
+    await act(async () => api.getPanel("a")!.api.close())
+    await act(async () =>
+      api.getPanel("b")!.api.updateParameters({ path: "/code/other" }),
+    )
+    assert.equal(watches.length, 2, "changing a tab path keeps the watch")
+    await act(async () => api.getPanel("b")!.api.close())
+  }
+  assert.deepEqual(new Set(watches.map((w) => w.repoPath)), new Set([home]))
+  assert.deepEqual(unwatched, [])
+  const initial = reads
+  await act(async () => check.elapse())
+  assert.equal(reads, initial, "a quiet tab stops polling")
+  await act(async () =>
+    emit("repository-changed", {
+      projectId: repoPath,
+      isShared: false,
+      worktreePaths: [repoPath],
+    }),
+  )
+  assert.equal(reads, initial + 1)
+  assert.deepEqual(
+    watches.map((w) => w.isVisible),
+    diffOnly ? [false] : [true, true, false],
+  )
+  await act(async () => {
+    window.dispatchEvent(new window.Event("focus"))
+    await Bun.sleep(200)
+  })
+  assert.equal(reads, initial + 2, "focus checks for missed edits")
+  assert.equal(refresh.mock.calls.length, 0)
+  offline = true
+  await act(async () => intervals.get(20_000)!())
+  await act(async () => check.elapse())
+  assert.equal(reads, initial + 3, "a failed renewal restores the timer")
+  offline = false
+  if (diffOnly) {
+    await act(async () => emit("close-tab"))
+    await act(async () => emit("reopen-tab"))
+    assert.deepEqual(unwatched, [watches[0].clientId])
+    assert.equal(watches.length, 1, "reopening waits for unregister")
+    home = "/code/remaining"
+    await act(async () => unwatch.resolve())
+    await act(async () => intervals.get(20_000)!())
+    const renewed = { ...watches[0], repoPath: home }
+    assert.deepEqual(watches, [watches[0], watches[0], renewed, renewed])
+    return
+  }
+  await act(async () => emit("reopen-tab"))
+  assert.equal(watches.length, 4)
+  assert.equal(watches.at(-1)?.isVisible, true)
+  assert.equal(watches.at(-1)?.repoPath, home)
+  assert.equal(new Set(watches.map((w) => w.clientId)).size, 1)
 }
 
 async function testWatchLifetime() {
@@ -2643,10 +2896,10 @@ async function testWatchLifetime() {
   const render = (path: string, second = false) =>
     act(async () =>
       root.render(
-        <>
-          <Tab key={path} path={path} />
+        <GraphWindow key={path} path={path}>
+          <Tab path={path} />
           {second && <Tab path={path} />}
-        </>,
+        </GraphWindow>,
       ),
     )
   await render(repoPath, true)
@@ -2682,10 +2935,10 @@ async function testWatchedFiles() {
   }
   await act(async () =>
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <Harness />
         <HiddenTab api={tab} check={checkTab} />
-      </QueryClientProvider>,
+      </GraphWindow>,
     ),
   )
   const reads = async (action: () => unknown) => {
@@ -2850,9 +3103,9 @@ async function testUnfocusedPolling() {
   status.resolve([])
   await act(async () =>
     root.render(
-      <QueryClientProvider client={client}>
+      <GraphWindow>
         <Harness />
-      </QueryClientProvider>,
+      </GraphWindow>,
     ),
   )
   await waitForBadge("1")
@@ -2893,6 +3146,8 @@ async function testUnfocusedPolling() {
 
 try {
   if (mode === "unfocused-polling") await testUnfocusedPolling()
+  else if (mode === "watch-without-graph" || mode === "watch-diff-only")
+    await testWatchWithoutGraph()
   else if (mode === "watch-lifetime") await testWatchLifetime()
   else if (mode === "watched-files") await testWatchedFiles()
   else if (mode === "compare-picker") await testComparePicker()
