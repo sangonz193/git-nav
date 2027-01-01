@@ -207,6 +207,18 @@ export function chipBody(chip: RowChip, { inMenu = false } = {}) {
         </span>
         {end && <span className="flex-none">{end}</span>}
       </span>
+      {(StateIcon || counts) && (
+        <span
+          className={cn(
+            "commit-ref-remote-state ml-[2px] inline-flex flex-none items-center gap-[2px] self-center",
+            CHIP_METADATA,
+            state === "gone" ? "text-[#fbbf24]" : "text-muted-foreground",
+          )}
+        >
+          {StateIcon && <StateIcon className="size-[12px]" />}
+          {counts}
+        </span>
+      )}
       {ref?.pullRequests.map((pullRequest) => (
         <span
           className={cn(
@@ -226,18 +238,6 @@ export function chipBody(chip: RowChip, { inMenu = false } = {}) {
           {`#${pullRequest.number}`}
         </span>
       ))}
-      {(StateIcon || counts) && (
-        <span
-          className={cn(
-            "commit-ref-remote-state ml-[2px] inline-flex flex-none items-center gap-[2px] self-center",
-            CHIP_METADATA,
-            state === "gone" ? "text-[#fbbf24]" : "text-muted-foreground",
-          )}
-        >
-          {StateIcon && <StateIcon className="size-[12px]" />}
-          {counts}
-        </span>
-      )}
       {inMenu && chip.kind === "stash" && (
         <>
           {chip.entry.message && (

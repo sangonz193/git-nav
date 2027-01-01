@@ -1083,6 +1083,10 @@ async function testChipTypeahead(row: TestElement) {
   const name = `${wideWorktree.branch}, checked out here and in the ${copyWorktree.name} worktree`
   const chip = row.querySelector<TestElement>(`button[aria-label="${name}"]`)!
   await waitUntil(() => Boolean(chip.querySelector(".commit-ref-pull-request")))
+  assert.ok(
+    chip.querySelector(".commit-ref-remote-state + .commit-ref-pull-request"),
+    "the remote state sits beside the branch name, ahead of the pull request",
+  )
   const status = [
     `${wideWorktree.name} is the worktree shown here`,
     `${copyWorktree.name}: Currently rebasing, 1 changed`,
