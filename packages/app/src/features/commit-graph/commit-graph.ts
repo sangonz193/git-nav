@@ -943,7 +943,7 @@ export function remoteState({
   if (kind === "remote" || remote || tracksRemote) {
     return "pushed"
   }
-  // A pull request raised from a branch of this name means it may well have been pushed.
+  // A pull request can only come from a pushed branch, whatever its upstream says.
   return sync && !sync.upstream && pullRequests.length === 0 ? "unpushed" : null
 }
 
@@ -1068,6 +1068,10 @@ export function chipStatus(chip: RowChip) {
   )
 }
 
+function stillDescribes(ref: string) {
+  return ({ movedOnRefs }: BranchPullRequest) => !movedOnRefs.includes(ref)
+}
+
 function branchPullRequests(
   branch: string,
   upstream: string | null,
@@ -1160,7 +1164,7 @@ export function displayRefs(
         sync?.upstream ?? tracking?.ref ?? null,
         remotes,
         pullRequests,
-      ),
+      ).filter(stillDescribes(`refs/heads/${branch}`)),
       remote: tracking?.remote ?? null,
       sync,
       tracksRemote: Boolean(sync?.upstream && remoteOf(sync.upstream, remotes)),
@@ -1178,7 +1182,12 @@ export function displayRefs(
       label: name,
       checkedOut,
       kind,
-      pullRequests: isRemote ? (pullRequests?.get(name) ?? []) : [],
+      pullRequests:
+        isRemote ?
+          (pullRequests?.get(name) ?? []).filter(
+            stillDescribes(`refs/remotes/${name}`),
+          )
+        : [],
       // Null for a ref whose remote is no longer configured, which leaves nothing to push to.
       remote: isRemote ? remoteOf(name, remotes) : null,
       sync: null,

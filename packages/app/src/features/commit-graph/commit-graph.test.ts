@@ -361,6 +361,7 @@ describe("displayRefs with other remotes", () => {
         remote: "origin",
         host: "github.com",
         repository: "owner/repo",
+        movedOnRefs: [],
         number: 1,
         state: "open",
         title: "",
@@ -436,6 +437,7 @@ describe("pairing a branch with its upstream", () => {
     remote: "origin",
     host: "github.com",
     repository: "owner/repo",
+    movedOnRefs: [],
     number,
     state: "open" as const,
     title: "",
@@ -1188,6 +1190,7 @@ describe("branch sync", () => {
           remote: "origin",
           host: "github.com",
           repository: "octocat/hello-world",
+          movedOnRefs: [],
           number: 12,
           state: "open",
           title: "Add the thing",
@@ -1225,6 +1228,7 @@ describe("branch pull requests", () => {
     remote: "origin",
     host: "github.com",
     repository: "octocat/hello-world",
+    movedOnRefs: [],
     number: 12,
     state: "open",
     title: "Add the thing",
@@ -1244,6 +1248,28 @@ describe("branch pull requests", () => {
     expect(pullRequestLabel(refs[0])).toBe("#12")
     expect(pullRequestDescription(refs[0].pullRequests[0])).toBe(
       "github.com/octocat/hello-world#12 Open · Add the thing",
+    )
+  })
+
+  test("drops a closed pull request from the refs that have moved on from it", () => {
+    const refs = (movedOnRefs: string[]) =>
+      displayRefs(["refs/heads/feature"], {
+        pullRequests: pullRequests(
+          pullRequest({ state: "merged", movedOnRefs }),
+        ),
+      }).concat(
+        displayRefs(["refs/remotes/origin/feature"], {
+          pullRequests: pullRequests(
+            pullRequest({ state: "merged", movedOnRefs }),
+          ),
+        }),
+      )
+    expect(refs(["refs/heads/feature"]).map(pullRequestLabel)).toEqual([
+      null,
+      "#12",
+    ])
+    expect(refs(["refs/remotes/origin/feature"]).map(pullRequestLabel)).toEqual(
+      ["#12", null],
     )
   })
 
@@ -1718,6 +1744,7 @@ describe("chipDescription", () => {
           remote: "origin",
           host: "github.com",
           repository: "org/app",
+          movedOnRefs: [],
           number: 7,
           state: "draft",
           title: "Feature",
@@ -1791,6 +1818,7 @@ describe("chipStatus", () => {
     remote: "origin",
     host: "github.com",
     repository: "org/app",
+    movedOnRefs: [],
     number: 7,
     state: "open" as const,
     title: "Feature",

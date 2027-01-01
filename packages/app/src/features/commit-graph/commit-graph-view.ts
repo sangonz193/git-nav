@@ -120,7 +120,11 @@ export function branchFilterMetadataKey(
         .map(([ref, requests]) => [
           ref,
           // Untracked branches can inherit a PR when remote URLs agree.
-          requests.map(({ state, url }) => [state, url]),
+          requests.map(({ state, movedOnRefs, url }) => [
+            state,
+            url,
+            movedOnRefs,
+          ]),
         ]),
   ])
 }

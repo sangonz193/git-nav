@@ -107,7 +107,10 @@ export function createRepository(path: string) {
     remoteRefs: new Map<string, Map<string, string>>(),
     unfetchedCommits: new Set<string>(),
     pullRequests: new Array<
-      BranchPullRequest & { headSha: string; mergeCommitSha: string | null }
+      Omit<BranchPullRequest, "movedOnRefs"> & {
+        headSha: string
+        mergeCommitSha: string | null
+      }
     >(),
     defaultBranch: null as string | null,
   }

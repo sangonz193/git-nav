@@ -175,6 +175,7 @@ const pullRequest = {
   state: "open",
   host: "github.com",
   repository: "org/app",
+  movedOnRefs: [],
   title: "Feature",
   url: "https://github.com/org/app/pull/1",
 }
