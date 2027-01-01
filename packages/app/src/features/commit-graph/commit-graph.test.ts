@@ -1146,7 +1146,7 @@ describe("branch sync", () => {
 
   test("shows no counts when a branch matches its upstream", () => {
     const synced = ref(sync())
-    expect(remoteState(synced)).toBe("pushed")
+    expect(remoteState(synced)).toBe("synced")
     expect(syncCounts(synced)).toBe(null)
     expect(syncDescription(synced)).toBe("In sync with origin/feature")
   })
@@ -1175,7 +1175,7 @@ describe("branch sync", () => {
       ["refs/heads/feature", "refs/remotes/origin/feature"],
       { branchSync: new Map([["feature", sync({ upstream: null })]]) },
     )
-    expect(remoteState(paired)).toBe("pushed")
+    expect(remoteState(paired)).toBe("synced")
     expect(syncDescription(paired)).toBe(
       "Same commit as origin/feature, no upstream set",
     )

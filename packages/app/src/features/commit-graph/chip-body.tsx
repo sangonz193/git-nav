@@ -215,7 +215,7 @@ export function chipBody(chip: RowChip, { inMenu = false } = {}) {
             state === "gone" ? "text-[#fbbf24]" : "text-muted-foreground",
           )}
         >
-          {StateIcon && <StateIcon className="size-[12px]" />}
+          {StateIcon && <StateIcon className="size-[14px]" />}
           {counts}
         </span>
       )}

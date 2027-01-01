@@ -17,6 +17,7 @@ import {
   ArrowUpFromLine,
   Cloud,
   CloudAlert,
+  CloudCheck,
   CloudOff,
   Copy,
   GitBranch,
@@ -118,6 +119,7 @@ export const CHIP_ICONS = {
 }
 export const REMOTE_STATE_ICONS = {
   pushed: Cloud,
+  synced: CloudCheck,
   unpushed: CloudOff,
   gone: CloudAlert,
 }

@@ -60,7 +60,7 @@ export type DisplayRef = {
   worktrees: RowWorktree[]
 }
 
-export type RemoteState = "pushed" | "unpushed" | "gone"
+export type RemoteState = "pushed" | "synced" | "unpushed" | "gone"
 
 export const REF_LABELS = {
   branch: "Branch",
@@ -126,7 +126,7 @@ const CHIP_CHARACTER_WIDTH = 6.1
 const CHIP_HEAD_WIDTH = 34
 const CHIP_ICON_WIDTH = 15
 // The cloud and the gaps before it and its counts.
-const CHIP_REMOTE_STATE_WIDTH = 19
+const CHIP_REMOTE_STATE_WIDTH = 21
 // The divider and its padding, the state glyph and the gap after it, none of which depend on the number.
 const CHIP_PULL_REQUEST_WIDTH = 21
 // A pull request number and a sync label are both drawn a size below the ref name they follow.
@@ -930,18 +930,16 @@ export function pullRequestDescription(pullRequest: BranchPullRequest) {
   return `${pullRequest.host}/${pullRequest.repository}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]} · ${pullRequest.title}`
 }
 
-export function remoteState({
-  kind,
-  pullRequests,
-  remote,
-  sync,
-  tracksRemote,
-}: DisplayRef): RemoteState | null {
+export function remoteState(ref: DisplayRef): RemoteState | null {
+  const { kind, pullRequests, remote, sync, tracksRemote } = ref
   if (sync?.isGone) {
     return "gone"
   }
-  if (kind === "remote" || remote || tracksRemote) {
+  if (kind === "remote") {
     return "pushed"
+  }
+  if (remote || tracksRemote) {
+    return syncCounts(ref) ? "pushed" : "synced"
   }
   // A pull request can only come from a pushed branch, whatever its upstream says.
   return sync && !sync.upstream && pullRequests.length === 0 ? "unpushed" : null
