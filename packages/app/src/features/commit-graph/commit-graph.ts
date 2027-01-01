@@ -934,7 +934,7 @@ export function remoteState(ref: DisplayRef) {
     return tracksRemote ? "gone" : null
   }
   if (kind === "remote") {
-    return "pushed"
+    return remote ? "pushed" : null
   }
   if (remote || tracksRemote) {
     return syncCounts(ref) ? "pushed" : "synced"

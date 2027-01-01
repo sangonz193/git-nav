@@ -1216,6 +1216,13 @@ describe("branch sync", () => {
     expect(remoteState(remote)).toBe("pushed")
   })
 
+  test("claims no remote for a ref whose remote is not configured", () => {
+    const [orphaned] = displayRefs(["refs/remotes/pr/110"], {
+      remotes: ["origin"],
+    })
+    expect(remoteState(orphaned)).toBe(null)
+  })
+
   test("reports no state without sync data", () => {
     expect(remoteState(ref(null))).toBe(null)
     expect(syncCounts(ref(null))).toBe(null)
