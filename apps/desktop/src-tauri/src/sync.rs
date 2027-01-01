@@ -1148,9 +1148,9 @@ mod tests {
         git(&["clone", "--bare", "--quiet", &path, &bare]);
         git(&["--git-dir", &bare, "worktree", "add", "--quiet", &registered, "main"]);
         git(&["--git-dir", &bare, "worktree", "add", "--quiet", "--detach", &remaining]);
-        let id = watch(&registered, "window", true, true).unwrap().project_id;
+        let id = watch(&registered, "window", false, true).unwrap().project_id;
         remove_scratch_repository(&registered);
-        assert_eq!(watch(&registered, "window", true, true).unwrap().project_id, id);
+        assert_eq!(watch(&registered, "window", false, true).unwrap().project_id, id);
 
         git(&["commit", "--quiet", "--allow-empty", "-m", "upstream"]);
         ensure_fresh(&id, None, SyncKind::Fetch, Freshness::Within(FETCH_INTERVAL)).unwrap();
