@@ -60,8 +60,6 @@ export type DisplayRef = {
   worktrees: RowWorktree[]
 }
 
-export type RemoteState = "pushed" | "synced" | "gone"
-
 export const REF_LABELS = {
   branch: "Branch",
   remote: "Remote branch",
@@ -930,10 +928,10 @@ export function pullRequestDescription(pullRequest: BranchPullRequest) {
   return `${pullRequest.host}/${pullRequest.repository}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]} · ${pullRequest.title}`
 }
 
-export function remoteState(ref: DisplayRef): RemoteState | null {
+export function remoteState(ref: DisplayRef) {
   const { kind, remote, sync, tracksRemote } = ref
   if (sync?.isGone) {
-    return "gone"
+    return tracksRemote ? "gone" : null
   }
   if (kind === "remote") {
     return "pushed"
@@ -955,12 +953,19 @@ export function syncCounts({ sync }: DisplayRef) {
   return counts.length > 0 ? counts.join(" ") : null
 }
 
-export function syncDescription({ pullRequests, remote, sync }: DisplayRef) {
+export function syncDescription({
+  pullRequests,
+  remote,
+  sync,
+  tracksRemote,
+}: DisplayRef) {
   if (!sync) {
     return null
   }
   if (sync.isGone) {
-    return "Upstream gone from the remote"
+    return tracksRemote ?
+        "Upstream gone from the remote"
+      : `Upstream ${sync.upstream} is gone`
   }
   if (!sync.upstream) {
     if (remote) {

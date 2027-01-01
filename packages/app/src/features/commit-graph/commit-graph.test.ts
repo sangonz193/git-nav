@@ -1206,6 +1206,9 @@ describe("branch sync", () => {
     const stacked = ref(sync({ ahead: 1, upstream: "main" }))
     expect(remoteState(stacked)).toBe(null)
     expect(syncCounts(stacked)).toBe("↑1")
+    const orphaned = ref(sync({ isGone: true, upstream: "main" }))
+    expect(remoteState(orphaned)).toBe(null)
+    expect(syncDescription(orphaned)).toBe("Upstream main is gone")
   })
 
   test("marks a remote branch as being on the remote", () => {
