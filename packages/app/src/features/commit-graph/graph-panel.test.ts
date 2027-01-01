@@ -46,6 +46,7 @@ const modes = [
   "unfocused-polling",
   "watched-files",
   "watch-lifetime",
+  "watch-renewal",
   "watch-without-graph",
   "watch-diff-only",
 ]

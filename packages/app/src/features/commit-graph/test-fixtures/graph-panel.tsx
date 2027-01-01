@@ -2918,6 +2918,49 @@ async function testWatchLifetime() {
   assert.equal(container.textContent, "/next")
 }
 
+async function testWatchRenewal() {
+  const { useWatchedProject } = await import("../use-repository-sync")
+  const intervals = captureIntervals()
+  const slow = Promise.withResolvers<void>()
+  const late = Promise.withResolvers<void>()
+  const registered = new Set<string>()
+  let calls = 0
+  mockIPC(
+    async (command, args) => {
+      const { clientId } = args as { clientId: string }
+      if (command === "unwatch_repository") return registered.delete(clientId)
+      if (command !== "watch_repository") return
+      const call = ++calls
+      if (call === 2) await slow.promise
+      if (call === 4) await late.promise
+      registered.add(clientId)
+      return { projectId: repoPath, isWatchingFiles: call !== 2 }
+    },
+    { shouldMockEvents: true },
+  )
+  function Tab() {
+    return useWatchedProject()
+  }
+  await act(async () =>
+    root.render(
+      <GraphWindow>
+        <Tab />
+      </GraphWindow>,
+    ),
+  )
+  const renew = () => act(async () => intervals.get(20_000)!())
+  await renew()
+  await renew()
+  assert.equal(calls, 3, "a hung renewal does not block the next interval")
+  await act(async () => slow.resolve())
+  assert.equal(container.textContent, repoPath, "the newer result wins")
+  await renew()
+  await act(async () => root.render(null))
+  assert.equal(registered.size, 0, "closing unregisters immediately")
+  await act(async () => late.resolve())
+  assert.equal(registered.size, 0, "a late watch is unregistered")
+}
+
 async function testWatchedFiles() {
   const intervals = captureIntervals()
   const hasFocus = spyOn(window.document, "hasFocus").mockReturnValue(true)
@@ -3149,6 +3192,7 @@ try {
   else if (mode === "watch-without-graph" || mode === "watch-diff-only")
     await testWatchWithoutGraph()
   else if (mode === "watch-lifetime") await testWatchLifetime()
+  else if (mode === "watch-renewal") await testWatchRenewal()
   else if (mode === "watched-files") await testWatchedFiles()
   else if (mode === "compare-picker") await testComparePicker()
   else if (mode === "failed-branch-lookup") await testFailedBranchLookup()

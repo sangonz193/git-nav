@@ -39,49 +39,61 @@ export function useRepositoryWatch(
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [watchedProject, setWatchedProject] = useState<string | null>(null)
   const [clientId] = useState(createClientId)
-  const pending = useRef(Promise.resolve())
+  const unregistering = useRef(Promise.resolve())
+  const active = useRef(false)
   const watching = repoPath !== null
+
+  const unwatch = useCallback(() => {
+    unregistering.current = unregistering.current.then(async () => {
+      await invoke(
+        "unwatch_repository",
+        { clientId },
+        { keepalive: true },
+      ).catch(() => undefined)
+    })
+  }, [clientId])
 
   useEffect(() => {
     if (!watching) return
+    active.current = true
     return () => {
+      active.current = false
       setWatchedProject(null)
       setStatus(null)
-      pending.current = pending.current.then(async () => {
-        await invoke(
-          "unwatch_repository",
-          { clientId },
-          { keepalive: true },
-        ).catch(() => undefined)
-      })
+      unwatch()
     }
-  }, [clientId, watching])
+  }, [unwatch, watching])
 
   useEffect(() => {
     if (!repoPath) return
     let disposed = false
+    let latest = 0
     const watch = () => {
-      pending.current = pending.current.then(async () => {
-        if (disposed) return
+      const request = ++latest
+      const current = () => !disposed && request === latest
+      void unregistering.current.then(async () => {
+        if (!current()) return
         try {
           const next = await invoke("watch_repository", {
             clientId,
             isVisible: hasGraph && !document.hidden,
             repoPath,
           })
-          if (!disposed) {
+          if (current()) {
             if (hasGraph) setStatus(next)
             setWatchedProject(
               isDesktop && next.isWatchingFiles ? next.projectId : null,
             )
           }
         } catch {
-          if (disposed) return
+          if (!current()) return
           setWatchedProject(null)
           const home = await invoke("project_by_id", { project }).catch(
             () => null,
           )
-          if (!disposed && home) setRepositoryPath(home.path)
+          if (current() && home) setRepositoryPath(home.path)
+        } finally {
+          if (!active.current) unwatch()
         }
       })
     }
@@ -93,7 +105,7 @@ export function useRepositoryWatch(
       window.clearInterval(interval)
       document.removeEventListener("visibilitychange", watch)
     }
-  }, [clientId, hasGraph, project, repoPath, setRepositoryPath])
+  }, [clientId, hasGraph, project, repoPath, setRepositoryPath, unwatch])
 
   useEffect(() => {
     if (!isDesktop || !hasGraph) return
