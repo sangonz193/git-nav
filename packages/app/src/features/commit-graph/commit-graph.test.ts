@@ -1239,6 +1239,18 @@ describe("branch sync", () => {
     expect(remoteState(tracking("main", "origin/main"))).toBe("synced")
   })
 
+  test("leaves the default branch its own chip beside a branch started from it", () => {
+    const labels = (refs: string[]) =>
+      displayRefs(["refs/remotes/origin/main", ...refs], {
+        branchSync: new Map([
+          ["x", sync({ branch: "x", upstream: "origin/main" })],
+        ]),
+        defaultBranch: "refs/remotes/origin/main",
+      }).map((ref) => ref.label)
+    expect(labels(["refs/heads/x"])).toEqual(["x", "origin/main"])
+    expect(labels(["refs/heads/x", "refs/heads/main"])).toEqual(["x", "main"])
+  })
+
   test("marks a remote branch as being on the remote", () => {
     const [remote] = displayRefs(["refs/remotes/origin/feature"])
     expect(remoteState(remote)).toBe("pushed")

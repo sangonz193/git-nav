@@ -1160,7 +1160,13 @@ export function displayRefs(
     }
     const sync = branchSync?.get(branch) ?? null
     const tracking = trackedRemote(branch, remoteRefs, remotes, sync)
-    if (tracking) {
+    const tracksDefault =
+      isDefaultBranch(
+        `refs/remotes/${sync?.upstream}`,
+        defaultBranch,
+        remotes,
+      ) && !isDefaultBranch(`refs/heads/${branch}`, defaultBranch, remotes)
+    if (tracking && !tracksDefault) {
       pairedRemoteRefs.add(tracking.ref)
     }
     result.push({
@@ -1176,12 +1182,7 @@ export function displayRefs(
       ).filter(stillDescribes(`refs/heads/${branch}`)),
       remote: tracking?.remote ?? null,
       sync,
-      tracksDefault:
-        isDefaultBranch(
-          `refs/remotes/${sync?.upstream}`,
-          defaultBranch,
-          remotes,
-        ) && !isDefaultBranch(`refs/heads/${branch}`, defaultBranch, remotes),
+      tracksDefault,
       tracksRemote: Boolean(sync?.upstream && remoteOf(sync.upstream, remotes)),
       worktrees: worktrees.filter((worktree) => worktree.branch === branch),
     })
