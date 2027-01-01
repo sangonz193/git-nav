@@ -420,6 +420,7 @@ export function useViewConfig() {
 export type ChipContext = {
   branchSync: Map<string, BranchSync>
   chipKinds: Record<ChipKind, boolean>
+  defaultBranch: string | null
   filters: BranchFilters
   pullRequests: Map<string, BranchPullRequest[]>
   remotes: string[] | undefined
@@ -484,6 +485,7 @@ export function commitChips(
   {
     branchSync,
     chipKinds,
+    defaultBranch,
     filters,
     pullRequests,
     remotes,
@@ -494,6 +496,7 @@ export function commitChips(
   const worktrees = worktreesByHead.get(commit.hash) ?? []
   const refs = displayRefs(commit.refs, {
     branchSync,
+    defaultBranch,
     pullRequests,
     remotes,
     worktrees,

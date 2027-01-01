@@ -229,6 +229,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: "origin",
         sync: null,
+        tracksDefault: false,
         tracksRemote: false,
         worktrees: [],
       },
@@ -267,6 +268,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: null,
         sync: null,
+        tracksDefault: false,
         tracksRemote: false,
         worktrees: [],
       },
@@ -283,6 +285,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: "origin",
         sync: null,
+        tracksDefault: false,
         tracksRemote: false,
         worktrees: [],
       },
@@ -299,6 +302,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: null,
         sync: null,
+        tracksDefault: false,
         tracksRemote: false,
         worktrees: [],
       },
@@ -310,6 +314,7 @@ describe("displayRefs", () => {
         pullRequests: [],
         remote: null,
         sync: null,
+        tracksDefault: false,
         tracksRemote: false,
         worktrees: [],
       },
@@ -1209,6 +1214,29 @@ describe("branch sync", () => {
     const orphaned = ref(sync({ isGone: true, upstream: "main" }))
     expect(remoteState(orphaned)).toBe(null)
     expect(syncDescription(orphaned)).toBe("Upstream main is gone")
+  })
+
+  test("shows no cloud on a branch that tracks the default branch under another name", () => {
+    const tracking = (
+      branch: string,
+      upstream: string,
+      overrides: Partial<BranchSync> = {},
+    ) =>
+      displayRefs([`refs/heads/${branch}`], {
+        branchSync: new Map([
+          [branch, sync({ branch, upstream, ...overrides })],
+        ]),
+        defaultBranch: "refs/remotes/origin/main",
+      })[0]
+    const started = tracking("x", "origin/main", { ahead: 2 })
+    expect(remoteState(started)).toBe(null)
+    expect(syncCounts(started)).toBe("↑2")
+    expect(syncDescription(started)).toBe("origin/main: 2 ahead")
+    expect(remoteState(tracking("x", "origin/main", { isGone: true }))).toBe(
+      "gone",
+    )
+    expect(remoteState(tracking("x", "origin/y"))).toBe("synced")
+    expect(remoteState(tracking("main", "origin/main"))).toBe("synced")
   })
 
   test("marks a remote branch as being on the remote", () => {

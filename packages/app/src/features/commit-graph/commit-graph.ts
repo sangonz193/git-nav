@@ -6,6 +6,7 @@ import type { PendingOperation } from "@workspace/ipc/generated/PendingOperation
 import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
 import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
 import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import { isDefaultBranch } from "../diff/diff-title"
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 
 export type Commit = {
@@ -55,6 +56,9 @@ export type DisplayRef = {
   // For a remote ref, the remote it lives on. For a local branch, the remote it is paired with, if any.
   remote: string | null
   sync: BranchSync | null
+  // True when the upstream is the default branch under another name, which is where the branch started and
+  // not a copy of it.
+  tracksDefault: boolean
   // False when the upstream is another local branch.
   tracksRemote: boolean
   worktrees: RowWorktree[]
@@ -77,6 +81,7 @@ export type RowChip =
 
 export type DisplayRefOptions = {
   branchSync?: Map<string, BranchSync>
+  defaultBranch?: string | null
   pullRequests?: Map<string, BranchPullRequest[]>
   remotes?: string[]
   worktrees?: RowWorktree[]
@@ -929,14 +934,14 @@ export function pullRequestDescription(pullRequest: BranchPullRequest) {
 }
 
 export function remoteState(ref: DisplayRef) {
-  const { kind, remote, sync, tracksRemote } = ref
+  const { kind, remote, sync, tracksDefault, tracksRemote } = ref
   if (sync?.isGone) {
     return tracksRemote ? "gone" : null
   }
   if (kind === "remote") {
     return remote ? "pushed" : null
   }
-  if (remote || tracksRemote) {
+  if (!tracksDefault && (remote || tracksRemote)) {
     return syncCounts(ref) ? "pushed" : "synced"
   }
   return null
@@ -1134,6 +1139,7 @@ export function displayRefs(
   refs: string[],
   {
     branchSync,
+    defaultBranch = null,
     pullRequests,
     remotes = DEFAULT_REMOTES,
     worktrees = [],
@@ -1170,6 +1176,12 @@ export function displayRefs(
       ).filter(stillDescribes(`refs/heads/${branch}`)),
       remote: tracking?.remote ?? null,
       sync,
+      tracksDefault:
+        isDefaultBranch(
+          `refs/remotes/${sync?.upstream}`,
+          defaultBranch,
+          remotes,
+        ) && !isDefaultBranch(`refs/heads/${branch}`, defaultBranch, remotes),
       tracksRemote: Boolean(sync?.upstream && remoteOf(sync.upstream, remotes)),
       worktrees: worktrees.filter((worktree) => worktree.branch === branch),
     })
@@ -1194,6 +1206,7 @@ export function displayRefs(
       // Null for a ref whose remote is no longer configured, which leaves nothing to push to.
       remote: isRemote ? remoteOf(name, remotes) : null,
       sync: null,
+      tracksDefault: false,
       tracksRemote: false,
       worktrees: [],
     })

@@ -60,6 +60,7 @@ function context(overrides: Partial<ChipContext> = {}): ChipContext {
   return {
     branchSync: new Map(),
     chipKinds: DEFAULT_VIEW_CONFIG.chipKinds,
+    defaultBranch: null,
     filters: DEFAULT_BRANCH_FILTERS,
     pullRequests: new Map(),
     remotes: ["origin"],

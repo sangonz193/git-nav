@@ -516,6 +516,7 @@ function CommitGraphPanelContent({
     () => ({
       branchSync,
       chipKinds: config.chipKinds,
+      defaultBranch: repository?.defaultBranch ?? null,
       filters,
       pullRequests,
       remotes,
@@ -528,6 +529,7 @@ function CommitGraphPanelContent({
       filters,
       pullRequests,
       remotes,
+      repository?.defaultBranch,
       stashesByBase,
       worktreesByHead,
     ],
