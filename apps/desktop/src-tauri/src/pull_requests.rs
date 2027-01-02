@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, collections::HashSet, io::ErrorKind, path::PathBuf, process::Command, sync::{Arc, Mutex, OnceLock}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use crate::process::{external_command, output_with_timeout};
 use crate::storage::data_dir;
-use crate::git::git_output_allow_empty;
+use crate::cleanup::git_is_ancestor;
+use crate::git::{git_output_allow_empty, git_output_bytes_allow_empty, git_ref_lines};
 
 const PAGE_SIZE: usize = 100;
 const HEAD_REPOSITORY_BATCH_SIZE: usize = 10;
@@ -69,6 +70,10 @@ pub(crate) struct BranchPullRequest {
     state: PullRequestState,
     title: String,
     url: String,
+    #[serde(skip)]
+    head_sha: String,
+    // Refs of the branch holding commits this closed pull request never had, so it no longer describes them.
+    moved_on_refs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -758,13 +763,13 @@ fn pull_request_rank(state: PullRequestState) -> u8 {
     }
 }
 
-pub(crate) type PullRequestRow = (String, i64, String, bool, Option<String>, String);
+pub(crate) type PullRequestRow = (String, i64, String, bool, Option<String>, String, String);
 
 // A branch name outlives the pull requests raised from it, so the one it is marked with is whichever is still
 // open, and failing that the newest one that closed.
 fn rank_branch_pull_requests(host: &str, repository: &str, remote: &str, rows: Vec<PullRequestRow>) -> Vec<BranchPullRequest> {
     let mut best: HashMap<String, BranchPullRequest> = HashMap::new();
-    for (branch, number, state, is_draft, merged_at, title) in rows {
+    for (branch, number, state, is_draft, merged_at, title, head_sha) in rows {
         let state = pull_request_state(&state, is_draft, merged_at.as_deref());
         if best.get(&branch).is_some_and(|current| {
             (pull_request_rank(current.state), current.number) > (pull_request_rank(state), number)
@@ -781,11 +786,55 @@ fn rank_branch_pull_requests(host: &str, repository: &str, remote: &str, rows: V
             state,
             title,
             url,
+            head_sha,
+            moved_on_refs: Vec::new(),
         });
     }
     let mut pull_requests: Vec<_> = best.into_values().collect();
     pull_requests.sort_by(|a, b| a.branch.cmp(&b.branch));
     pull_requests
+}
+
+type RefTip = (String, String);
+
+// Keyed by the remote ref a branch tracks, or by its own name when it tracks nothing.
+fn ref_tips(repo_path: &str) -> Result<HashMap<String, Vec<RefTip>>, String> {
+    let output = git_output_bytes_allow_empty(
+        repo_path,
+        &["for-each-ref", "--format=%(refname)%09%(objectname)%09%(upstream)", "refs/heads", "refs/remotes"],
+    )?;
+    let mut tips: HashMap<String, Vec<RefTip>> = HashMap::new();
+    for line in git_ref_lines(&output) {
+        let mut fields = line.split('\t');
+        let (Some(name), Some(tip)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let tracked = fields.next().filter(|upstream| !upstream.is_empty()).unwrap_or(name);
+        tips.entry(tracked.to_string()).or_default().push((name.to_string(), tip.to_string()));
+    }
+    Ok(tips)
+}
+
+fn mark_moved_on_refs(repo_path: &str, pull_requests: &mut [BranchPullRequest]) -> Result<(), String> {
+    let tips = ref_tips(repo_path)?;
+    for pull_request in pull_requests {
+        if matches!(pull_request.state, PullRequestState::Open | PullRequestState::Draft) {
+            continue;
+        }
+        let BranchPullRequest { branch, remote, head_sha: head, .. } = &*pull_request;
+        let carriers: Vec<_> = [format!("refs/remotes/{remote}/{branch}"), format!("refs/heads/{branch}")]
+            .iter()
+            .filter_map(|name| tips.get(name))
+            .flatten()
+            .collect();
+        pull_request.moved_on_refs = carriers
+            .into_iter()
+            // Git errors when the head was never fetched, which confirms nothing about the branch.
+            .filter(|(_, tip)| tip != head && git_is_ancestor(repo_path, tip, head) == Ok(false))
+            .map(|(name, _)| name.clone())
+            .collect();
+    }
+    Ok(())
 }
 
 fn pull_requests_by_branch(repo_path: &str, database_path: PathBuf) -> Result<Vec<BranchPullRequest>, String> {
@@ -797,7 +846,7 @@ fn pull_requests_by_branch(repo_path: &str, database_path: PathBuf) -> Result<Ve
     let mut statement = connection
         .prepare(
             "
-            SELECT head_ref, number, state, is_draft, merged_at, title, head_repository
+            SELECT head_ref, number, state, is_draft, merged_at, title, head_repository, head_sha
             FROM pull_requests
             WHERE host = ?1 AND repository = ?2 AND head_ref IS NOT NULL
             ",
@@ -818,6 +867,7 @@ fn pull_requests_by_branch(repo_path: &str, database_path: PathBuf) -> Result<Ve
                     row.get::<_, bool>(3)?,
                     row.get::<_, Option<String>>(4)?,
                     row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                    row.get::<_, String>(7)?,
                 )))
             })
             .map_err(|error| error.to_string())?
@@ -832,6 +882,7 @@ fn pull_requests_by_branch(repo_path: &str, database_path: PathBuf) -> Result<Ve
             pull_requests.extend(rank_branch_pull_requests(host, repository, remote, matching_rows));
         }
     }
+    mark_moved_on_refs(repo_path, &mut pull_requests)?;
     Ok(pull_requests)
 }
 
@@ -847,6 +898,7 @@ pub(crate) async fn branch_pull_requests(repo_path: String) -> Result<Vec<Branch
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::git_output;
 
     #[test]
     fn parses_github_remote_urls() {
@@ -1764,9 +1816,9 @@ mod tests {
     #[test]
     fn marks_a_branch_with_the_pull_request_that_is_still_open() {
         let rows = vec![
-            ("feature".to_string(), 1, "closed".to_string(), false, Some("2026-01-01T00:00:00Z".to_string()), "Merged".to_string()),
-            ("feature".to_string(), 2, "open".to_string(), true, None, "Draft".to_string()),
-            ("feature".to_string(), 3, "closed".to_string(), false, None, "Abandoned".to_string()),
+            ("feature".to_string(), 1, "closed".to_string(), false, Some("2026-01-01T00:00:00Z".to_string()), "Merged".to_string(), "abc".to_string()),
+            ("feature".to_string(), 2, "open".to_string(), true, None, "Draft".to_string(), "abc".to_string()),
+            ("feature".to_string(), 3, "closed".to_string(), false, None, "Abandoned".to_string(), "abc".to_string()),
         ];
 
         let pull_requests = rank_branch_pull_requests("github.com", "octocat/hello-world", "origin", rows);
@@ -1783,6 +1835,8 @@ mod tests {
                 state: PullRequestState::Draft,
                 title: "Draft".to_string(),
                 url: "https://github.com/octocat/hello-world/pull/2".to_string(),
+                head_sha: "abc".to_string(),
+                moved_on_refs: Vec::new(),
             }]
         );
     }
@@ -1790,14 +1844,88 @@ mod tests {
     #[test]
     fn falls_back_to_the_newest_merged_pull_request_of_a_branch() {
         let rows = vec![
-            ("feature".to_string(), 4, "closed".to_string(), false, Some("2026-01-01T00:00:00Z".to_string()), "First".to_string()),
-            ("feature".to_string(), 7, "closed".to_string(), false, Some("2026-02-01T00:00:00Z".to_string()), "Second".to_string()),
-            ("feature".to_string(), 9, "closed".to_string(), false, None, "Closed".to_string()),
+            ("feature".to_string(), 4, "closed".to_string(), false, Some("2026-01-01T00:00:00Z".to_string()), "First".to_string(), "abc".to_string()),
+            ("feature".to_string(), 7, "closed".to_string(), false, Some("2026-02-01T00:00:00Z".to_string()), "Second".to_string(), "abc".to_string()),
+            ("feature".to_string(), 9, "closed".to_string(), false, None, "Closed".to_string(), "abc".to_string()),
         ];
 
         let pull_requests = rank_branch_pull_requests("github.com", "octocat/hello-world", "origin", rows);
 
         assert_eq!(pull_requests[0].number, 7);
         assert_eq!(pull_requests[0].state, PullRequestState::Merged);
+    }
+
+    #[test]
+    fn leaves_a_closed_pull_request_behind_once_its_branch_has_new_commits() {
+        use crate::test_support::{remove_scratch_repository, scratch_repository};
+
+        let (path, run) = scratch_repository("pr-moved-on");
+        let commit = |message: &str| {
+            run(&["commit", "--allow-empty", "-m", message]);
+            git_output(&path, &["rev-parse", "HEAD"]).unwrap()
+        };
+        run(&["remote", "add", "origin", "https://github.com/octocat/hello-world.git"]);
+        commit("root");
+        run(&["branch", "-M", "main"]);
+        run(&["checkout", "-b", "merged"]);
+        commit("behind");
+        run(&["branch", "behind"]);
+        run(&["branch", "unfetched"]);
+        let merged = commit("merged head");
+        run(&["update-ref", "refs/remotes/origin/merged", &merged]);
+        run(&["checkout", "-b", "continued"]);
+        commit("after the merge");
+        run(&["checkout", "main"]);
+        run(&["merge", "--no-ff", "-m", "merge", "merged"]);
+        let merge = git_output(&path, &["rev-parse", "HEAD"]).unwrap();
+        run(&["branch", "-D", "merged"]);
+        run(&["checkout", "-b", "merged"]);
+        commit("unrelated work");
+        run(&["checkout", "--orphan", "squashed"]);
+        commit("squashed again");
+        run(&["checkout", "-b", "renamed"]);
+        run(&["config", "branch.renamed.remote", "origin"]);
+        run(&["config", "branch.renamed.merge", "refs/heads/merged"]);
+        run(&["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+
+        let database_path = PathBuf::from(&path).join("pull-requests.sqlite");
+        let mut connection = pull_request_database(database_path.clone()).unwrap();
+        let pull = |number: i64, branch: &str, state: &str, merge_commit: Option<&str>| {
+            serde_json::json!({
+                "number": number, "title": branch, "state": state, "draft": false, "updated_at": "2026-01-01T00:00:00Z",
+                "merged_at": merge_commit.map(|_| "2026-01-01T00:00:00Z"), "merge_commit_sha": merge_commit,
+                "head": {"ref": branch, "sha": merged, "repo": {"full_name": "octocat/hello-world"}},
+            })
+        };
+        let mut unfetched = pull(7, "unfetched", "closed", Some(&merge));
+        unfetched["head"]["sha"] = "f".repeat(40).into();
+        let pulls = serde_json::from_value::<Vec<GithubPullRequest>>(serde_json::json!([
+            pull(1, "merged", "closed", Some(&merge)),
+            pull(2, "behind", "closed", Some(&merge)),
+            pull(3, "continued", "closed", Some(&merge)),
+            pull(4, "squashed", "closed", None),
+            pull(5, "main", "open", None),
+            pull(6, "deleted", "closed", Some(&merge)),
+            unfetched,
+        ]))
+        .unwrap();
+        store_pull_requests(&mut connection, "github.com", "octocat/hello-world", &pulls, None).unwrap();
+        drop(connection);
+        let mut packed_refs = format!("{merged} refs/heads/invalid-").into_bytes();
+        packed_refs.extend_from_slice(b"\xff\n");
+        std::fs::write(PathBuf::from(&path).join(".git/packed-refs"), packed_refs).unwrap();
+
+        let moved_on: HashMap<_, _> = pull_requests_by_branch(&path, database_path)
+            .unwrap()
+            .into_iter()
+            .map(|pull_request| (pull_request.branch, pull_request.moved_on_refs))
+            .collect();
+        assert_eq!(moved_on["merged"], ["refs/heads/renamed", "refs/heads/merged"]);
+        assert_eq!(moved_on["continued"], ["refs/heads/continued"]);
+        for current in ["behind", "main", "deleted", "unfetched"] {
+            assert!(moved_on[current].is_empty(), "{current}");
+        }
+        assert_eq!(moved_on["squashed"], ["refs/heads/squashed"]);
+        remove_scratch_repository(&path);
     }
 }

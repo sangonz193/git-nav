@@ -22,6 +22,7 @@ function commit(hash: string, refs: string[] = []) {
 
 const context = {
   branchSync: new Map(),
+  defaultBranch: null,
   pullRequests: new Map(),
   remotes: ["origin", "upstream"],
   worktreesByHead: new Map(),

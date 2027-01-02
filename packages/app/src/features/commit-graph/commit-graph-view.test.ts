@@ -60,6 +60,7 @@ function context(overrides: Partial<ChipContext> = {}): ChipContext {
   return {
     branchSync: new Map(),
     chipKinds: DEFAULT_VIEW_CONFIG.chipKinds,
+    defaultBranch: null,
     filters: DEFAULT_BRANCH_FILTERS,
     pullRequests: new Map(),
     remotes: ["origin"],
@@ -438,7 +439,7 @@ describe("commitChips", () => {
         filters: { ...DEFAULT_BRANCH_FILTERS, upstream: "tracked" },
       }),
     )
-    expect(labels(chips)).toEqual(["tracked · origin", "v1"])
+    expect(labels(chips)).toEqual(["tracked", "v1"])
   })
 
   const pullRequest = (
@@ -452,6 +453,7 @@ describe("commitChips", () => {
         remote: "origin",
         host: "github.com",
         repository: "owner/repo",
+        movedOnRefs: [],
         number: 1,
         state,
         title: branch,
@@ -494,7 +496,7 @@ describe("commitChips", () => {
         pullRequests,
       }),
     )
-    expect(labels(chips)).toEqual(["local", "tracked · origin", "v1"])
+    expect(labels(chips)).toEqual(["local", "tracked", "v1"])
   })
 
   test("matches any PR destination without matching another remote's branch", () => {
@@ -507,6 +509,7 @@ describe("commitChips", () => {
       remote: "origin",
       host: "github.com",
       repository: "owner/repo",
+      movedOnRefs: [],
       number: 1,
       state: "closed" as const,
       title: "Feature",
@@ -517,6 +520,7 @@ describe("commitChips", () => {
       {
         ...entry,
         repository: "fork/repo",
+        movedOnRefs: [],
         state: "open",
         url: "https://github.com/fork/repo/pull/1",
       },
@@ -566,7 +570,7 @@ describe("commitChips", () => {
         pullRequests: renamedPullRequests,
       }),
     )
-    expect(labels(linked)).toEqual(["local · origin"])
+    expect(labels(linked)).toEqual(["local"])
     const none = commitChips(
       renamed,
       context({
@@ -1475,6 +1479,7 @@ describe("collapsed graph state", () => {
           remote: "origin",
           host: "github.com",
           repository: "owner/repo",
+          movedOnRefs: [],
           number: 1,
           state: "open" as const,
           title: "Feature",
@@ -1491,6 +1496,7 @@ describe("collapsed graph state", () => {
           remote: "origin",
           host: "github.com",
           repository: "owner/repo",
+          movedOnRefs: [],
           number: 1,
           state: "closed" as const,
           title: "Feature",
@@ -1514,6 +1520,7 @@ describe("collapsed graph state", () => {
       remote: "origin",
       host: "github.com",
       repository: "owner/repo",
+      movedOnRefs: [],
       number: 1,
       state: "open" as const,
       title: "Feature",
@@ -1553,6 +1560,7 @@ describe("collapsed graph state", () => {
         remote: "origin",
         host: "github.com",
         repository: "owner/repo",
+        movedOnRefs: [],
         number: 1,
         state: "open" as const,
         title: "Feature",

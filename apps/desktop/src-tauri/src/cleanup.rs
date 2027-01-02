@@ -166,7 +166,7 @@ fn squash_candidates(repo_path: &str, range: &str) -> Result<Vec<SquashCandidate
         .collect())
 }
 
-fn git_is_ancestor(repo_path: &str, ancestor: &str, descendant: &str) -> Result<bool, String> {
+pub(crate) fn git_is_ancestor(repo_path: &str, ancestor: &str, descendant: &str) -> Result<bool, String> {
     let output = git_result(repo_path, &["merge-base", "--is-ancestor", ancestor, descendant])?;
     match output.status.code() {
         Some(0) => Ok(true),

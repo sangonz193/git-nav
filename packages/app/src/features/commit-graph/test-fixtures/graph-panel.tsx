@@ -10,7 +10,6 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks"
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react"
 import { type HTMLElement as TestElement, Window } from "happy-dom"
 import { act, useEffect, useState, type ReactNode } from "react"
-import { createRoot } from "react-dom/client"
 
 import type { GraphPanelParams } from "../../../lib/panel-params"
 import type { PickerCandidate } from "../ref-picker-search"
@@ -26,6 +25,7 @@ const dragDuringShrinkingRefresh = mode === "drag-during-refresh-shrinking"
 const chipVisibilityAnchor = mode === "chip-visibility-anchor"
 const lateUpstream = mode === "late-upstream"
 const lateRemotes = mode === "late-remotes"
+const defaultBranchChip = mode === "default-branch-chip"
 const testingStash = mode === "stash"
 const testingCompactToolbar = mode === "compact-toolbar"
 const movingSelection = mode === "moving-selection"
@@ -45,6 +45,7 @@ const testingRefresh =
   chipVisibilityAnchor ||
   lateUpstream ||
   lateRemotes ||
+  defaultBranchChip ||
   mode === "resize" ||
   filtered ||
   testingMenus ||
@@ -157,6 +158,9 @@ let branchStatus: Promise<unknown[]> | unknown[] =
   : [
       tracked,
       gone("old"),
+      ...(defaultBranchChip ?
+        [{ ...tracked, branch: "x", upstream: "origin/main" }]
+      : []),
       ...(testingMenus ?
         [
           {
@@ -175,6 +179,7 @@ const pullRequest = {
   state: "open",
   host: "github.com",
   repository: "org/app",
+  movedOnRefs: [],
   title: "Feature",
   url: "https://github.com/org/app/pull/1",
 }
@@ -192,7 +197,7 @@ const branchTips = new Map(
 let cleanupReads = 0
 let fastForwardReads = 0
 const staging = "refs/remotes/origin/staging"
-let defaultBranchOverride: string | null = null
+let defaultBranchOverride: string | null = defaultBranchChip ? staging : null
 let currentBranch = "main"
 let headSha = "commit-0"
 let confirmedCleanup: unknown
@@ -456,6 +461,7 @@ const mockCommands = {
               browser ||
               mode === "refresh" ||
               choosingDefault ||
+              defaultBranchChip ||
               touchWithBranch ||
               touchOutsideRange
           ) ?
@@ -468,7 +474,7 @@ const mockCommands = {
               isDirty: false,
               pendingOperation: null,
               remote: testingMenus ? "origin" : null,
-              remotes: testingMenus ? ["origin"] : [],
+              remotes: testingMenus || defaultBranchChip ? ["origin"] : [],
             }
           : null
       case "set_repository_default_branch":
@@ -520,6 +526,7 @@ if (browser) {
   mockIPC(mockCommands.invoke, { shouldMockEvents: true })
 }
 
+const { createRoot } = await import("react-dom/client")
 const { createQueryClient } = await import("../../../lib/query-client")
 const { useGraphData } = await import("../use-graph-data")
 const { useRepositoryCheck } = await import("../use-repository-check")
@@ -667,6 +674,9 @@ async function testFastForwardPreview() {
 function refs(n: number) {
   if (clickDuringCollapsedRefresh) return [`tag: refs/tags/v${n}`]
   if (chipVisibilityAnchor) return [`refs/heads/b${n}`]
+  if (defaultBranchChip && n === 5)
+    return ["refs/heads/x", "refs/remotes/origin/main"]
+  if (defaultBranchChip) return n === 10 ? ["tag: refs/tags/v1"] : []
   if (lateUpstream || lateRemotes)
     return n === 5 ? ["refs/heads/local", "refs/remotes/origin/local"] : []
   if (shortRunRefresh)
@@ -1083,6 +1093,10 @@ async function testChipTypeahead(row: TestElement) {
   const name = `${wideWorktree.branch}, checked out here and in the ${copyWorktree.name} worktree`
   const chip = row.querySelector<TestElement>(`button[aria-label="${name}"]`)!
   await waitUntil(() => Boolean(chip.querySelector(".commit-ref-pull-request")))
+  assert.ok(
+    chip.querySelector(".commit-ref-remote-state + .commit-ref-pull-request"),
+    "the remote state sits beside the branch name, ahead of the pull request",
+  )
   const status = [
     `${wideWorktree.name} is the worktree shown here`,
     `${copyWorktree.name}: Currently rebasing, 1 changed`,
@@ -1117,6 +1131,25 @@ async function testChipTypeahead(row: TestElement) {
     assert.equal(heard(other)[1], tooltip, label)
     await act(async () => other.blur())
   }
+  await act(async () =>
+    chip
+      .querySelector(".commit-ref-worktree-count")!
+      .dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
+  )
+  const worktreeMenu =
+    window.document.querySelector<TestElement>('[role="menu"]')!
+  assert.ok(
+    worktreeMenu.textContent.includes("This worktree"),
+    "the change count opens its worktree's menu",
+  )
+  await act(async () => worktreeMenu.dispatchEvent(key("Escape")))
+  assert.equal(
+    window.document.querySelectorAll(
+      'button[aria-label="The stray worktree"] svg',
+    ).length,
+    1,
+    "a worktree without a branch shows one icon",
+  )
   await act(async () =>
     row.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
   )
@@ -1369,6 +1402,7 @@ async function testRefresh() {
         collapseUnmarked:
           shortRunRefresh ||
           clickDuringCollapsedRefresh ||
+          defaultBranchChip ||
           (filtered && mode !== "filtered"),
       },
     },
@@ -1559,7 +1593,12 @@ async function testRefresh() {
     )
     return
   }
-  if (chipVisibilityAnchor || lateUpstream || lateRemotes) {
+  if (
+    chipVisibilityAnchor ||
+    lateUpstream ||
+    lateRemotes ||
+    defaultBranchChip
+  ) {
     const button = (label: string) =>
       [...window.document.querySelectorAll("button")].find(
         (element) => element.textContent === label,
@@ -1623,6 +1662,58 @@ async function testRefresh() {
         row(6)!.style.transform,
         `translateY(${5 * 32 + REFS_ROW_HEIGHT}px)`,
       )
+      return
+    }
+    if (defaultBranchChip) {
+      await toggleLocalBranches()
+      await act(async () => {
+        send(0, 0, batch(0, 20))
+        send(0, 1, done)
+      })
+      assert.equal(row(5), undefined)
+      await toggleView()
+      const picker = window.document.querySelector("select")!
+      await act(async () => {
+        picker.value = ""
+        picker.dispatchEvent(new window.Event("change", { bubbles: true }))
+      })
+      await waitUntil(() => defaultBranchOverride === null && !picker.disabled)
+      assert.ok(row(5)?.textContent.includes("origin/main"))
+      await act(async () => {
+        send(1, 0, batch(0, 20))
+        send(1, 1, done)
+      })
+      await toggleView()
+      await toggleLocalBranches()
+      const chip = () =>
+        [...row(5)!.querySelectorAll<TestElement>("button[aria-pressed]")].find(
+          (element) => element.textContent === "origin/main",
+        )!
+      await act(async () => chip().click())
+      assert.equal(chip().getAttribute("aria-pressed"), "true")
+      await act(async () => chip().click())
+      assert.equal(chip().getAttribute("aria-pressed"), "false")
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Search the graph"]')!
+          .click(),
+      )
+      const field = window.document.querySelector<TestElement>(
+        '[aria-label="Search refs and commits"]',
+      )!
+      await act(async () => {
+        field.focus()
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(field, "origin/main")
+        field.dispatchEvent(new window.Event("input", { bubbles: true }))
+      })
+      const hit = () =>
+        window.document.querySelector<TestElement>("[cmdk-item]")
+      await waitUntil(() => Boolean(hit()))
+      await act(async () => hit()!.click())
+      assert.equal(chip().getAttribute("aria-pressed"), "true")
       return
     }
     await act(async () => {

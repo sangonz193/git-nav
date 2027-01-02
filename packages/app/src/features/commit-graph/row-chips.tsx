@@ -7,7 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/shadcn/components/tooltip"
-import { AppWindow, Archive, Cloud, CloudOff } from "lucide-react"
+import { AppWindow, Archive, CloudOff, GitBranch } from "lucide-react"
 
 import {
   worktreeBranch,
@@ -27,6 +27,7 @@ import {
   chipStatus,
   otherWorktree,
   pullRequestStatus,
+  remoteState,
   sameRef,
   syncDescription,
   worktreeChanges,
@@ -39,7 +40,11 @@ import {
   type RowWorktree,
   type Selection,
 } from "./commit-graph"
-import { CHIP_ICONS, type DialogRequest } from "./commit-operations"
+import {
+  CHIP_ICONS,
+  REMOTE_STATE_ICONS,
+  type DialogRequest,
+} from "./commit-operations"
 import { consumeLongPress, startLongPress } from "./long-press"
 import { chipMenuSections, listMenuComponents } from "./menu-sections"
 import { ChipContextMenu } from "./row-context-menu"
@@ -148,16 +153,18 @@ function chipTooltip(chip: RowChip) {
   }
   const { ref } = chip
   const sync = syncDescription(ref)
+  const state = remoteState(ref)
+  const SyncIcon =
+    state ? REMOTE_STATE_ICONS[state]
+    : ref.sync?.upstream ? GitBranch
+    : CloudOff
   return (
     <div className="flex flex-col gap-1">
       <div aria-hidden className="font-medium break-words">
         {ref.label}
       </div>
       {sync &&
-        tooltipFact(
-          ref.sync?.upstream && !ref.sync.isGone ? <Cloud /> : <CloudOff />,
-          <span className="opacity-80">{sync}</span>,
-        )}
+        tooltipFact(<SyncIcon />, <span className="opacity-80">{sync}</span>)}
       {ref.pullRequests.map((pullRequest) =>
         tooltipFact(
           pullRequestIcon(pullRequest.state),

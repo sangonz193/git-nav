@@ -16,6 +16,7 @@ const modes = [
   "chip-visibility-anchor",
   "late-upstream",
   "late-remotes",
+  "default-branch-chip",
   "resize",
   "compact-toolbar",
   "touch-tap",

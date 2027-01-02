@@ -13,6 +13,8 @@ const topic: DisplayRef = {
   pullRequests: [],
   remote: null,
   sync: null,
+  tracksDefault: false,
+  tracksRemote: false,
   worktrees: [],
 }
 

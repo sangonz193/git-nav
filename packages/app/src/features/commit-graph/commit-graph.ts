@@ -6,6 +6,7 @@ import type { PendingOperation } from "@workspace/ipc/generated/PendingOperation
 import type { BranchSync } from "@workspace/ipc/generated/BranchSync"
 import type { BranchPullRequest } from "@workspace/ipc/generated/BranchPullRequest"
 import type { StashEntry } from "@workspace/ipc/generated/StashEntry"
+import { isDefaultBranch } from "../diff/diff-title"
 import { worktreeDisplayName } from "../working-tree/working-tree-state"
 
 export type Commit = {
@@ -55,6 +56,11 @@ export type DisplayRef = {
   // For a remote ref, the remote it lives on. For a local branch, the remote it is paired with, if any.
   remote: string | null
   sync: BranchSync | null
+  // True when the upstream is the default branch under another name, which is where the branch started and
+  // not a copy of it.
+  tracksDefault: boolean
+  // False when the upstream is another local branch.
+  tracksRemote: boolean
   worktrees: RowWorktree[]
 }
 
@@ -75,6 +81,7 @@ export type RowChip =
 
 export type DisplayRefOptions = {
   branchSync?: Map<string, BranchSync>
+  defaultBranch?: string | null
   pullRequests?: Map<string, BranchPullRequest[]>
   remotes?: string[]
   worktrees?: RowWorktree[]
@@ -121,6 +128,8 @@ const CHIP_FIXED_WIDTH = 32
 const CHIP_CHARACTER_WIDTH = 6.1
 const CHIP_HEAD_WIDTH = 34
 const CHIP_ICON_WIDTH = 15
+// The cloud and the gaps before it and its counts.
+const CHIP_REMOTE_STATE_WIDTH = 21
 // The divider and its padding, the state glyph and the gap after it, none of which depend on the number.
 const CHIP_PULL_REQUEST_WIDTH = 21
 // A pull request number and a sync label are both drawn a size below the ref name they follow.
@@ -716,16 +725,14 @@ export function textChipWidth(label: string, maxWidth: number) {
   )
 }
 
-// A worktree marker is the icon plus, when it holds uncommitted work, a second icon and a count.
+// A worktree marker is the icon plus, when it holds uncommitted work, a count.
 function worktreeMarkerWidth(worktrees: RowWorktree[]) {
   return worktrees.reduce((total, worktree) => {
     const changes = worktreeChanges(worktree)
     return (
       total +
       CHIP_ICON_WIDTH +
-      (changes > 0 ?
-        CHIP_ICON_WIDTH + String(changes).length * CHIP_CHARACTER_WIDTH
-      : 0)
+      (changes > 0 ? String(changes).length * CHIP_CHARACTER_WIDTH : 0)
     )
   }, 0)
 }
@@ -737,7 +744,8 @@ export function chipWidth(chip: RowChip, maxWidth: number) {
   if (chip.kind === "worktree") {
     return Math.min(
       maxWidth,
-      CHIP_FIXED_WIDTH +
+      CHIP_FIXED_WIDTH -
+        CHIP_ICON_WIDTH +
         worktreeMarkerWidth([chip.worktree]) +
         chipLabel(chip).length * CHIP_CHARACTER_WIDTH,
     )
@@ -750,7 +758,8 @@ export function chipWidth(chip: RowChip, maxWidth: number) {
       pullRequest.length * CHIP_MARKER_CHARACTER_WIDTH
     : 0
   const sync =
-    (refSyncLabel(chip.ref)?.length ?? 0) * CHIP_MARKER_CHARACTER_WIDTH
+    (remoteState(chip.ref) ? CHIP_REMOTE_STATE_WIDTH : 0) +
+    (syncCounts(chip.ref)?.length ?? 0) * CHIP_MARKER_CHARACTER_WIDTH
   return Math.min(
     maxWidth,
     CHIP_FIXED_WIDTH +
@@ -924,15 +933,23 @@ export function pullRequestDescription(pullRequest: BranchPullRequest) {
   return `${pullRequest.host}/${pullRequest.repository}#${pullRequest.number} ${PULL_REQUEST_STATE_LABELS[pullRequest.state]} · ${pullRequest.title}`
 }
 
-export function refSyncLabel({ sync }: DisplayRef) {
-  if (!sync) {
+export function remoteState(ref: DisplayRef) {
+  const { kind, remote, sync, tracksDefault, tracksRemote } = ref
+  if (sync?.isGone) {
+    return tracksRemote ? "gone" : null
+  }
+  if (kind === "remote") {
+    return remote ? "pushed" : null
+  }
+  if (!tracksDefault && (remote || tracksRemote)) {
+    return syncCounts(ref) ? "pushed" : "synced"
+  }
+  return null
+}
+
+export function syncCounts({ sync }: DisplayRef) {
+  if (!sync || sync.isGone) {
     return null
-  }
-  if (sync.isGone) {
-    return "gone"
-  }
-  if (!sync.upstream) {
-    return "local"
   }
   const counts = [
     sync.ahead && `↑${sync.ahead}`,
@@ -941,15 +958,28 @@ export function refSyncLabel({ sync }: DisplayRef) {
   return counts.length > 0 ? counts.join(" ") : null
 }
 
-export function syncDescription({ sync }: DisplayRef) {
+export function syncDescription({
+  pullRequests,
+  remote,
+  sync,
+  tracksRemote,
+}: DisplayRef) {
   if (!sync) {
     return null
   }
   if (sync.isGone) {
-    return "Upstream gone from the remote"
+    return tracksRemote ?
+        "Upstream gone from the remote"
+      : `Upstream ${sync.upstream} is gone`
   }
   if (!sync.upstream) {
-    return "Not pushed to a remote"
+    if (remote) {
+      return `Same commit as ${remote}/${sync.branch}, no upstream set`
+    }
+    // A pull request can only come from a pushed branch, whatever its upstream says.
+    return pullRequests.length === 0 ?
+        "Not pushed to a remote"
+      : "No upstream set"
   }
   const counts = [
     sync.ahead && `${sync.ahead} ahead`,
@@ -976,8 +1006,8 @@ export function chipDescription(chip: RowChip) {
     ...ref.pullRequests.map(
       (pullRequest) => `Pull request ${pullRequestStatus(pullRequest, ref)}`,
     ),
-    // A branch level with its upstream draws no sync marker, so it is not described either.
-    refSyncLabel(ref) && syncDescription(ref),
+    // An entry that draws no sync state does not describe it either.
+    (remoteState(ref) || syncCounts(ref)) && syncDescription(ref),
   ].filter(Boolean)
   return facts.length > 0 ? facts.join(". ") : null
 }
@@ -1046,6 +1076,10 @@ export function chipStatus(chip: RowChip) {
   )
 }
 
+function stillDescribes(ref: string) {
+  return ({ movedOnRefs }: BranchPullRequest) => !movedOnRefs.includes(ref)
+}
+
 function branchPullRequests(
   branch: string,
   upstream: string | null,
@@ -1080,7 +1114,7 @@ function remoteOf(ref: string, remotes: string[]) {
 }
 
 // The upstream a branch tracks is the pairing its ahead and behind counts are measured against, so a chip
-// that reports those counts has to name that remote and not merely the first one carrying the same name.
+// that reports those counts has to pair with that remote and not merely the first one carrying the same name.
 // Only a branch that tracks nothing is paired by name.
 function trackedRemote(
   branch: string,
@@ -1105,6 +1139,7 @@ export function displayRefs(
   refs: string[],
   {
     branchSync,
+    defaultBranch = null,
     pullRequests,
     remotes = DEFAULT_REMOTES,
     worktrees = [],
@@ -1125,12 +1160,18 @@ export function displayRefs(
     }
     const sync = branchSync?.get(branch) ?? null
     const tracking = trackedRemote(branch, remoteRefs, remotes, sync)
-    if (tracking) {
+    const tracksDefault =
+      isDefaultBranch(
+        `refs/remotes/${sync?.upstream}`,
+        defaultBranch,
+        remotes,
+      ) && !isDefaultBranch(`refs/heads/${branch}`, defaultBranch, remotes)
+    if (tracking && !tracksDefault) {
       pairedRemoteRefs.add(tracking.ref)
     }
     result.push({
       branch,
-      label: tracking ? `${branch} · ${tracking.remote}` : branch,
+      label: branch,
       checkedOut,
       kind: "branch",
       pullRequests: branchPullRequests(
@@ -1138,9 +1179,11 @@ export function displayRefs(
         sync?.upstream ?? tracking?.ref ?? null,
         remotes,
         pullRequests,
-      ),
+      ).filter(stillDescribes(`refs/heads/${branch}`)),
       remote: tracking?.remote ?? null,
       sync,
+      tracksDefault,
+      tracksRemote: Boolean(sync?.upstream && remoteOf(sync.upstream, remotes)),
       worktrees: worktrees.filter((worktree) => worktree.branch === branch),
     })
   }
@@ -1155,10 +1198,17 @@ export function displayRefs(
       label: name,
       checkedOut,
       kind,
-      pullRequests: isRemote ? (pullRequests?.get(name) ?? []) : [],
+      pullRequests:
+        isRemote ?
+          (pullRequests?.get(name) ?? []).filter(
+            stillDescribes(`refs/remotes/${name}`),
+          )
+        : [],
       // Null for a ref whose remote is no longer configured, which leaves nothing to push to.
       remote: isRemote ? remoteOf(name, remotes) : null,
       sync: null,
+      tracksDefault: false,
+      tracksRemote: false,
       worktrees: [],
     })
   }
