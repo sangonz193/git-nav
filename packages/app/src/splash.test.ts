@@ -10,6 +10,7 @@ const index = await Bun.file(new URL("../index.html", import.meta.url)).text()
 async function transformHtml(mode: string) {
   const server = await createServer({
     ...appConfig(),
+    cacheDir: "node_modules/.vite-test",
     configFile: false,
     mode,
     logLevel: "silent",
