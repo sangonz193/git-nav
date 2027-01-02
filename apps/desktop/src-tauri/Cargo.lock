@@ -1647,7 +1647,7 @@ dependencies = [
 
 [[package]]
 name = "git-nav"
-version = "0.0.42"
+version = "0.0.43"
 dependencies = [
  "async-priority-channel",
  "axum",
