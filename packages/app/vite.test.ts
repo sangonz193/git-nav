@@ -9,6 +9,7 @@ const entry = resolve(import.meta.dir, "src/lib/appearance.ts")
 test("resolves the demo backend to the configured entry", async () => {
   const server = await createServer({
     ...appConfig({ demoBackend: entry }),
+    cacheDir: "node_modules/.vite-test",
     configFile: false,
     server: { middlewareMode: true, ws: false, watch: null },
   })
@@ -24,6 +25,7 @@ test("resolves the demo backend to the configured entry", async () => {
 test("provides an undefined default export when no demo backend is configured", async () => {
   const server = await createServer({
     ...appConfig(),
+    cacheDir: "node_modules/.vite-test",
     configFile: false,
     server: { middlewareMode: true, ws: false, watch: null },
   })
